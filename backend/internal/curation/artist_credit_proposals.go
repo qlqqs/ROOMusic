@@ -57,30 +57,6 @@ const proposalSourceExists = `EXISTS (
      CASE p.evidence->'basis'->>'level' WHEN 'recording' THEN (p.evidence->'local'->>'track_id')::uuid ELSE p.release_id END)
  AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=p.operation_id))`
 
-// OpenArtistCreditProposals 按本次识别摘要读取仍然适用的待核实署名。
-func (w *Writer) OpenArtistCreditProposals(ctx context.Context, releaseID, identityDigest string) ([]ArtistCreditProposal, error) {
-	rows, err := w.db.QueryContext(ctx, `SELECT p.evidence FROM curation_artist_credit_proposals p
- JOIN curation_work_states s ON s.subject='release' AND s.target_id=p.release_id AND s.identity_digest=p.identity_digest
- WHERE p.release_id=$1 AND p.identity_digest=$2 AND p.status='open' AND `+proposalSourceExists+` ORDER BY p.id`, releaseID, identityDigest)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var proposals []ArtistCreditProposal
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var p ArtistCreditProposal
-		if err := json.Unmarshal(raw, &p); err != nil {
-			return nil, err
-		}
-		proposals = append(proposals, p)
-	}
-	return proposals, rows.Err()
-}
-
 // SaveArtistCreditProposals 在识别结论事务内重新核对来源操作及当前署名。
 func SaveArtistCreditProposals(ctx context.Context, tx *sql.Tx, releaseID, digest string, proposals []ArtistCreditProposal) error {
 	_, err := tx.ExecContext(ctx, `UPDATE curation_artist_credit_proposals p SET status='stale'

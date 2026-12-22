@@ -16,7 +16,6 @@ type TaskKind string
 const (
 	localQueue       TaskKind = "local"
 	LocalCleanup     TaskKind = localQueue
-	SelectCandidate  TaskKind = "select"
 	VerifyEvidence   TaskKind = "verify"
 	Correction       TaskKind = "correction"
 	Rejudge          TaskKind = "rejudge"
@@ -30,7 +29,7 @@ type QueueOrder struct {
 }
 
 func modelKindOrder() []TaskKind {
-	return []TaskKind{localQueue, SelectCandidate, VerifyEvidence, Correction, DescriptionModel, Rejudge}
+	return []TaskKind{localQueue, VerifyEvidence, Correction, DescriptionModel, Rejudge}
 }
 
 func (q QueueOrder) NextModelKind(ctx context.Context, now time.Time) (TaskKind, error) {

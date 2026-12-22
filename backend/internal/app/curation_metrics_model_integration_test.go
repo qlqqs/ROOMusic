@@ -387,7 +387,7 @@ func metricsPendingStage(p metricsPending, system string) string {
 	if p.Route != "" {
 		return string(p.Route)
 	}
-	for _, route := range []model.TaskKind{model.TaskKind("lookup"), model.TaskKind("web"), model.VerifyEvidence, model.SelectCandidate} {
+	for _, route := range []model.TaskKind{model.TaskKind("lookup"), model.TaskKind("web"), model.VerifyEvidence} {
 		if strings.Contains(system, backgroundPrompt(route)) {
 			return string(route)
 		}
@@ -562,33 +562,6 @@ func (m *metricsModel) pendingReply(ctx context.Context, q metricsChatRequest) (
 		route := m.routes[item.ID]
 		if len(route) == 0 || route[len(route)-1] != rep.category {
 			m.routes[item.ID] = append(route, rep.category)
-		}
-		if rep.category == "select" {
-			decision := curation.JudgeAnswer{ItemID: item.ID, Decision: "undetermined", Reason: "当前候选缺少证据"}
-			for _, candidate := range item.Candidates {
-				if m.mode == "first_candidate" || candidate.ID == target.ReleaseID || candidate.ID == target.RecordingID || target.GroupMatch != "" && candidate.GroupID == target.GroupMatch {
-					decision.Decision, decision.SelectedID = "judge", candidate.ID
-					if candidate.Title != "" && item.Kind == "release_match" && candidate.Title != item.Evidence.Title {
-						decision.Groups = []curation.JudgeGroup{{Name: curation.JudgeName{Release: candidate.Title, Artist: item.Evidence.Artist}}}
-					}
-					break
-				}
-			}
-			if decision.SelectedID == "" && item.Kind == "release_match" && target.ReleaseID != "" {
-				name := curation.JudgeName{Release: item.Evidence.Title, Artist: item.Evidence.Artist}
-				if credit := metadata.CanonicalArtistNames(name.Artist); len(credit) > 1 {
-					name.Artist = credit[0]
-				}
-				if m.mode == "oracle_open" && target.SearchTitle != "" {
-					name.Release = target.SearchTitle
-				}
-				if name.Artist != item.Evidence.Artist || name.Release != item.Evidence.Title {
-					decision.Decision = "judge"
-					decision.Groups = []curation.JudgeGroup{{Name: name}}
-				}
-			}
-			decisions = append(decisions, decision)
-			continue
 		}
 		if rep.category == "verify" {
 			verdict := "undetermined"

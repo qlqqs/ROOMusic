@@ -24,7 +24,6 @@ func searchAlbumGroups(ctx context.Context, e catalog.CurationEvidence, names Se
 	}
 
 	var candidates []Candidate
-	var groupID string
 	shapedGroups := 0
 	for _, id := range groups {
 		group, err := finder.ReleaseGroupDetails(ctx, id)
@@ -38,7 +37,7 @@ func searchAlbumGroups(ctx context.Context, e catalog.CurationEvidence, names Se
 		if err != nil {
 			return groupSearchFailure(m, err, true)
 		}
-		rows, err := groupEditionsByShape(e, group, id, m.Snapshot, false)
+		rows, err := groupEditionsByShape(e, group, id)
 		if err != nil {
 			return groupSearchFailure(m, err, false)
 		}
@@ -53,7 +52,6 @@ func searchAlbumGroups(ctx context.Context, e catalog.CurationEvidence, names Se
 		}
 		if len(rows) > 0 {
 			shapedGroups++
-			groupID = id
 			candidates = append(candidates, rows...)
 		}
 	}
@@ -66,10 +64,7 @@ func searchAlbumGroups(ctx context.Context, e catalog.CurationEvidence, names Se
 		return uncertain(m, "ambiguous_editions"), nil
 	}
 
-	var group curation.JudgeGroup
-	group.Identifier.Kind, group.Identifier.Value = "release_group", groupID
-	group.ArtistID = names.ArtistID
-	checked, err := checkGroupCandidates(ctx, e, candidates, group, m.Snapshot, releases, false)
+	checked, err := checkGroupCandidates(ctx, e, candidates, curation.JudgeGroup{ArtistID: names.ArtistID}, m.Snapshot, releases)
 	if err != nil {
 		return groupSearchFailure(m, err, false)
 	}
@@ -143,8 +138,8 @@ func matchingReleaseGroups(ctx context.Context, e catalog.CurationEvidence, q cu
 	}
 }
 
-// 模型给出的组可另核对部分覆盖。程序在同名组间比较时只保留完整形态相符的版本。
-func groupEditionsByShape(e catalog.CurationEvidence, group curation.ReleaseGroupDetails, id string, snap MatchSnapshot, allowPartial bool) ([]Candidate, error) {
+// 程序在同名组间比较时只保留完整形态相符的版本。
+func groupEditionsByShape(e catalog.CurationEvidence, group curation.ReleaseGroupDetails, id string) ([]Candidate, error) {
 	if !group.Complete {
 		return nil, errIncompleteHint
 	}
@@ -157,7 +152,7 @@ func groupEditionsByShape(e catalog.CurationEvidence, group curation.ReleaseGrou
 		c := releaseCandidate("search", r)
 		c.ReleaseGroupID = group.ID
 		wrong, _ := groupEditionShape(counts, len(e.Tracks), c)
-		if wrong && !(allowPartial && (snap.needsPartialDetail(e, c) || r.Complete)) {
+		if wrong {
 			continue
 		}
 		rows = append(rows, c)
@@ -224,7 +219,7 @@ func confirmGroupShape(ctx context.Context, e catalog.CurationEvidence, rows []C
 }
 
 // 组内读到两个通过的版本即可认组，只有穷尽候选后才可能认到确切版本。
-func checkGroupCandidates(ctx context.Context, e catalog.CurationEvidence, rows []Candidate, g curation.JudgeGroup, snap MatchSnapshot, f sources.ReleaseFinder, allowPartial bool) (MatchResult, error) {
+func checkGroupCandidates(ctx context.Context, e catalog.CurationEvidence, rows []Candidate, g curation.JudgeGroup, snap MatchSnapshot, f sources.ReleaseFinder) (MatchResult, error) {
 	result := newMatch("album", "search")
 	counts := localDiscCounts(e)
 	var passed []sources.Release
@@ -237,13 +232,11 @@ func checkGroupCandidates(ctx context.Context, e catalog.CurationEvidence, rows 
 		if err != nil {
 			return result, err
 		}
-		if !allowPartial {
-			if wrong, _ := groupEditionShape(counts, len(e.Tracks), releaseCandidate("search", *r)); wrong {
-				continue
-			}
+		if wrong, _ := groupEditionShape(counts, len(e.Tracks), releaseCandidate("search", *r)); wrong {
+			continue
 		}
 		c.Release = r
-		checked, err := checkHintCandidate(ctx, e, "album", &c, "search", g, snap, f, nil, len(rows) > 1)
+		checked, err := checkHintCandidate(ctx, e, &c, g, snap, f)
 		if err != nil {
 			return result, err
 		}

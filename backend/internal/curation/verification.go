@@ -573,39 +573,6 @@ func (w *Writer) applyVerification(ctx context.Context, write verificationWrite,
 	return "", operations.Invalid("invalid_input", i18n.T("没有可应用的核对项。", "There are no verification items to apply."))
 }
 
-func (w *Writer) AcceptVerification(ctx context.Context, e ModelException, actor, key string) error {
-	item, err := w.PendingItem(ctx, e.PendingItemID)
-	if err != nil {
-		return err
-	}
-	var in VerificationInput
-	if err = json.Unmarshal(e.Input, &in); err != nil {
-		return err
-	}
-	if item.ID != in.ItemID || (item.Kind != "verify_artist_merge" && item.Kind != "verify_artist_credit") {
-		return staleVerification()
-	}
-	p, err := verificationPlan(ctx, w.db, item, nil, "", true, nil)
-
-	if err != nil {
-		return err
-	}
-	var saved struct {
-		Changes []struct {
-			Field         string
-			Before, After string
-		}
-	}
-	if err = json.Unmarshal(e.Preview, &saved); err != nil {
-		return err
-	}
-	if len(saved.Changes) != 1 || saved.Changes[0].Field != p.Candidate.Field || saved.Changes[0].Before != p.Candidate.Before || saved.Changes[0].After != p.Candidate.After {
-		return staleVerification()
-	}
-	_, err = w.applyVerification(ctx, verificationWrite{item: item, plan: p, key: key, actor: actor, exception: e.ID}, "", e.Provider)
-	return err
-}
-
 // HandleStaleVerification 只在依据仍然有效时按当前输入重新排队一次。
 func (w *Writer) HandleStaleVerification(ctx context.Context, item PendingItem, identity string, name *VerificationCandidate) (bool, error) {
 	status, err := w.handleStaleVerification(ctx, item, identity, name)

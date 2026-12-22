@@ -14,7 +14,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
-	"github.com/qlqq/roomusic/backend/internal/sources"
 	"github.com/qlqq/roomusic/backend/internal/steward/tool"
 )
 
@@ -22,20 +21,15 @@ const idSchema = `{"type":"string","minLength":36,"maxLength":36}`
 const noteSchema = `{"type":"string","minLength":1,"maxLength":500}`
 
 type adapter struct {
-	writer   *curation.Writer
-	matcher  *program.ModelMatcher
-	mockHost sources.MockHost
+	writer  *curation.Writer
+	matcher *program.ModelMatcher
 }
 
-func StewardTools(w *curation.Writer, m *program.ModelMatcher, mockHost ...sources.MockHost) []tool.Definition {
+func StewardTools(w *curation.Writer, m *program.ModelMatcher) []tool.Definition {
 	a := adapter{writer: w, matcher: m}
-	if len(mockHost) > 0 {
-		a.mockHost = mockHost[0]
-	}
 	available := func(ctx context.Context, c tool.Caller) bool { return c.Source == tool.SourceCuration }
 	return []tool.Definition{
 		a.localCleanupTool(available), a.descriptionTool(available),
-		{Name: "submit_judge", Description: "提交识别判断", Scope: tool.ScopePersonal, MinRole: tool.RoleAdmin, Available: available, Input: json.RawMessage(`{"type":"object","properties":{"item_id":{"type":"string"},"decision":{"type":"string"},"selected_id":{"type":"string"},"groups":{"type":"array","items":{"type":"object"}},"reason":{"type":"string"}},"required":["item_id","decision"]}`), Output: json.RawMessage(`{"type":"object"}`), Handler: a.submitJudge},
 		a.backgroundMergeReleases(),
 		a.rejudgeTool(available), a.verificationTool(available), a.identityTool(available),
 		{Name: "shelve_pending_item", Description: "结束当前项并保存判断理由", Scope: tool.ScopePersonal, MinRole: tool.RoleAdmin, Available: available,
@@ -166,24 +160,4 @@ func (a adapter) shelve(ctx context.Context, c tool.Caller, raw json.RawMessage)
 		return nil, toolError(err)
 	}
 	return json.Marshal(map[string]string{"item_id": item.ID, "status": status})
-}
-
-func (a adapter) submitJudge(ctx context.Context, c tool.Caller, raw json.RawMessage) (json.RawMessage, error) {
-	var answer curation.JudgeAnswer
-	if json.Unmarshal(raw, &answer) != nil {
-		return nil, invalid()
-	}
-	run, items, err := a.claimed(ctx, c)
-	if err != nil {
-		return nil, err
-	}
-	p, err := selectItem(items, answer.ItemID, false)
-	if err != nil {
-		return nil, err
-	}
-	if p.Kind != "release_match" && p.Kind != "recording_match" {
-		return nil, invalid()
-	}
-	err = a.writer.SubmitJudge(bindItem(ctx, run, c, p), p, answer)
-	return json.RawMessage(`{"status":"submitted"}`), toolError(err)
 }

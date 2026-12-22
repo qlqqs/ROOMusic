@@ -147,13 +147,8 @@ func TestPostgreSQLCurationPendingLifecycle(t *testing.T) {
 	}
 
 	claim(next)
-	reviewAt := next.Add(5 * time.Minute)
-	requireCurationOK(t, f.writer.RetryClaimedReview(ctx, conversation, reviewAt))
-	retrying := load()
-	if retrying.Status != "in_progress" || retrying.Attempts != 1 || retrying.ReviewRetries != 1 ||
-		retrying.ConversationID != conversation || retrying.NextAttemptAt == nil || !retrying.NextAttemptAt.Equal(reviewAt) {
-		t.Fatalf("等待重审的待定项为 %+v", retrying)
-	}
+	// 旧版重审留下的计数和时间在恢复领取时清除。
+	mustExec(t, f.application, `UPDATE curation_pending_items SET review_retries=1,next_attempt_at=$2 WHERE id=$1`, id, next.Add(5*time.Minute))
 	requireCurationOK(t, f.writer.RecoverInProgress(ctx))
 	expectWaiting(1, nil)
 

@@ -810,13 +810,13 @@ func TestPostgreSQLCurationModelContextBudget(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLCurationModelRulesTrimCandidates(t *testing.T) {
+func TestPostgreSQLCurationModelRulesSkipLegacyMatchItems(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
 	item := f.pending(t, f.a)
 	curationRuleCandidates(t, f, item, []int{10, 90, 90, 70}, 900)
 	f.enable(t)
-	items, err := f.writer.SelectionItems(t.Context(), f.clock.options().Now(), 10, nil)
+	items, err := f.writer.PeekModelKind(t.Context(), f.clock.options().Now(), 10, "", nil)
 	requireCurationOK(t, err)
 	if len(items) != 0 {
 		t.Fatalf("规则 111 不应调度旧识别项：%+v", items)

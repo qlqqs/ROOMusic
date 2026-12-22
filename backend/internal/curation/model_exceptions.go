@@ -279,38 +279,6 @@ func (w *Writer) Exception(ctx context.Context, id string) (ModelException, erro
 	}
 	return e, err
 }
-func (w *Writer) ListExceptions(ctx context.Context, status string, page, size int) ([]ModelException, int64, error) {
-	if (status != "open" && status != "all") || page < 1 || size < 1 || size > 100 {
-		return nil, 0, operations.Invalid("invalid_input", i18n.T("分页或例外状态无效。", "The pagination parameters or exception status are invalid."))
-	}
-	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer tx.Rollback()
-	const filter = " WHERE ($1='all' OR x.status='open')"
-	var total int64
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM curation_model_exceptions x"+filter, status).Scan(&total); err != nil {
-		return nil, 0, err
-	}
-	rows, err := tx.QueryContext(ctx, exceptionSelect+filter+" ORDER BY x.created_at DESC,x.id DESC LIMIT $2 OFFSET $3", status, size, (page-1)*size)
-	if err != nil {
-		return nil, 0, err
-	}
-	defer rows.Close()
-	items := []ModelException{}
-	for rows.Next() {
-		e, err := scanException(ctx, rows)
-		if err != nil {
-			return nil, 0, err
-		}
-		items = append(items, e)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, err
-	}
-	return items, total, tx.Commit()
-}
 func (w *Writer) ClaimException(ctx context.Context, id, actor string) error {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {

@@ -145,18 +145,6 @@ func (s *Sources) GroupMetadata(ctx context.Context, sourceID, groupID string) (
 	return group, err
 }
 
-func (s *Sources) ReleaseGroupEditions(ctx context.Context, sourceID, groupID string) ([]string, bool, error) {
-	group, err := s.ReleaseGroupDetails(ctx, sourceID, groupID)
-	if err != nil {
-		return nil, false, err
-	}
-	ids := make([]string, 0, len(group.Editions))
-	for _, edition := range group.Editions {
-		ids = append(ids, edition.ID)
-	}
-	return ids, group.Complete, nil
-}
-
 type guardedReleasePages struct {
 	guardedRelease
 	pages ReleasePageFinder

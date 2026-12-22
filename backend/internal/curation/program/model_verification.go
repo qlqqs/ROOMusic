@@ -2,7 +2,6 @@ package program
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -221,93 +220,6 @@ func (m *ModelMatcher) verifyArtistText(ctx context.Context, e catalog.CurationE
 
 func (s MatchSnapshot) hasRecordingLookups() bool {
 	return (s.Method == "acoustid" || s.Method == "isrc") && len(s.RecordingIDs) > 0
-}
-
-// 调用方已将待定项的输入摘要与当前发行比对。
-func (m *ModelMatcher) modelRecordingSnapshot(ctx context.Context, e catalog.CurationEvidence, item curation.PendingItem) (MatchSnapshot, error) {
-	if item.Kind != "release_match" {
-		return MatchSnapshot{}, nil
-	}
-	var saved struct {
-		Snapshot *MatchSnapshot `json:"match_snapshot"`
-	}
-	if len(item.Evidence) > 0 {
-		if err := json.Unmarshal(item.Evidence, &saved); err != nil {
-			return MatchSnapshot{}, err
-		}
-	}
-	if saved.Snapshot == nil {
-		states, err := curation.LoadWorkStates(ctx, m.db, "release", []string{e.ID})
-		if err != nil {
-			return MatchSnapshot{}, err
-		}
-		state := states[e.ID]
-		if state.InputDigest == item.InputDigest && state.FileDigest == e.FileDigest && len(state.Result) > 0 {
-			if err := json.Unmarshal(state.Result, &saved); err != nil {
-				return MatchSnapshot{}, err
-			}
-		}
-	}
-	if saved.Snapshot != nil && saved.Snapshot.hasRecordingLookups() {
-		return *saved.Snapshot, nil
-	}
-	return MatchSnapshot{}, nil
-}
-
-func (m *ModelMatcher) selectionEvidence(ctx context.Context, item *curation.PendingItem, candidates []Candidate) error {
-	if len(candidates) == 0 {
-		return nil
-	}
-	e, err := m.evidence(ctx, m.db, item.TargetID)
-	if err != nil || ReleaseDigest(e) != item.InputDigest {
-		return err
-	}
-	snapshot, err := m.modelRecordingSnapshot(ctx, e, *item)
-	if err != nil {
-		return err
-	}
-	e.Compilation = curation.CompilationEvidence(e)
-	artists := map[string]sources.Artist{}
-	for i := range candidates {
-		row := &candidates[i]
-		if row.Recording != nil && len(e.Tracks) == 1 {
-			row.Verification = verifyModelRecording(e, *row.Recording)
-		}
-		if row.Release == nil {
-			continue
-		}
-		c := modelAlbumComparison(e, *row.Release, snapshot)
-		if !c.countEqual {
-			continue
-		}
-		row.Verification = verifyAlbum(e, *row.Release, c)
-		if slices.Contains(row.Verification.Conflicts, "tag_text_mismatch") {
-			row.Verification, err = m.verifyArtistText(ctx, e, *row.Release, c, item.CanonicalArtist, artists)
-			if err != nil {
-				return err
-			}
-		}
-	}
-	slices.SortStableFunc(candidates, func(a, b Candidate) int {
-		aConflict := a.Verification != nil && a.Verification.Contradicted
-		bConflict := b.Verification != nil && b.Verification.Contradicted
-		if aConflict == bConflict {
-			return 0
-		}
-		if aConflict {
-			return 1
-		}
-		return -1
-	})
-	if len(artists) != 0 {
-		var evidence map[string]json.RawMessage
-		if err := json.Unmarshal(item.Evidence, &evidence); err != nil {
-			return err
-		}
-		evidence["artist_details"] = jsonValue(artists)
-		item.Evidence = jsonValue(evidence)
-	}
-	return nil
 }
 
 func completeRelease(r *sources.Release, id string) bool {

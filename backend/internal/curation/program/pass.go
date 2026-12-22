@@ -145,10 +145,9 @@ func subjectEvidence(subject string, e catalog.CurationEvidence, state curation.
 }
 
 type outcome struct {
-	releaseFields    map[string]catalog.CorrectionIntent
-	snapshotID       string
-	keepSourceResult bool
-	provider         string
+	releaseFields map[string]catalog.CorrectionIntent
+	snapshotID    string
+	provider      string
 
 	trackRequests           []curation.TrackRequest
 	recordingSnapshotDigest string
@@ -161,7 +160,7 @@ type outcome struct {
 }
 
 func (out outcome) updatesMatchResult() bool {
-	return !out.keepSourceResult && (out.status == "matched" || out.status == "unmatched" || out.status == "conflict")
+	return out.status == "matched" || out.status == "unmatched" || out.status == "conflict"
 }
 
 func (w *Worker) evaluate(ctx context.Context, u *unit, e catalog.CurationEvidence, fingerprintRequired bool) (out outcome, err error) {
@@ -316,8 +315,6 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	if curation.IsSourceUnavailable(err) {
 		return sourceFailure(ctx, u.source(), err)
 	}
-	// 最后一次出站遭遇来源故障时，恢复后继续保留上一次有效的来源结论。
-	out.keepSourceResult = u.judge != nil && review.Retry != nil && review.Retry.Step == "model_hints" && out.matchReason == "request_limit"
 	retry := errors.Is(err, sources.ErrTryLater)
 	if err != nil && !retry {
 		return err
@@ -814,13 +811,6 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 		result["requery_error"] = jsonValue(retry.Reason)
 		delete(result, "retry")
 		delete(result, "manual_recheck")
-	}
-	if retry.Step == "model_hints" {
-		var cursor json.RawMessage
-		if err = tx.QueryRowContext(ctx, `SELECT result->'judge' FROM curation_work_states WHERE subject='release' AND target_id=$1`, state.TargetID).Scan(&cursor); err != nil {
-			return err
-		}
-		result["judge"] = cursor
 	}
 	state.Result = jsonValue(result)
 	if pause != nil {

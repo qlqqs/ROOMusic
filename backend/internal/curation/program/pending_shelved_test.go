@@ -2,9 +2,7 @@ package program
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -112,8 +110,7 @@ func requirePendingCandidates(t *testing.T, item curation.PendingItem, wantIDs .
 	}
 }
 
-// RunShelvedPendingCases 复用包内工作者夹具，人工决定由外部测试调用模型层入口。
-func RunShelvedPendingCases(t *testing.T, decline func(context.Context, *sql.DB, *curation.Writer, *ModelMatcher, string, string) (curation.ModelException, error)) {
+func TestPostgreSQLCurationShelvedReopensOnNewCandidates(t *testing.T) {
 	for _, kind := range []string{"release_match", "recording_match"} {
 		for _, change := range []string{"候选新增", "候选换序", "证据改变"} {
 			t.Run(kind+"/"+change, func(t *testing.T) {
@@ -169,49 +166,4 @@ func RunShelvedPendingCases(t *testing.T, decline func(context.Context, *sql.DB,
 		}
 	}
 
-	t.Run("declined_exception", func(t *testing.T) {
-		f := newShelvedPendingFixture(t, "release_match")
-		ctx := t.Context()
-		f.finder.search = []sources.Release{f.remote}
-		f.finder.completePage = true
-		candidateID := f.remote.ID
-		requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-		item := f.seedLegacyMatchItem(t, releaseCandidates("search", f.finder.search))
-		plan, err := f.matcher.Plan(ctx, item, candidateID)
-		requirePendingRefreshOK(t, err)
-		exceptionID, err := f.writer.CreateException(ctx, curation.ModelException{
-			PendingItemID: item.ID, PlanItemID: uuid.New(), Tool: "resolve_release_match", Provider: "synthetic",
-			ConversationID: &item.ConversationID,
-			Input:          jsonValue(map[string]string{"item_id": item.ID, "external_id": candidateID}),
-			Preview:        jsonValue(plan),
-			Review: curation.ExceptionReview{ID: uuid.New(), Model: "合成审查模型", Decision: "needs_human_confirmation",
-				Source: "model", Reasons: []string{"候选需要人工核对"}},
-		})
-		requirePendingRefreshOK(t, err)
-		decided, err := decline(ctx, f.db, f.writer, f.matcher, exceptionID, f.adminID)
-		requirePendingRefreshOK(t, err)
-		if decided.Status != "declined" {
-			t.Fatalf("人工不采纳后的例外状态为 %s", decided.Status)
-		}
-		resolved := f.load(t, item.ID)
-		if resolved.Status != "resolved" || resolved.Resolution == nil || *resolved.Resolution != "suggestion_recorded" {
-			t.Fatalf("人工不采纳后的待定项为 %+v", resolved)
-		}
-
-		// 人工不采纳写入的不再提出标记会触发程序重判。
-		requirePendingRefreshOK(t, f.worker.walk(ctx, false, nil, false))
-		states, err := curation.LoadWorkStates(ctx, f.db, "release", []string{f.releaseID})
-		requirePendingRefreshOK(t, err)
-		if state := states[f.releaseID]; state.Status != "unmatched" {
-			t.Fatalf("唯一候选已被拒绝，工作状态为 %+v", state)
-		}
-		items, err := f.writer.ClaimPendingItems(ctx, item.ConversationID, f.worker.opts.Now(), 10)
-		requirePendingRefreshOK(t, err)
-		if len(items) != 0 {
-			t.Fatalf("不应再次领取已被拒绝的候选：%+v", items)
-		}
-		if got := f.load(t, item.ID); !reflect.DeepEqual(got, resolved) {
-			t.Fatalf("原待定项应保留人工决定，重判后 %+v", got)
-		}
-	})
 }

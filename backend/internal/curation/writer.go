@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -47,8 +46,6 @@ type Request struct {
 	ArtistCredit  *ReleaseArtistCredit
 	CheckEvidence func(context.Context, *sql.Tx) error
 
-	localSplits                 []LocalSplit
-	local                       *localSubmission
 	verification                *verificationWrite
 	ExpectedRevision            int64
 	ConfirmedBy, ConversationID string
@@ -163,9 +160,6 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		delete(fingerprint, "only_empty")
 	}
 	fingerprint["writer_level"] = level
-	if len(request.localSplits) > 0 {
-		fingerprint["splits"] = request.localSplits
-	}
 	if len(request.ExpectedScan) > 0 {
 		inputs := map[string]json.RawMessage{}
 		for field := range fields {
@@ -180,9 +174,6 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 	}
 	fingerprint["only_empty"] = true
 	legacyFingerprints = append(legacyFingerprints, operations.Fingerprint(fingerprint))
-	if request.local != nil {
-		spec.Origin.Mode = "local_cleanup"
-	}
 	var applied Applied
 	result, err := w.runMatchOperation(ctx, spec, func(ctx context.Context, tx *sql.Tx, operationID string) (operations.Outcome, error) {
 		var locked autoFieldTarget
@@ -208,11 +199,6 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		}
 		if request.CheckEvidence != nil {
 			if err := request.CheckEvidence(ctx, tx); err != nil {
-				return operations.Outcome{}, err
-			}
-		}
-		if request.local != nil {
-			if _, err := request.local.read(ctx, tx); err != nil {
 				return operations.Outcome{}, err
 			}
 		}
@@ -248,38 +234,6 @@ func (w *Writer) applyFields(ctx context.Context, request Request, trackID strin
 		write, applied, err = filterAutoFields(ctx, tx, target, id, locked, fields, level, basis, snapshotID)
 		if err != nil {
 			return operations.Outcome{}, err
-		}
-		field := "album_artist"
-		if track {
-			field = "artist"
-		}
-		var accepted []LocalSplit
-		for _, split := range request.localSplits {
-			suppressed, err := suppressionExists(ctx, tx, target, id, "credit_parts_"+field, split.splitKey())
-			if err != nil {
-				return operations.Outcome{}, err
-			}
-			if !suppressed {
-				accepted = append(accepted, split)
-			}
-		}
-		if len(request.localSplits) > 0 && len(accepted) == 0 {
-			delete(write, field)
-			applied.Written = slices.DeleteFunc(applied.Written, func(s string) bool { return s == field })
-			applied.Skipped[field] = "suppressed"
-		}
-		for _, split := range accepted {
-			if _, ok := write[field]; !ok && applied.Skipped[field] != "unchanged" {
-				continue
-			}
-			if err = storeLocalSplit(ctx, tx, operationID, split); err != nil {
-				return operations.Outcome{}, err
-			}
-			if applied.Skipped[field] == "unchanged" {
-				write[field] = fields[field]
-				delete(applied.Skipped, field)
-				applied.Written = append(applied.Written, field)
-			}
 		}
 		if len(write) == 0 {
 			return operations.Outcome{}, operations.Conflict("nothing_to_apply", i18n.T("此信息与现有内容相同或已忽略。", "This information matches existing content or is ignored."))

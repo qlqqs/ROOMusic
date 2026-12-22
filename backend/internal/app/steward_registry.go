@@ -62,7 +62,7 @@ func registerStewardTools(definitions []tool.Definition, reads *governance.Store
 		}
 	}
 	if configuration.writer != nil {
-		for _, d := range curationtools.StewardTools(configuration.writer, configuration.matcher, configuration.mockHost) {
+		for _, d := range curationtools.StewardTools(configuration.writer, configuration.matcher) {
 			register(registries.curation, d)
 		}
 	}

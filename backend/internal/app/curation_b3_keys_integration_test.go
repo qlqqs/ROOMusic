@@ -113,7 +113,7 @@ func b3Reason(t *testing.T, item curation.SourceSettings, want string) {
 
 func b3Changes(t *testing.T, app *integrationTestApplication) time.Time {
 	t.Helper()
-	changes, err := curation.LoadProgramChanges(t.Context(), app.database, time.Now())
+	changes, err := curation.LoadProgramProjectionChanges(t.Context(), app.database)
 	if err != nil {
 		t.Fatal(err)
 	}

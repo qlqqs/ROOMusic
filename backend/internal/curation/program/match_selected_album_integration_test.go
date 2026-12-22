@@ -117,17 +117,6 @@ func TestPostgreSQLSampledRecordingNamesParity(t *testing.T) {
 		Conflicts: jsonValue([]string{"title_artist_mismatch", "catalog_mismatch"}),
 	}))
 	matcher := newSelectedAlbumPostgresMatcher(f, map[string]sources.Release{remote.ID: remote})
-	t.Run("管家独立复核", func(t *testing.T) {
-		item := f.claim(t, release, "release_match")
-		plan, err := matcher.Plan(t.Context(), item, remote.ID)
-		requirePendingRefreshOK(t, err)
-		if !plan.Verification.Direct || plan.Verification.Contradicted || plan.match.Level != background.Level || plan.match.GroupID != background.GroupID ||
-			!slices.Equal(plan.Verification.AcceptedDifferences, background.AcceptedDifferences) {
-			t.Fatalf("管家应直接证实发行组 %s 并接受差异 %v，实际 %s / %s、直接证实=%t、冲突=%v、接受差异=%v",
-				background.GroupID, background.AcceptedDifferences, plan.match.Level, plan.match.GroupID, plan.Verification.Direct,
-				plan.Verification.Conflicts, plan.Verification.AcceptedDifferences)
-		}
-	})
 	t.Run("点名", func(t *testing.T) {
 		ctx := t.Context()
 		in := ExternalMatchInput{ReleaseID: release, Entity: "release", MBID: remote.ID}
@@ -177,28 +166,13 @@ func TestPostgreSQLSampledModelMatchRecheck(t *testing.T) {
 		InputDigest: ReleaseDigest(e), Evidence: jsonValue(pendingMatchEvidence(e, "acoustid")),
 		Candidates: jsonValue(releaseCandidates("acoustid", []sources.Release{remote})),
 	}
-	checkCandidate := func(t *testing.T, wantDirect bool) {
-		t.Helper()
-		rows := releaseCandidates("acoustid", []sources.Release{remote})
-		requirePendingRefreshOK(t, matcher.selectionEvidence(t.Context(), &item, rows))
-		proof := rows[0].Verification
-		if proof == nil || proof.Direct != wantDirect || proof.Contradicted == wantDirect {
-			t.Fatalf("候选直接证实应为 %t，实际 %+v", wantDirect, proof)
-		}
-		if wantDirect {
-			requireAcceptedAlbumDifferences(t, proof.AcceptedDifferences, background.AcceptedDifferences...)
-		}
-	}
-	t.Run("候选无快照", func(t *testing.T) { checkCandidate(t, false) })
 	state := curation.WorkState{Subject: "release", TargetID: release, RuleVersion: MatchRuleVersion, MatchRuleVersion: MatchRuleVersion,
 		Status: "conflict", Result: jsonValue(map[string]any{"method": "acoustid", "match_snapshot": background.Snapshot})}
 	releaseInputs(e).record(&state)
 	requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, state))
-	t.Run("候选复用工作状态快照", func(t *testing.T) { checkCandidate(t, true) })
 	requirePendingRefreshOK(t, curation.UpsertPendingItem(ctx, f.db, item))
 	claimed := f.claim(t, release, "release_match")
-	plan, err := matcher.Plan(ctx, claimed, remote.ID)
-	requirePendingRefreshOK(t, err)
+	plan := legacyModelPlan(t, matcher, claimed, remote.ID, background.Snapshot)
 	if plan.match.Snapshot.Method != "acoustid" || len(plan.match.Snapshot.RecordingIDs) != 4 || !plan.Verification.Direct {
 		t.Fatalf("管家计划应带四首声纹证据并直接证实，实际 %s、%d 首、复核 %+v", plan.match.Snapshot.Method,
 			len(plan.match.Snapshot.RecordingIDs), plan.Verification)
@@ -313,8 +287,7 @@ func TestPostgreSQLSampledModelMatchJointCredit(t *testing.T) {
 			}))
 			claimed := f.claim(t, release, "release_match")
 			matcher := NewModelMatcher(f.db, f.writer, gate)
-			plan, err := matcher.Plan(ctx, claimed, remote.ID)
-			requirePendingRefreshOK(t, err)
+			plan := legacyModelPlan(t, matcher, claimed, remote.ID, background.Snapshot)
 			if got := plan.write.fields["album_artist"].Value; got != credits(remote.Artists) {
 				t.Fatalf("保存计划应写入专辑署名 %q，实际 %v", credits(remote.Artists), got)
 			}
@@ -373,6 +346,20 @@ func TestPostgreSQLSampledModelMatchJointCredit(t *testing.T) {
 			}
 		})
 	}
+}
+
+// legacyModelPlan 按旧版模型提交的计划写法生成匹配计划，用来造出库里已有的模型对应。
+func legacyModelPlan(t *testing.T, m *ModelMatcher, item curation.PendingItem, externalID string, snapshot MatchSnapshot) MatchPlan {
+	t.Helper()
+	ctx := t.Context()
+	e, err := m.evidence(ctx, m.db, item.TargetID)
+	requirePendingRefreshOK(t, err)
+	match, err := m.readMatch(ctx, item.Kind, e, externalID, snapshot)
+	requirePendingRefreshOK(t, err)
+	requirePendingRefreshOK(t, supplementGroup(ctx, m.sources, "musicbrainz", &match))
+	p, err := planMatch(ctx, m.db, e, match)
+	requirePendingRefreshOK(t, err)
+	return MatchPlan{Verification: *match.Verification, write: p, match: match, item: item, Target: e.Title}
 }
 
 func requireStoredSelectedMatch(t *testing.T, f pendingRefreshFixture, release, level, method, operationID string, links map[string]string) {

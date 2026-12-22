@@ -30,10 +30,6 @@ func validMatchScope(scope string) bool {
 	return slices.Contains(apicontract.RelaxedMatchScopes(), scope)
 }
 
-func (w *Writer) RelaxedMatches(ctx context.Context, scope string, page, size int) (json.RawMessage, error) {
-	return w.ReleaseRelaxedMatches(ctx, "", scope, page, size)
-}
-
 func (w *Writer) ReleaseRelaxedMatches(ctx context.Context, release, scope string, page, size int) (json.RawMessage, error) {
 	if release != "" && !uuid.Valid(release) {
 		return nil, operations.Invalid("invalid_input", i18n.T("发行编号无效。", "The release ID is invalid."))

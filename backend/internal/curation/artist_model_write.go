@@ -34,26 +34,3 @@ func (w *Writer) ReplayArtistTool(ctx context.Context, key, kind string) (json.R
 	}
 	return response, nil
 }
-
-// 调用方确认本次提交已有资料写入后，结束当前待定项。
-func (w *Writer) FinishArtistMedia(ctx context.Context, item PendingItem) error {
-	run, ok := ModelRunFrom(ctx)
-	if !ok || run.PendingItemID != item.ID {
-		return operations.Conflict("out_of_batch", i18n.T("待定项不属于本次运行", "This pending item is outside the current run"))
-	}
-	tx, err := w.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, _, err := lockEffectiveArtist(ctx, tx, item.ArtistID); err != nil {
-		return err
-	}
-	if err := ResolvePendingItem(ctx, tx, item.ID, run.ConversationID, "model_media"); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return errors.Join(operations.ErrUnavailable, err)
-	}
-	return nil
-}

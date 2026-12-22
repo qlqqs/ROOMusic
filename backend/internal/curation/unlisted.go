@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"errors"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
@@ -161,44 +160,6 @@ func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 	}
 	if !queued {
 		return operations.Conflict("not_unlisted", i18n.T("当前发行没有可重新查询的匹配。", "This release has no matches to look up again."))
-	}
-	return tx.Commit()
-}
-
-// FinishUnlisted 在同一事务校验模型领取的项、关闭它并登记一次程序重查。
-func (w *Writer) FinishUnlisted(ctx context.Context, itemID, expectedIdentity, conversation, reason string) error {
-	tx, err := w.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var releaseID string
-	err = tx.QueryRowContext(ctx, `SELECT target_id::text FROM curation_pending_items
- WHERE id=$1 AND kind IN ('release_match','recording_match') AND identity_digest=$2 AND status='in_progress' AND route IN ('lookup','web')
- AND conversation_id=NULLIF($3,'')::uuid FOR UPDATE`, itemID, expectedIdentity, conversation).Scan(&releaseID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return operations.Conflict("item_stale", i18n.T("待定项已变更", "The pending item has changed"))
-	}
-	if err != nil {
-		return err
-	}
-	entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{releaseID}, w.ArtworkExists)
-	if err != nil {
-		return err
-	}
-	if e, ok := entries[releaseID]; !ok || ReleaseIdentityDigest(e) != expectedIdentity {
-		return operations.Conflict("item_stale", i18n.T("发行识别依据已变化", "The evidence used to identify this release has changed"))
-	}
-	r, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET result=result-'route',updated_at=now()
- WHERE subject='release' AND target_id=$1 AND identity_digest=$2 AND status IN ('conflict','unmatched')`, releaseID, expectedIdentity)
-	if err = requireChanged(r, err, "item_stale", i18n.T("发行识别依据已变化", "The evidence used to identify this release has changed")); err != nil {
-		return err
-	}
-	if err = FinishFactualSuggestions(ctx, tx, itemID, conversation); err != nil {
-		return err
-	}
-	if err = ResolvePendingItem(ctx, tx, itemID, conversation, "unlisted"); err != nil {
-		return err
 	}
 	return tx.Commit()
 }
