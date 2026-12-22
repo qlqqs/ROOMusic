@@ -21,7 +21,7 @@ type GroupPhase = "selected" | "progress" | "failed" | "done" | "cancelled";
 /** 一个文件夹的显示状态：失败优先，需要管理员重试。 */
 export function groupPhase(group: QueueGroup, started: boolean): GroupPhase {
   if (!started) return "selected";
-  if (group.cancelled) return "cancelled";
+  if (group.state === "cancelled") return "cancelled";
   if (group.files.some((file) => file.state === "failed")) return "failed";
   if (group.files.every((file) => isSettled(file.state))) return "done";
   return "progress";
@@ -35,12 +35,13 @@ const groupBytes = (group: QueueGroup) => group.files.reduce((sum, file) => sum 
 /** 组内显示的文件名：去掉开头的文件夹名。 */
 const innerPath = (group: QueueGroup, path: string) => (group.name === null ? path : path.slice(group.name.length + 1));
 
-/** 失败的操作（取消、重试）弹出错误提示，不打断其余文件夹。 */
-function useCommand() {
+/** 取消失败时弹出错误提示，不打断其余文件夹。 */
+function useCancel() {
+  const m = useMessages(libraryMessages);
   const toaster = useToast();
-  return (command: Promise<void>, title: string) =>
-    void command.catch((error: unknown) => {
-      toaster.show(failureToast(error, { title }));
+  return (request: Promise<void>) =>
+    void request.catch((error: unknown) => {
+      toaster.show(failureToast(error, { title: m.cannotCancel }));
     });
 }
 
@@ -101,16 +102,15 @@ function GroupStatus({ group, phase }: { group: QueueGroup; phase: GroupPhase })
 
 function GroupAction({ group, phase }: { group: QueueGroup; phase: GroupPhase }) {
   const m = useMessages(libraryMessages);
-  const run = useCommand();
+  const cancel = useCancel();
   const label = groupLabel(group);
-  const failedPaths = group.files.filter((file) => file.state === "failed").map((file) => file.path);
   switch (phase) {
     case "selected":
       return <Button variant="icon" icon={<X size={16} />} label={m.removeNamed(label)} onClick={() => uploadQueue.removeGroup(group.name)} />;
     case "progress":
-      return <Button variant="icon" icon={<X size={16} />} label={m.cancelNamed(label)} tooltip={m.cancelGroup} onClick={() => run(uploadQueue.cancelGroup(group.name), m.cannotCancel)} />;
+      return <Button variant="icon" icon={<X size={16} />} label={m.cancelNamed(label)} tooltip={m.cancelGroup} busy={group.state === "cancelling"} onClick={() => cancel(uploadQueue.cancelGroup(group.name))} />;
     case "failed":
-      return <Button variant="icon" icon={<RotateCcw size={16} />} label={m.retryNamed(label)} tooltip={m.retryFailedFiles} onClick={() => run(Promise.all(failedPaths.map((path) => uploadQueue.retry(path))).then(() => undefined), m.cannotRetry)} />;
+      return <Button variant="icon" icon={<RotateCcw size={16} />} label={m.retryNamed(label)} tooltip={m.retryFailedFiles} onClick={() => void uploadQueue.retryGroup(group.name)} />;
     case "done":
     case "cancelled":
       return <span />;
@@ -222,7 +222,7 @@ const startFailureMessages = {
 function UploadArea({ target }: { target: UploadTargetDTO }) {
   const m = useMessages(libraryMessages);
   const queue = useUploadQueue();
-  const run = useCommand();
+  const cancel = useCancel();
   // starting：建批次的请求还没返回，清单锁定、按钮显示提交中。
   const starting = queue.phase === "starting";
   const started = queue.phase === "uploading" || queue.phase === "finishing";
@@ -247,7 +247,7 @@ function UploadArea({ target }: { target: UploadTargetDTO }) {
         <div className={styles.foot}>
           <span className={styles.note}>{queue.phase === "finishing" ? m.writingAndScanning : m.warnBeforeClose}</span>
           {queue.phase === "finishing" ? null : (
-            <Button icon={<X size={16} />} onClick={() => run(uploadQueue.cancelAll(), m.cannotCancel)}>
+            <Button icon={<X size={16} />} onClick={() => cancel(uploadQueue.cancelAll())}>
               {m.cancelAll}
             </Button>
           )}
