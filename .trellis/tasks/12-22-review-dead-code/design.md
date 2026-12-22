@@ -73,6 +73,16 @@
 | `dsp/chain.Chain.InputFormat` | 渲染用例核对输入格式 |
 | `releaseReviewState.Judge`（原始 JSON） | 旧工作行可能带着这个游标，要再处理一次才清掉 |
 
+删完后重跑不动点脚本，剩 58 个、436 行，除上表外都属于下面三类，不删：
+
+- 注入点：`app.With*`、`backup.With*`、`WithMigrationFS`、`Registry.RegisterLayer`、`discoverFolderArtworkWithReader`。
+- 假设备：`ValidStreamURI`、`NewStreamClient`、`Advertise`、`asksAbout`。
+- 测试直接调用、内部只转调现行入口的短包装。「后端：留」没点名的有：
+  - `catalog`：`Rows.LocalFirst`、`Rows.RoleCreditParts`、`listArtistCandidates` 与 `ListIgnoredArtistCandidates`、`continuousAlbum`、`HoldSource`、`OrganizedCandidate.EmbeddedArtwork`、`searchindex` 的 `RefreshRelease` 与 `RefreshTrack`；
+  - `curation`：`planArtistLinks`、`Worker.queueCounts`、`Writer.ReadMergedReleaseEvidence`；
+  - `library`：`candidateSignature`、`persistStagedCandidates`，`parser` 的 `parseCue`、`ParseCueDocument`、`AudioDuration`、`oggAudioFingerprint`、`parseM4AAtoms`；
+  - `dspsettings/irload` 的 `ParseZIP`。
+
 后续候选（本轮不做，都要先确认旧数据或改评分口径）：
 
 - `modelKindSQL` 的 `select` 分类：旧识别项仍计入“识别”数目，删掉会改队列计数接口。
