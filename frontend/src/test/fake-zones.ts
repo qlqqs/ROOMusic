@@ -275,6 +275,14 @@ export function fakeZoneServer(options: { trackOf?: (trackId: string) => PlayerT
   };
 }
 
+/** 浏览器设备在线上的形状：用例据此往事件流里推 device 或 snapshot 事件。 */
+export function deviceWire(device: Device) {
+  return {
+    device_id: device.deviceId, zone_id: device.zoneId, name: device.name, kind: device.kind, online: device.online, last_seen_at: new Date(device.lastSeenAt).toISOString(),
+    volume: device.volume, muted: device.muted, capabilities: { volume: device.volumeControllable ? "number" : "fixed", group_protocols: device.groupProtocols }, output_session_id: device.outputSessionId,
+  };
+}
+
 /**
  * 接在替身上的控制器。audio 为 true 时本“标签页”出声（没有 Web Locks，直接认领），创建的音频元素按顺序放进 audios。
  */

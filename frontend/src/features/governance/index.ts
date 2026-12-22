@@ -10,7 +10,6 @@ export { ReleaseHistory } from "./components/release-history";
 export { useReleaseCommands, type ReleaseCommands } from "./hooks/use-release-commands";
 export { useArtistAdminActions } from "./components/artist-admin-actions";
 export { ArtistAddName, ArtistNameMenu } from "./components/artist-name-actions";
-export type { ArtistCandidateKind } from "./api/decoders";
 export { useArtistCommands, type ArtistCommands } from "./hooks/use-artist-commands";
 export { governanceKeys } from "./query-keys";
 export type { CurationFilter } from "./hooks/use-operations";

@@ -40,6 +40,3 @@ export function diagnosticKindLabel(kind: string): string {
   return key === undefined ? kind : (messagesFor(libraryMessages)[key] as string);
 }
 
-export function isKnownDiagnosticKind(kind: string): boolean {
-  return diagnosticKindKeys.has(kind);
-}

@@ -1,26 +1,14 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import { governanceKeys } from "../../governance";
 import { fetchCorrectionSummary, fetchCorrections, refillCorrection, retryCorrections, revertCorrections, type CorrectionRevertTarget } from "../api/endpoints";
-import type { CorrectionRevertDTO, CorrectionState } from "../api/decoders";
+import type { CorrectionRevertDTO } from "../api/decoders";
 import { curationKeys } from "../query-keys";
 import { usePagedRevert } from "./use-paged-revert";
 
 export const CORRECTION_PAGE_SIZE = 20;
-
-/** 模型修正过的发行的一页（外部匹配页的“模型修正”）：state 是生效中（至少一项仍生效）或已不再生效；summary 两边都数。 */
-export function useCorrections(page: number, state: CorrectionState) {
-  const { generation } = useViewerScope();
-  return useQuery({
-    queryKey: curationKeys.correctionPage(generation, state, page),
-    queryFn: ({ signal }) => fetchCorrections(page, CORRECTION_PAGE_SIZE, signal, state),
-    select: (response) => response.data,
-    placeholderData: keepPreviousData,
-    staleTime: 0,
-  });
-}
 
 /**
  * 仍生效的修正总数（设置 › 自动整理的“模型修正”一行）。打开时读取一次；撤销会让它随 corrections 一起失效；

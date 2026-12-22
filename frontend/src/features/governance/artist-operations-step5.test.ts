@@ -57,6 +57,18 @@ describe("艺人操作记录摘要", () => {
     expect(changeLines({ changes: { kind: "artist_rename", from, to: { name: "新主名", source: "manual" } } })).toEqual(["主名：人工主名 → 新主名"]);
   });
 
+  it("撤销记录带的是原操作的内容，写成撤销之后的样子", () => {
+    const [undo] = decodeOperationPage(sampleBody("operations/artist-merge-revert-record")).items;
+    if (undo === undefined) throw new Error("缺少撤销合并的样本");
+    expect(operationTypeLabel(undo)).toBe("撤销合并艺人");
+    expect(changeLines(undo)[0]).toBe("“Teresa Teng”从“邓丽君”中拆分出来");
+    const undone = (changes: OperationItemDTO["changes"]) => changeLines({ type: "revert", changes });
+    expect(undone({ kind: "artist_rename", from: { name: "旧主名", source: "auto" }, to: { name: "新主名", source: "manual" } })).toEqual(["主名：新主名 → 旧主名"]);
+    expect(undone({ kind: "artist_alias_add", name: "别名" })).toEqual(["删除别名“别名”"]);
+    expect(undone({ kind: "artist_alias_remove", name: "别名" })).toEqual(["添加别名“别名”"]);
+    expect(undone({ kind: "artist_candidate_ignore", other_artist: { id, name: "另一位" }, ignored: true })).toEqual(["恢复与“另一位”重复的提示"]);
+  });
+
   it("恢复提示是独立类型文案，不称撤销；损坏摘要仍保留艺人类型", () => {
     const changes: OperationItemDTO["changes"] = { kind: "artist_candidate_ignore", other_artist: { id, name: "另一位" }, ignored: false };
     expect(operationTypeLabel({ type: "artist_candidate_ignore", changes })).toBe("恢复重复艺人提示");

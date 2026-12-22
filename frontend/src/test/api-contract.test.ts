@@ -1,5 +1,5 @@
 import { decodeBackgroundQueues } from "../features/background/api/decoders";
-import { decodeArtistWebQueue, decodeMatchCandidateEvidence, decodeConflictPage, decodeUnmatchedPage, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCorrectionSummary, decodeCurationBatch, decodeCurationBatchPage, decodeCurationClassifications, decodeCurationConversationPage, decodeCurationExceptionAccepted, decodeCurationExceptionDeclined, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodePluginCandidates, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
+import { decodeArtistWebQueue, decodeExternalMatchPreview, decodeExternalMatchResult, decodeMatchDismissal, decodeCorrectionPage, decodeCorrectionRevert, decodeCorrectionSummary, decodeCurationBatch, decodeCurationBatchPage, decodeCurationConversationPage, decodeCurationProgress, decodeCurationSettings, decodeCurationSource, decodeCurationSources, decodeJudgementRedo, decodeMatchSelection, decodePluginCandidates, decodeRedoPreview, decodeRedoRun, decodeRelaxedMatchCounts, decodeRelaxedMatchPage, decodeRelaxedRevert, decodeReleaseMatchResults, decodeRetryCount, decodeScopeRevert, decodeShelvedPage, decodeSuppressionPage } from "../features/curation/api/decoders";
 import { decodeInboxPage } from "../features/inbox/api/decoders";
 import { decodeReport } from "../features/steward/report/decoders";
 import {
@@ -39,7 +39,7 @@ import {
 import {
   decodeArtistCandidatePage, decodeArtistIgnoreResult, decodeArtistMergeResult,
   decodeArtistRenameResult,
-  decodeArtistAliasResult, decodeArtistSplitResult, decodeArtistSplitPreview, decodeArtistMergedSources,
+  decodeArtistAliasResult, decodeArtistSplitResult, decodeArtistSplitPreview, decodeArtistMergedSources, decodeIdentityDecision,
 } from "../features/governance/api/decoders";
 import { decodeFavoriteArtistsPage } from "../features/personal/api/decoders";
 import { decodeArtistResults } from "../features/search/api/decoders";
@@ -58,7 +58,6 @@ import {
   decodeReleaseComparison,
   decodeReleaseDetail,
   decodeReleaseEvidence,
-  decodeTrackDetail,
   decodeReleaseGroupDetail,
   decodeReleaseGroupPage,
 } from "../features/catalog/api/decoders";
@@ -112,7 +111,6 @@ import {
   decodeReleaseAttachments,
   decodeReleaseArtworkResult,
   decodeReleaseDescriptionByLang,
-  decodeExternalCover,
   decodeRevertResult,
 } from "../features/governance/api/decoders";
 import { decodeHistoryQueue, decodeHistoryTracks, decodeTrackPlaysDeleted, decodePlaysCleared, decodeRecentReleases } from "../features/listening/api/decoders";
@@ -389,6 +387,10 @@ const successContracts: Record<string, Contract> = {
   "operations/artist-source-filter": { status: 200, decode: decodeOperationPage },
   "operations/artist-union-filter": { status: 200, decode: decodeOperationPage },
   "operations/artists": { status: 200, decode: decodeOperationPage },
+  "operations/artist-media-edits": { status: 200, decode: decodeOperationPage },
+  "operations/artist-media-edits-reverted": { status: 200, decode: decodeOperationPage },
+  "operations/match-dismissals": { status: 200, decode: decodeOperationPage },
+  "operations/match-dismissals-reverted": { status: 200, decode: decodeOperationPage },
   "operations/release-description": { status: 200, decode: decodeOperationPage },
   "operations/release-description-reverted": { status: 200, decode: decodeOperationPage },
   "operations/local-model-grouping": { status: 200, decode: decodeOperationPage },
@@ -716,7 +718,6 @@ const successContracts: Record<string, Contract> = {
   "releases/evidence": { status: 200, decode: decodeReleaseEvidence },
   "releases/evidence-provenance": { status: 200, decode: decodeReleaseEvidence },
   "corrections/get": { status: 200, decode: decodeCorrectionState, preservesWireShape: false },
-  "tracks/get": { status: 200, decode: decodeTrackDetail },
   "tracks/corrections-get": { status: 200, decode: decodeTrackCorrectionState, preservesWireShape: false },
   "tracks/corrections-patched": { status: 200, decode: decodeTrackCorrectionResult, preservesWireShape: false },
   "releases/get-track-corrected": { status: 200, decode: decodeReleaseDetail },
@@ -755,22 +756,15 @@ const successContracts: Record<string, Contract> = {
   "curation/progress-match-list": curationProgressContract,
   "curation/progress-album-retry": curationProgressContract,
   "curation/progress-model-provider-quota": curationProgressContract,
-  "curation/conflicts": { status: 200, decode: decodeConflictPage },
-  "curation/conflicts-unidentified": { status: 200, decode: decodeConflictPage },
-  "curation/unmatched-open": { status: 200, decode: decodeUnmatchedPage },
-  "curation/unmatched-dismissed": { status: 200, decode: decodeUnmatchedPage },
-  "curation/conflicts-dismissed": { status: 200, decode: decodeConflictPage },
   "curation/external-match-preview": { status: 200, decode: decodeExternalMatchPreview, preservesWireShape: false },
   "curation/external-match": { status: 200, decode: decodeExternalMatchResult },
   "curation/match-dismissal": { status: 200, decode: decodeMatchDismissal },
-  // 录音候选还带来源详情和核对证据，页面解码为展示和提交所需的字段。
-  "curation/conflicts-recording": { status: 200, decode: decodeConflictPage },
   "curation/match-selection": { status: 200, decode: decodeMatchSelection },
   "curation/artist-web-search/artist-candidates": { status: 200, decode: decodeArtistWebSearch },
   "curation/artist-web-search/artist-start": { status: 202, decode: decodeArtistWebSearch },
   "curation/artist-web-search/artist-unconfigured": { status: 200, decode: decodeArtistWebSearch },
-  "curation/artist-web-search/candidate-accept": { status: 200, decode: decodeCurationExceptionAccepted },
-  "curation/artist-web-search/candidate-decline": { status: 200, decode: decodeCurationExceptionDeclined },
+  "curation/artist-web-search/candidate-accept": { status: 200, decode: decodeIdentityDecision, preservesWireShape: false },
+  "curation/artist-web-search/candidate-decline": { status: 200, decode: decodeIdentityDecision, preservesWireShape: false },
   "curation/artist-web-search/queue-idle": { status: 200, decode: decodeArtistWebQueue },
   "curation/artist-web-search/queue-start": { status: 202, decode: decodeArtistWebQueue },
   "curation/artist-web-search/queue-stop": { status: 200, decode: decodeArtistWebQueue },
@@ -780,7 +774,6 @@ const successContracts: Record<string, Contract> = {
   "curation/plugin-identification/unmatched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/plugin-file-id/matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/plugin-file-id/conflict": { status: 200, decode: decodeReleaseMatchResults },
-  "curation/plugin-identification/list": { status: 200, decode: decodeUnmatchedPage },
   "curation/plugin-media/candidates/found": { status: 200, decode: decodePluginCandidates },
   "curation/plugin-media/candidates/empty": { status: 200, decode: decodePluginCandidates },
   "curation/plugin-media/issues/list-open": { status: 200, decode: decodeIssuePage },
@@ -793,13 +786,10 @@ const successContracts: Record<string, Contract> = {
   "curation/match-results-empty": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-matched": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-dismissed": { status: 200, decode: decodeReleaseMatchResults },
-  "curation/match-candidate-recording": { status: 200, decode: decodeMatchCandidateEvidence },
-  "curation/match-candidate-tracks": { status: 200, decode: decodeMatchCandidateEvidence },
   "curation/match-results-recording-conflict": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-relaxed-hint": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-release-group-conflict": { status: 200, decode: decodeReleaseMatchResults },
   "curation/match-results-release-group-matched": { status: 200, decode: decodeReleaseMatchResults },
-  "curation/classifications": { status: 200, decode: decodeCurationClassifications },
   "curation/corrections-summary": { status: 200, decode: decodeCorrectionSummary },
   "curation/corrections-page": { status: 200, decode: decodeCorrectionPage },
   "curation/corrections-page-inactive": { status: 200, decode: decodeCorrectionPage },
@@ -895,7 +885,6 @@ const successContracts: Record<string, Contract> = {
   "release-artwork/set": { status: 200, decode: decodeReleaseArtworkResult },
   "release-artwork/upload": { status: 200, decode: decodeReleaseArtworkResult },
   "release-artwork/clear": { status: 200, decode: decodeReleaseArtworkResult },
-  "release-artwork/external-cover": { status: 200, decode: decodeExternalCover },
   "release-issues/get-reviewed": { status: 200, decode: decodeReleaseIssues },
   "release-issues/get-unidentified-and-shelved": { status: 200, decode: decodeReleaseIssues },
   "release-issues/get-unidentified-and-shelved-reviewed": { status: 200, decode: decodeReleaseIssues },
@@ -1445,8 +1434,21 @@ const protocolResponseContracts: Record<string, { reason: string }> = {
   "subsonic/similar-songs2": { reason: "getSimilarSongs2，第三方客户端消费" },
 };
 
-// 后端已有接口、前端还没有消费的样本（自动整理的样本在 M7 E1 起都由界面消费）。
-const unconsumedContracts: readonly string[] = [];
+// 后端有接口、界面不读的样本：这些接口由管家经接口工具读取，响应由后端用例核对。
+const unconsumedContracts: readonly string[] = [
+  "tracks/get",
+  "curation/conflicts",
+  "curation/conflicts-unidentified",
+  "curation/conflicts-dismissed",
+  "curation/conflicts-recording",
+  "curation/unmatched-open",
+  "curation/unmatched-dismissed",
+  "curation/plugin-identification/list",
+  "curation/match-candidate-recording",
+  "curation/match-candidate-tracks",
+  "curation/classifications",
+  "release-artwork/external-cover",
+];
 
 const eventContracts: Record<string, { event: string; preservesWireShape: boolean }> = {
   "playback-zones/events/device-removed": { event: "device_removed", preservesWireShape: false },
@@ -1625,27 +1627,6 @@ describe("API 样本契约", () => {
     const usage = { ...today, input_tokens: 100, cached_input_tokens: 30, cache_write_tokens: 20 };
     expect(decodeCurationProgress(withToday(usage)).model.today).toEqual(usage);
     expect(() => decodeCurationProgress(withToday(today))).toThrow(/\.model\.today\.cache_write_tokens/);
-  });
-
-  it("冲突样本包含六类计数，以及发行的专辑组、相对目录和可空封面", () => {
-    const page = decodeConflictPage(loadApiSample("curation/conflicts").body);
-    expect(page.summary.total).toBe(page.pagination.total);
-    expect(page.summary.categories).toEqual({ structure: 1, duration: 1, text: 1, identifier: 1, grouping: 2, other: 1 });
-    expect(page.items[0]).toMatchObject({ reason: "ambiguous_editions", conflicts: [], categories: ["grouping"], directory: "Album A" });
-    expect(page.items[1]?.directory).toBe("合成跨类别冲突发行");
-    for (const item of page.items) expect(item.group_id).not.toBe(item.release_id);
-    expect(page.items.map((item) => item.artwork)).toEqual([null, expect.objectContaining({ mime: "image/webp" })]);
-  });
-
-  it("冲突列表要求专辑组与目录，允许目录为空字符串", () => {
-    const page = decodeConflictPage(loadApiSample("curation/conflicts-recording").body);
-    const [item] = page.items;
-    if (item === undefined) throw new Error("缺少冲突样本");
-    const { group_id: _group, ...withoutGroup } = item;
-    const { directory: _directory, ...withoutDirectory } = item;
-    expect(() => decodeConflictPage({ ...page, items: [withoutGroup] })).toThrow();
-    expect(() => decodeConflictPage({ ...page, items: [withoutDirectory] })).toThrow();
-    expect(decodeConflictPage({ ...page, items: [{ ...item, directory: "" }] }).items[0]?.directory).toBe("");
   });
 
   it("放宽匹配样本含封面和空封面，模型修正生效页只列生效字段、失效页带失效原因", () => {

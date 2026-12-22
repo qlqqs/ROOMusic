@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decode as d } from "../../../shared/api";
 import { sampleBody } from "../../../test/api-samples";
-import { artistMediaOperations } from "../../../test/artist-media-operations";
+import { artistEditOperations, artistMediaOperations } from "../../../test/artist-media-operations";
 import { withValue, without } from "../../../test/mutate";
 import {
   CORRECTABLE_FIELDS,
@@ -11,6 +11,7 @@ import {
   decodeGroupDefaultResult,
   decodeIssuePage,
   decodeIssueReviewResult,
+  decodeOperationGroupPage,
   decodeOperationPage,
   decodeReleaseDescriptionByLang,
   decodeReleaseIssues,
@@ -358,6 +359,30 @@ describe("decodeOperationPage", () => {
     expect(missing?.changes).toMatchObject({ from: { reviewed: false, track_count: null }, to: { reviewed: true, track_count: 1 } });
   });
 
+  it("不认识的记录类型写成 other、不认识的改动给 null，只影响那一条", () => {
+    const unknown = withValue(withValue(page, ["items", 0, "type"], "release_split"), ["items", 0, "changes"], { kind: "release_split", parts: 2 });
+    const [first, ...rest] = decodeOperationPage(unknown).items;
+    expect(first).toMatchObject({ type: "other", changes: null });
+    expect(rest).toEqual(decodeOperationPage(page).items.slice(1));
+  });
+
+  // 有匹配结果的两种形状由 operations/match-dismissals 样本覆盖；这里是样本里没有的三种。
+  it.each([
+    ["一个来源没有匹配结果，依据是文件摘要", { source: "musicbrainz", snapshot_id: "", file_digest: "digest" }],
+    ["整张发行的几个来源，连同核对了未识别", { scope: "release", source: "", snapshot_id: "", file_digest: "digest", sources: ["musicbrainz", "plugin:example"], reviewed: true }],
+    ["整张发行只核对了未识别", { scope: "release", source: "", snapshot_id: "", file_digest: "digest", reviewed: true }],
+  ])("确认不匹配外部信息：%s", (_name, shape) => {
+    const changes = { kind: "curation_match_dismissal", reason: "现场录音", ...shape };
+    const [item] = decodeOperationPage(withValue(withValue(page, ["items", 0, "type"], "curation_match_dismissal"), ["items", 0, "changes"], changes)).items;
+    expect(item?.changes).toEqual(changes);
+  });
+
+  it("按批合并的记录里有不认识的类型时照样读出", () => {
+    const groups = sampleBody("operations/groups-by-release");
+    const unknown = withValue(withValue(groups, ["items", 0, "type"], "release_split"), ["items", 0, "types"], [{ type: "release_split", count: 1 }]);
+    expect(decodeOperationGroupPage(unknown).items[0]).toMatchObject({ type: "other", types: [{ type: "other", count: 1 }] });
+  });
+
   it("目标发行已不存在、没有改动摘要时仍能解码", () => {
     const orphaned = withValue(withValue(page, ["items", 0, "release"], null), ["items", 0, "changes"], null);
     expect(decodeOperationPage(orphaned).items[0]).toMatchObject({ release: null, changes: null });
@@ -365,8 +390,7 @@ describe("decodeOperationPage", () => {
 
   it.each([
     ["缺少 items", without(page, ["items"])],
-    ["未知的记录类型", withValue(page, ["items", 0, "type"], "release_split")],
-    ["未知的改动类型", withValue(page, ["items", 0, "changes", "kind"], "release_split")],
+    ["记录类型不是文字", withValue(page, ["items", 0, "type"], 1)],
     ["缺少改动类型", without(page, ["items", 0, "changes", "kind"])],
     ["id 不是 UUID", withValue(page, ["items", 0, "id"], "op-1")],
     ["created_at 不是 RFC 3339", withValue(page, ["items", 0, "created_at"], "昨天")],
@@ -485,6 +509,13 @@ describe("M8 艺人资料操作记录", () => {
       ...body,
       items: body.items.map((item) => ({ ...item, type: "revert", reverts: item.id, revertible: false })),
     };
+    expect(decodeOperationPage(reverted)).toStrictEqual(reverted);
+  });
+
+  it("管理员设定的图片、简介与外部匹配，连同它们的撤销记录完整解码", () => {
+    const edits = { ...body, items: artistEditOperations };
+    expect(decodeOperationPage(edits)).toStrictEqual(edits);
+    const reverted = { ...body, items: artistEditOperations.map((item) => ({ ...item, type: "revert", reverts: item.id, revertible: false })) };
     expect(decodeOperationPage(reverted)).toStrictEqual(reverted);
   });
 

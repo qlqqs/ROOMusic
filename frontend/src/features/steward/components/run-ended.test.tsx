@@ -22,3 +22,14 @@ it("模型上下文不够：标题与“对话过长”区分，写服务端的�
   expect(screen.getByText(message)).toBeTruthy();
   expect(screen.getByRole("link", { name: "检查模型设置" })).toBeTruthy();
 });
+
+it("单项用量用完写明原因；不认识的结束原因不加说明；没有原因才是保存出错", () => {
+  const ended = (reason?: "item_limit" | "other") => <RunEnded ended={{ kind: "done", end: reason === undefined ? {} : { reason } }} hasSteps={false} canContinue busy={false} onContinue={() => undefined} />;
+  const { container, rerender } = render(ended("item_limit"));
+  expect(screen.getByText("已达到单项用量上限")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  rerender(ended("other"));
+  expect(container.textContent).toBe("");
+  rerender(ended());
+  expect(screen.getByText("保存对话时出错，本次回答未完成")).toBeTruthy();
+});

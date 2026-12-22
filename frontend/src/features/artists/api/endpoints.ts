@@ -173,7 +173,7 @@ export function startArtistWebSearch(artistId: string): Promise<ApiResponse<Arti
 }
 
 /**
- * 采纳或不采纳一个身份候选：走自动整理的例外接口（完整的响应由 curation 解码，这里只需要成功与否）。
+ * 采纳或不采纳一个身份候选：走自动整理的例外接口，只需要成功与否，不读响应。
  * 采纳后同一位艺人的其他候选由后端关闭。
  */
 export function decideArtistCandidate(exceptionId: string, decision: "accept" | "decline"): Promise<ApiResponse<null>> {

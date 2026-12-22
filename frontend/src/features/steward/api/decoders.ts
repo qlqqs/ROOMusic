@@ -249,11 +249,9 @@ const searchRecordShape = {
   error_code: d.optional(d.nullable(d.string())),
 };
 const searchRecordDecoder = d.object(searchRecordShape);
-export const decodeSearchRecord = d.defineDecoder(searchRecordDecoder);
 export type SearchRecordDTO = d.Infer<typeof searchRecordDecoder>;
 
 const citationDecoder = d.object({ url: d.string({ max: d.unbounded }), title: d.optional(d.string({ max: d.unbounded })) });
-export const decodeCitation = d.defineDecoder(citationDecoder);
 export type CitationDTO = d.Infer<typeof citationDecoder>;
 
 const messageDecoder = d.object({
@@ -493,15 +491,15 @@ export const decodeReferences = d.defineDecoder(referencesDecoder);
 // ---- 运行流的事件（合同第 5 节）----
 
 // awaiting_confirmation（C6）：这一步有等用户确认的方案，运行停在这里；review_unavailable（C7）：审查不可用，方案没有执行、仍在等待；
-// curation_stopped（M7 D）：自动整理的后台运行因开关、暂停、开启者或用量上限在一步之后停下；
+// curation_stopped（M7 D）：自动整理的后台运行因开关、暂停、开启者或用量上限在一步之后停下；item_limit：后台处理的这一项用完了单项用量；
 // context_limit：本次输入超过可用上下文，结束消息说明发生原因。
 // context_too_small：模型上下文连系统说明、工具和当前输入都放不下，结束消息写明上下文长度与所需大小。
 // awaiting_answer：管家用 ask_user 提了一个选择题，等用户的下一条消息作答。
-export const endReasons = ["completed", "awaiting_confirmation", "awaiting_answer", "review_unavailable", "step_limit", "token_limit", "context_limit", "context_too_small", "cancelled", "provider_error", "internal_error", "curation_stopped"] as const;
-export type EndReason = (typeof endReasons)[number];
+// 不认识的原因写成 other，按普通结束处理：解不了的 done 会被当成断线，一直重新接回。
+const endReasons = ["completed", "awaiting_confirmation", "awaiting_answer", "review_unavailable", "step_limit", "token_limit", "context_limit", "context_too_small", "cancelled", "provider_error", "internal_error", "curation_stopped", "item_limit"] as const;
 
 const runEndDecoder = d.object({
-  reason: d.optional(d.oneOf(endReasons)),
+  reason: d.optional(d.oneOfOrOther(endReasons)),
   error_code: d.optional(d.string()),
   error_kind: d.optional(d.string()),
   status_code: d.optional(d.integer()),

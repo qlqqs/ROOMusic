@@ -12,7 +12,7 @@ export type CrossfadeSeconds = (typeof crossfadeDurations)[number];
 export const streamQualities = ["lossless", "lossy"] as const;
 export type StreamQuality = (typeof streamQualities)[number];
 
-/** 采样率转换策略；服务端的保留值 dsd 不在界面出现，按 none 处理。 */
+/** 采样率转换策略。 */
 export const sampleRateStrategies = ["none", "max_sample_rate", "power_of_2", "custom"] as const;
 export type SampleRateStrategy = (typeof sampleRateStrategies)[number];
 

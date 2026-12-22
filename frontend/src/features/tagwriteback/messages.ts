@@ -24,7 +24,6 @@ export const tagWritebackMessages = defineMessages({
     keptUnverified: "待核实",
     keptUnverifiedPartial: "部分值待核实，只写已核实的",
     keptLyrics: (count: number) => `${n(count)} 首旁边已有歌词文件`,
-    skippedFiles: (count: number, reason: string) => `${n(count)} 个文件${reason}`,
     previewFailed: "无法读取文件标签",
     stateUnchanged: "文件标签和资料库一致",
     stateNotAuthorized: (root: string) => `“${root}”目录没有允许写入`,
@@ -71,7 +70,6 @@ export const tagWritebackMessages = defineMessages({
     progressText: (done: number, total: number) => `${n(done)} / ${n(total)} 个文件`,
     runningWrite: "正在写入",
     runningRestore: "正在恢复",
-    preparing: "正在准备",
     waitingScan: "等扫描结束",
     waitingRedo: "等全库重扫结束",
     waitingBackup: "等备份结束",
@@ -109,7 +107,6 @@ export const tagWritebackMessages = defineMessages({
     reasonRunning: "已有一批正在写入或恢复，结束后再试",
     reasonNoAuthorizedRoot: "还没有允许写入的目录",
     reasonInvalidScope: "范围无效，刷新后再试",
-    reasonBatchFailed: "写入时出错，已写入的文件保留，可以恢复",
   },
   en: {
     writeTags: "Write file tags",
@@ -130,7 +127,6 @@ export const tagWritebackMessages = defineMessages({
     keptUnverified: "Unverified",
     keptUnverifiedPartial: "Some values unverified; only verified ones are written",
     keptLyrics: (count) => `${n(count)} ${count === 1 ? "track has" : "tracks have"} a lyrics file next to it`,
-    skippedFiles: (count, reason) => `${n(count)} ${count === 1 ? "file" : "files"}: ${reason}`,
     previewFailed: "Couldn't read the file tags",
     stateUnchanged: "The file tags already match the library",
     stateNotAuthorized: (root) => `Writing isn't allowed in “${root}”`,
@@ -174,7 +170,6 @@ export const tagWritebackMessages = defineMessages({
     progressText: (done, total) => `${n(done)} / ${n(total)} files`,
     runningWrite: "Writing",
     runningRestore: "Restoring",
-    preparing: "Preparing",
     waitingScan: "Waiting for the scan to finish",
     waitingRedo: "Waiting for the full redo to finish",
     waitingBackup: "Waiting for the backup to finish",
@@ -209,7 +204,6 @@ export const tagWritebackMessages = defineMessages({
     reasonRunning: "Another batch is being written or restored. Try again when it finishes",
     reasonNoAuthorizedRoot: "No folder allows writing yet",
     reasonInvalidScope: "Invalid scope. Refresh and try again",
-    reasonBatchFailed: "An error occurred while writing. Files already written are kept and can be restored",
   },
 });
 

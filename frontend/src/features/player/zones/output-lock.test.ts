@@ -1,16 +1,17 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../../../shared/api";
 import { deferred } from "../../../test/deferred";
-import { fakeZoneServer, testPlayerController } from "../../../test/fake-zones";
+import { deviceWire, fakeZoneServer, testPlayerController } from "../../../test/fake-zones";
 import { playerTrack } from "../../../test/player-data";
 import type { LockManagerLike } from "./device";
 import { requestOutputLock } from "./output-lock";
 
 const LOCK_NAME = "roomusic:output:test-device";
 
-/** 同一设备的独占锁。授予时先占住锁，应用回调随后异步执行。 */
+/** 同一设备的独占锁。授予时先占住锁，应用回调随后异步执行；被抢的通知是单独的一个任务，可能晚于持有者自己放手。 */
 function fakeOutputLocks(lockName = LOCK_NAME) {
   const pending: (() => void)[] = [];
-  let holder: { reject: (reason: unknown) => void } | null = null;
+  let holder: { stolen: boolean; reject: (reason: unknown) => void } | null = null;
 
   const request = vi.fn<LockManagerLike["request"]>((name, { ifAvailable, signal, steal }, callback) => {
     expect(name).toBe(lockName);
@@ -18,7 +19,7 @@ function fakeOutputLocks(lockName = LOCK_NAME) {
     if (ifAvailable && holder !== null) return Promise.resolve().then(() => callback(null));
 
     return new Promise((resolve, reject) => {
-      const lock = { reject };
+      const lock = { stolen: false, reject };
       const release = () => {
         if (holder !== lock) return;
         holder = null;
@@ -37,6 +38,7 @@ function fakeOutputLocks(lockName = LOCK_NAME) {
           signal?.removeEventListener("abort", abort);
           return callback({ name });
         }).then((value) => {
+          if (lock.stolen) return;
           release();
           resolve(value);
         }, (error: unknown) => {
@@ -47,7 +49,11 @@ function fakeOutputLocks(lockName = LOCK_NAME) {
 
       signal?.addEventListener("abort", abort, { once: true });
       if (steal) {
-        holder?.reject(new DOMException("锁被抢走", "AbortError"));
+        const old = holder;
+        if (old !== null) {
+          old.stolen = true;
+          setTimeout(() => old.reject(new DOMException("锁被抢走", "AbortError")), 0);
+        }
         grant();
       } else if (holder === null) {
         grant();
@@ -131,6 +137,8 @@ it("排队页可见且设备持续离线满 5 秒后抢锁接管", async () => {
   expect(locks.steals()).toEqual([[LOCK_NAME, { steal: true }, expect.any(Function)]]);
   expect(tab.hold).toHaveBeenCalledExactlyOnceWith(true);
   expect(queuedSignal?.aborted).toBe(true);
+  // 被抢的通知是下一个任务。
+  await vi.advanceTimersByTimeAsync(1);
   expect(await old.result).toMatchObject({ name: "AbortError" });
   expect(tab.onLost).not.toHaveBeenCalled();
   expect(tab.listeners.size).toBe(0);
@@ -274,4 +282,79 @@ it("控制器被抢锁后停声、断开旧输出会话，重新排到新持有�
   } finally {
     controller.endSession();
   }
+});
+
+describe("持锁的控制器回报时得知会话已被接走", () => {
+  /** 正在出声；superseded() 之后的回报都得 409 output_superseded，deviceIs 经事件流改设备状态。 */
+  async function sounding() {
+    const server = fakeZoneServer();
+    const name = `roomusic:output:${server.device().deviceId}`;
+    const locks = fakeOutputLocks(name);
+    let replaced = false;
+    let push: (text: string) => void = () => { throw new Error("事件流尚未打开"); };
+    const { controller, playing } = testPlayerController(server, { audio: true, deps: { locks, api: {
+      ...server.api,
+      postOutputReport: async (sessionId, body) => {
+        if (replaced) throw new ApiError({ kind: "http", status: 409, code: "output_superseded", message: "output_superseded", requestId: "fake" });
+        return server.api.postOutputReport(sessionId, body);
+      },
+      openEventStream: async () => new Response(new ReadableStream<Uint8Array>({ start(sink) { push = (text) => sink.enqueue(new TextEncoder().encode(text)); } })),
+    } } });
+    controller.attach();
+    await vi.advanceTimersByTimeAsync(0);
+    controller.playTracks([playerTrack("一")]);
+    await vi.advanceTimersByTimeAsync(0);
+    const audio = playing();
+    if (audio === undefined) throw new Error("没有在放的元素");
+    audio.beginPlaying();
+    await vi.advanceTimersByTimeAsync(0);
+    return {
+      server, controller, audio, locks, name,
+      superseded: () => {
+        replaced = true;
+        audio.stall();
+      },
+      deviceIs: (online: boolean) => push(`event: device\ndata: ${JSON.stringify({ device: deviceWire({ ...server.device(), online, outputSessionId: null }) })}\n\n`),
+    };
+  }
+
+  it("锁也被抢走，但通知比回报的结果晚到：停声后只重新排一次队", async () => {
+    const { server, controller, audio, locks, name, superseded } = await sounding();
+    try {
+      superseded();
+      const next = occupy(locks, name, { steal: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(audio.src).toBe("");
+      // 首次请求、对方抢锁、重新请求未果、排队。
+      expect(locks.request).toHaveBeenCalledTimes(4);
+      expect(server.claims).toHaveLength(1);
+
+      next.release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(server.claims).toHaveLength(2);
+      expect(server.claims[1]).toMatchObject({ takeover: true });
+    } finally {
+      controller.endSession();
+    }
+  });
+
+  it("锁没有被抢（同一设备在别处打开）：不立即抢回，设备离线满 5 秒后再认领", async () => {
+    const { server, controller, audio, superseded, deviceIs } = await sounding();
+    try {
+      superseded();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(audio.src).toBe("");
+      expect(server.claims).toHaveLength(1);
+
+      deviceIs(false);
+      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(server.claims).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(server.claims).toHaveLength(2);
+      expect(server.claims[1]).toMatchObject({ takeover: true });
+    } finally {
+      controller.endSession();
+    }
+  });
 });

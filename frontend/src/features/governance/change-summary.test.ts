@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
+import { artistEditOperations } from "../../test/artist-media-operations";
 import { decodeOperationPage, type OperationItemDTO } from "./api/decoders";
 import { changeLines, defaultVersionText, notRevertibleReason, operationOriginLabel, operationTypeLabel, revertLines } from "./change-summary";
 
@@ -345,6 +346,15 @@ describe("自动值作废（整理链 F）", () => {
     expect(changeLines(track)).toEqual(["《新曲名》曲目标题：自动曲名 → 新曲名（标签已更改，自动值作废）"]);
     expect(revertLines(track)).toEqual(["《新曲名》曲目标题：新曲名 → 自动曲名（恢复自动值）"]);
   });
+
+  it("撤销记录的前后已经对调，写成恢复自动值；显示没有变时也说明", () => {
+    if (release.changes?.kind !== "release_auto_invalidation") throw new Error("应是自动值作废");
+    const undone = release.changes.fields.map((field) => ({ ...field, before: field.after, after: field.before }));
+    expect(changeLines({ type: "revert", changes: { ...release.changes, fields: undone } })).toEqual(["年份：1999 → 2001（恢复自动值）"]);
+    const hidden = { ...release.changes, fields: release.changes.fields.map((field) => ({ ...field, after: { ...field.after, effective: 2001 } })) };
+    expect(changeLines({ changes: hidden })).toEqual(["年份：自动值作废，显示不变（页面显示的是人工修改或文件中的值）"]);
+    expect(revertLines({ changes: hidden })).toEqual(["年份：恢复自动值，显示不变（页面显示的是人工修改或文件中的值）"]);
+  });
 });
 
 describe("外部对应（M7 C）", () => {
@@ -514,5 +524,77 @@ describe("专辑介绍的修改记录", () => {
     const undo = find(reverted, "revert", "release_manual_description");
     expect(operationTypeLabel(undo)).toBe("撤销专辑介绍的修改");
     expect(changeLines(undo)).toEqual(["删除专辑介绍（11 字）"]);
+  });
+});
+
+describe("管理员设定的艺人图片、简介与外部匹配", () => {
+  const image = (size: number) => ({ resource_id: "image", mime: "image/png", width: size, height: size });
+  const bio = (length: number) => ({ lang: "zh" as const, length });
+  const matched = "MusicBrainz 00000000-0000-4000-8000-0000000000aa、Wikidata Q42";
+
+  it("类型名与撤销记录的类型名；删除时另有名称", () => {
+    expect(artistEditOperations.map(operationTypeLabel)).toEqual(["设置艺人图片", "编辑艺人简介", "匹配外部艺人"]);
+    expect(artistEditOperations.map((item) => operationTypeLabel({ ...item, type: "revert" }))).toEqual(["撤销艺人图片的修改", "撤销艺人简介的修改", "解除外部艺人匹配"]);
+    expect(operationTypeLabel({ type: "artist_manual_image", changes: { kind: "artist_manual_image", from: image(500), to: null } })).toBe("删除艺人图片");
+    expect(operationTypeLabel({ type: "artist_manual_bio", changes: { kind: "artist_manual_bio", from: bio(38), to: null } })).toBe("删除艺人简介");
+  });
+
+  it("图片与简介按前后写填写、改写与删除；撤销前的说明前后互换", () => {
+    const changed = { changes: { kind: "artist_manual_image", from: image(500), to: image(800) } } as const;
+    expect(changeLines(changed)).toEqual(["更换艺人图片（500×500 → 800×800）"]);
+    expect(revertLines(changed)).toEqual(["更换艺人图片（800×800 → 500×500）"]);
+    const added = { changes: { kind: "artist_manual_image", from: null, to: image(800) } } as const;
+    expect(changeLines(added)).toEqual(["设置 800×800 的艺人图片"]);
+    expect(revertLines(added)).toEqual(["删除 800×800 的艺人图片"]);
+    const rewritten = { changes: { kind: "artist_manual_bio", from: bio(38), to: bio(52) } } as const;
+    expect(changeLines(rewritten)).toEqual(["改写中文简介（38 字 → 52 字）"]);
+    expect(revertLines(rewritten)).toEqual(["改写中文简介（52 字 → 38 字）"]);
+    const removed = { changes: { kind: "artist_manual_bio", from: { lang: "en", length: 38 }, to: null } } as const;
+    expect(changeLines(removed)).toEqual(["删除英文简介（38 字）"]);
+    expect(revertLines(removed)).toEqual(["填写英文简介（38 字）"]);
+  });
+
+  it("撤销图片修改的记录前后已经对调，按同一写法读起来就是恢复", () => {
+    expect(changeLines({ type: "revert", changes: { kind: "artist_manual_image", from: image(800), to: image(500) } })).toEqual(["更换艺人图片（800×800 → 500×500）"]);
+  });
+
+  it("外部匹配写来源与编号，并写明移除的自动资料；撤销前的说明与撤销记录都写成解除", () => {
+    const link = artistEditOperations[2];
+    if (link === undefined) throw new Error("缺少外部匹配记录");
+    expect(changeLines(link)).toEqual([`匹配外部艺人：${matched}`, "同时移除自动补全的 1 张图片、2 段简介"]);
+    const undone = [`解除外部艺人匹配：${matched}`, "同时恢复自动补全的 1 张图片、2 段简介"];
+    expect(revertLines(link)).toEqual(undone);
+    expect(changeLines({ ...link, type: "revert" })).toEqual(undone);
+    expect(changeLines({ changes: { kind: "artist_link", links: { wikidata: "Q42" }, removed_images: 0, removed_bios: 0 } })).toEqual(["匹配外部艺人：Wikidata Q42"]);
+    expect(changeLines({ changes: { kind: "artist_link", links: { wikidata: "Q42" }, removed_images: 0, removed_bios: 1 } })[1]).toBe("同时移除自动补全的 1 段简介");
+  });
+
+  it("撤不了的原因是艺人之后又有修改，不说专辑不可见", () => {
+    for (const item of artistEditOperations) {
+      expect(notRevertibleReason({ ...item, revertible: false })).toBe("之后已有修改");
+      expect(notRevertibleReason({ ...item, revertible: false, reverted_by: item.id })).toBe("已撤销");
+    }
+  });
+});
+
+describe("确认不匹配外部信息", () => {
+  const kind = "curation_match_dismissal" as const;
+  const snapshot_id = "";
+
+  it.each([
+    ["一个来源", { kind, snapshot_id, source: "musicbrainz", reason: "现场录音" }, "与MusicBrainz的候选均不匹配：现场录音", "回到MusicBrainz的待处理冲突"],
+    ["整张发行的几个来源", { kind, snapshot_id, source: "", sources: ["musicbrainz", "plugin:bandcamp"], reason: "自制合集" }, "与MusicBrainz、bandcamp的候选均不匹配：自制合集", "回到MusicBrainz、bandcamp的待处理冲突"],
+    ["只核对了未识别", { kind, snapshot_id, source: "", reason: "自制合集" }, "确认没有匹配的外部信息：自制合集", "恢复为待处理"],
+  ])("%s：写出来源与理由；撤销前的说明与撤销记录都写回到待处理", (_name, changes, line, undone) => {
+    expect(changeLines({ type: "curation_match_dismissal", changes })).toEqual([line]);
+    expect(revertLines({ changes })).toEqual([undone]);
+    expect(changeLines({ type: "revert", changes })).toEqual([undone]);
+  });
+});
+
+describe("前端不认识的操作", () => {
+  it("写“其他操作”，说明写“无法显示修改内容”", () => {
+    expect(operationTypeLabel({ type: "other", changes: null })).toBe("其他操作");
+    expect(changeLines({ type: "other", changes: null })).toEqual(["无法显示修改内容"]);
   });
 });

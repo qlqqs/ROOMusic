@@ -153,7 +153,7 @@ export function useFieldIssueActions({ release, commands, refresh }: { release: 
 }
 
 /**
- * 识别不了的“重新查询”、修正搁置的“重新修正”：受理后弹出说明，结果由后台写回；问题列表与这个版本的问题随后重读。
+ * 识别不了的“重新查询”、修正搁置的“重新修正”：受理后弹出说明，结果由后台写回；这个版本的问题随后重读。
  * 重新修正同一次点击沿用同一个幂等键。
  */
 export function RecoveryAction({ releaseId, issue }: { releaseId: string; issue: "unidentified" | "correction_shelved" }) {
@@ -163,7 +163,6 @@ export function RecoveryAction({ releaseId, issue }: { releaseId: string; issue:
   const [key] = useState(newIdempotencyKey);
   const settled = () => {
     if (!scope.isCurrent()) return;
-    void queryClient.invalidateQueries({ queryKey: governanceKeys.issues(scope.generation) });
     void queryClient.invalidateQueries({ queryKey: governanceKeys.releaseIssues(scope.generation, releaseId) });
   };
   const recheck = useMutation({ mutationFn: () => recheckReleaseMatch(releaseId), onSuccess: settled });

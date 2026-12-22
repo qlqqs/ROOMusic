@@ -366,8 +366,6 @@ export const decodePluginCandidates = d.defineDecoder(pluginCandidatesDecoder);
 export type PluginCandidatesDTO = d.Infer<typeof pluginCandidatesDecoder>;
 /** POST /admin/curation/releases/{id}/match-selection：挑选成功后这一来源的结论（通常为 matched，带 selection）。 */
 export const decodeMatchSelection = d.defineDecoder(matchResultDecoder);
-export const CONFLICT_CATEGORIES = ["structure", "duration", "text", "identifier", "grouping", "other"] as const;
-export type ConflictCategory = (typeof CONFLICT_CATEGORIES)[number];
 export type CorrectionState = "active" | "inactive";
 
 const localMatchFieldsDecoder = d.object({
@@ -385,30 +383,6 @@ const localMatchEvidenceDecoder = d.object({
   }), { max: d.unbounded }),
 });
 
-const conflictPageDecoder = d.object({
-  items: d.array(d.object({
-    release_id: d.uuid(),
-    group_id: d.uuid(),
-    directory: d.string({ max: d.unbounded }),
-    title: d.string(),
-    artist: d.string({ max: d.unbounded }),
-    artwork: d.nullable(artworkDecoder),
-    categories: d.array(d.oneOf(CONFLICT_CATEGORIES), { max: CONFLICT_CATEGORIES.length }),
-    local: d.optional(d.object({
-      fields: localMatchFieldsDecoder,
-      discs: d.optional(d.array(d.object({ position: count(), track_count: count() }), { max: d.unbounded })),
-    })),
-    // 已确认不对应的 dismissal 只在 state=dismissed 的列表里出现。
-    ...matchResultShape,
-  }), { max: MAX_PAGE_ITEMS }),
-  pagination: paginationDecoder,
-  // total 与各类别只数待处理的冲突；dismissed 是已确认不对应的数目。
-  summary: d.object({
-    total: count(),
-    dismissed: count(),
-    categories: d.object({ structure: count(), duration: count(), text: count(), identifier: count(), grouping: count(), other: count() }),
-  }),
-});
 // 模型修正的记录（ADR 0010 第 3 节）：按发行分页，同一发行的字段新的在前。field 是修正层的字段名（album 是专辑名，track_id 不为 null 的 title、artist 是曲目的）；
 // before、after 是修正前后的文字（不可信文本）；active 为 false 时这条已不再生效，inactive_reason 写明是哪一种（见 CORRECTION_INACTIVE_REASONS），生效时为 null。
 // sources 是逐字出处，四种之一：文件标签（file_id、path、tag，旧编码另有 encoding）、文件路径段（file_id、path、segment）、
@@ -475,9 +449,6 @@ const correctionRevertDecoder = d.object({
 export const decodeCorrectionRevert = d.defineDecoder(correctionRevertDecoder);
 export type CorrectionRevertDTO = d.Infer<typeof correctionRevertDecoder>;
 
-/** 冲突的处理状态：待处理（默认）或已确认不对应。 */
-export const CONFLICT_STATES = ["open", "dismissed"] as const;
-export type ConflictState = (typeof CONFLICT_STATES)[number];
 
 // 外部编号点名：预览写明认到哪一层（选定后都是 release；release_group 只出现在旧记录）、外部专辑的展示信息（不可信文本）与会改动的字段。
 const externalSummaryDecoder = d.object({
@@ -522,65 +493,8 @@ export type ExternalMatchResultDTO = d.Infer<typeof externalMatchResultDecoder>;
 /** POST /admin/curation/releases/{id}/match-dismissal：确认不对应的操作。 */
 export const decodeMatchDismissal = d.defineDecoder(d.object({ operation_id: d.uuid() }));
 
-/** GET /admin/curation/conflicts：有冲突的专辑，分页。 */
-export const decodeConflictPage = d.defineDecoder(conflictPageDecoder);
-export type ConflictPageDTO = d.Infer<typeof conflictPageDecoder>;
 
-// 未匹配：程序查过、外部没有找到候选的专辑。查询经过（method、mode、fingerprint）是后端结论的原始字符串，按开放字符串解码；
-// 没有候选时 snapshot_id 通常为 null，确认不对应改用 file_digest 绑定看到的那批文件。
-const searchPageInfoShape = {
-  count: d.nullable(count()), offset: d.nullable(count()), limit: count(), returned: count(), complete: d.boolean(),
-};
-const searchPageDecoder = d.object({
-  ...searchPageInfoShape, kind: matchText, query: d.optional(fieldJSONDecoder),
-  parts: d.optional(d.array(d.object({ ...searchPageInfoShape, query: matchText }), { max: d.unbounded })),
-  release_counts: d.optional(d.record(count())), ids: d.optional(matchStrings),
-  canonical: d.optional(d.boolean()), relaxed: d.optional(d.boolean()),
-});
-const unmatchedPageDecoder = d.object({
-  items: d.array(
-    d.object({
-      release_id: d.uuid(),
-      group_id: d.uuid(),
-      title: d.string(),
-      artist: d.string({ max: d.unbounded }),
-      directory: d.string({ max: d.unbounded }),
-      source: d.string({ min: 1, max: 100 }),
-      status: d.oneOf(["unmatched"] as const),
-      reason: matchResultShape.reason,
-      conflicts: matchResultShape.conflicts,
-      candidates: matchResultShape.candidates,
-      local: localMatchEvidenceDecoder,
-      search_pages: d.nullable(d.array(searchPageDecoder, { max: d.unbounded })),
-      blocked: d.nullable(d.array(d.object({ external_id: d.uuid(), conflicts: d.nullable(matchStrings) }), { max: d.unbounded })),
-      skipped_sources: d.nullable(d.record(matchText)),
-      checked_at: d.nullable(d.timestamp()),
-      snapshot_id: d.nullable(d.uuid()),
-      file_digest: d.nullable(d.string({ max: 128 })),
-      track_count: d.integer({ min: 0 }),
-      disc_count: d.integer({ min: 0 }),
-      discs: d.array(d.object({ position: d.integer({ min: 0 }), track_count: d.integer({ min: 0 }) }), { max: 200 }),
-      barcode: d.nullable(d.string({ max: 4096 })),
-      catalog_number: d.nullable(d.string({ max: 4096 })),
-      has_disc_id: d.boolean(),
-      method: d.nullable(d.string({ max: 64 })),
-      mode: d.nullable(d.string({ max: 64 })),
-      fingerprint: d.nullable(d.string({ max: 64 })),
-      artwork: d.nullable(artworkDecoder),
-      dismissal: d.nullable(matchDismissalDecoder),
-    }),
-    { max: MAX_PAGE_ITEMS },
-  ),
-  pagination: paginationDecoder,
-  // total 是未处理的张数，dismissed 是已确认不对应的张数；都不随分页与状态筛选变化。
-  summary: d.object({ total: d.integer({ min: 0 }), dismissed: d.integer({ min: 0 }) }),
-});
-/** GET /admin/curation/unmatched：未匹配的专辑，分页。 */
-export const decodeUnmatchedPage = d.defineDecoder(unmatchedPageDecoder);
-export type UnmatchedPageDTO = d.Infer<typeof unmatchedPageDecoder>;
 export type MatchCandidateDTO = d.Infer<typeof matchCandidateDecoder>;
-const sourceCreditDecoder = d.object({ ArtistID: d.string(), Name: matchText, JoinPhrase: matchText });
-const sourceCredits = d.array(sourceCreditDecoder, { max: d.unbounded });
 const matchVerificationDecoder = d.object({
   method: d.optional(matchText), direct: d.optional(d.boolean()), contradicted: d.optional(d.boolean()),
   local_tracks: d.optional(count()), external_tracks: d.optional(count()), comparable: d.optional(count()), within: d.optional(count()),
@@ -589,30 +503,6 @@ const matchVerificationDecoder = d.object({
   conflicts: d.optional(matchStrings), accepted_differences: d.optional(matchStrings),
   differences: d.optional(d.array(d.object({ disc: count(), position: count(), difference_ms: d.integer() }), { max: d.unbounded })),
 });
-/** GET /admin/curation/releases/{id}/match-candidates/{external_id}：候选编号与本页曲目属于同一快照。 */
-export const decodeMatchCandidateEvidence = d.defineDecoder(d.object({
-  release_id: d.uuid(), snapshot_id: d.uuid(), source: d.string(), external_id: d.uuid(),
-  candidate: matchCandidateDecoder,
-  verification: d.optional(matchVerificationDecoder),
-  tag_text: d.optional(d.object({ title_match: d.boolean(), artist_match: d.boolean(), comparable: count(), matches: count() })),
-  labels: d.optional(d.array(d.object({ Name: matchText, CatalogNumber: matchText }), { max: d.unbounded })),
-  group: d.optional(d.object({ ID: d.string(), Title: matchText, PrimaryType: matchText, FirstReleaseDate: matchText, SecondaryTypes: d.nullable(matchStrings) })),
-  disambiguation: d.optional(matchText),
-  recording: d.optional(d.object({
-    ID: d.string(), Title: matchText, LengthMS: d.nullable(count()),
-    Artists: d.nullable(sourceCredits), ISRCs: d.nullable(matchStrings), Releases: d.nullable(d.array(d.object({}), { max: 0 })),
-  })),
-  tracklist_status: d.oneOf(["complete", "partial", "unavailable"] as const),
-  discs: d.array(d.object({
-    position: count(), track_count: count(), saved_tracks: count(), format: matchText, title: d.optional(matchText), disc_ids: d.optional(matchStrings),
-  }), { max: d.unbounded }),
-  items: d.array(d.object({
-    disc: count(), position: count(), title: matchText, length_ms: d.nullable(count()), number: d.optional(matchText), id: d.optional(d.uuid()),
-    artist_credits: d.optional(sourceCredits), recording_id: d.optional(d.uuid()), recording_title: d.optional(matchText),
-    isrcs: d.optional(matchStrings), difference_ms: d.optional(d.integer()),
-  }), { max: MAX_PAGE_ITEMS }),
-  pagination: paginationDecoder,
-}));
 /** GET /admin/curation/releases/{id}/match-results：按来源排序，没有记录时为空数组。 */
 export const decodeReleaseMatchResults = d.defineDecoder(matchResultsDecoder);
 export type ReleaseMatchResultDTO = d.Infer<typeof matchResultDecoder>;
@@ -699,57 +589,6 @@ const suppressionDecoder = d.object({
 });
 const suppressionPageDecoder = d.object({ items: d.array(suppressionDecoder, { max: MAX_PAGE_ITEMS }), pagination: paginationDecoder });
 
-// 例外（M7 D）：后台审查没通过或转人工的一项提案。input 是提出时的工具输入（只取已知的键），preview.changes 是各项的前值与后值；
-// 外部来的文字（候选标题、外部编号、审查理由）都是不可信文本。status：open 等处理，accepting 是某位管理员正在采纳（中断后由他续做）。
-const jsonDecoder: d.Decoder<JsonValue> = (input, path) => jsonValue(input, path, 0);
-export const SUGGESTION_REASONS = ["review_rejected", "review_uncertain", "verification_declined", "no_evidence", "unverified_fact"] as const;
-const exceptionChangeDecoder = d.object({ after: jsonDecoder, before: jsonDecoder, field: d.string({ min: 1, max: 64 }) });
-const exceptionDecoder = d.object({
-  conversation_id: d.nullable(d.uuid()),
-  created_at: d.timestamp(),
-  decided_at: d.nullable(d.timestamp()),
-  decided_by: d.nullable(d.uuid()),
-  id: d.uuid(),
-  input: suppressionValueDecoder,
-  // release_merge（M7 H）：两个本地发行对上同一个外部发行，模型提出整张并入。artist_identity：网络搜索给没有外部对应的艺人提出的身份候选。
-  // verify_*（整理链 E）：同位署名是否同一身份、两个艺人是否合并、名字是否错字的核对判断。
-  kind: d.oneOf(["release_match", "recording_match", "release_merge", "artist_identity", "verify_artist_credit", "verify_artist_merge", "verify_name"] as const),
-  // 目标是发行时有 release，是艺人时有 artist（另一个为 null）。
-  artist: d.nullable(d.object({ id: d.uuid(), name: d.string({ max: d.unbounded }) })),
-  operation_ids: d.array(d.uuid(), { max: 16 }),
-  pending_item_id: d.uuid(),
-  preview: d.object({ changes: d.array(exceptionChangeDecoder, { max: 100 }) }),
-  release: d.nullable(d.object({ artist: d.string({ max: d.unbounded }), id: d.uuid(), title: d.string({ max: d.unbounded }) })),
-  // 整理链 E 起例外改为“未采用的建议”：审查之前就结束的（没有佐证、事实无法核实等）没有 review。
-  review: d.nullable(
-    d.object({
-      decision: d.oneOf(["rejected", "needs_human_confirmation"] as const),
-      id: d.uuid(),
-      model: d.string({ max: 200 }),
-      reasons: d.array(d.string({ max: d.unbounded }), { max: 50 }),
-      risk: d.nullable(d.oneOf(["low", "medium", "high"] as const)),
-      source: d.oneOf(["model", "policy"] as const),
-    }),
-  ),
-  // 没采用的原因；reasons 是给人看的理由（不可信文本），evidence 是后端取到的佐证；can_accept 为 false 的只能查看（例如判断为写法差异）。
-  reason_code: d.oneOf(SUGGESTION_REASONS),
-  reasons: d.array(d.string({ max: d.unbounded }), { max: 50 }),
-  evidence: jsonDecoder,
-  can_accept: d.boolean(),
-  // superseded：同一位艺人的另一个身份候选被采纳，这一条随之关闭。
-  status: d.oneOf(["open", "accepting", "accepted", "declined", "superseded"] as const),
-  tool: d.oneOf(["resolve_release_match", "correct_release", "correct_track", "merge_releases", "resolve_artist_identity", "submit_artist_media", "submit_verification", "observation"] as const),
-  // 曲目字段的提案（M7 I）带曲目（提出时的有效标题）。
-  track: d.optional(d.object({ id: d.uuid(), title: d.string({ max: d.unbounded }) })),
-});
-const exceptionPageDecoder = d.object({
-  items: d.array(exceptionDecoder, { max: MAX_PAGE_ITEMS }),
-  page: d.integer({ min: 1 }),
-  page_size: d.integer({ min: 1, max: MAX_PAGE_ITEMS }),
-  total: d.integer({ min: 0 }),
-});
-const exceptionAcceptedDecoder = d.object({ exception: exceptionDecoder, operation_ids: d.array(d.uuid(), { max: 16 }) });
-const exceptionDeclinedDecoder = d.object({ exception: exceptionDecoder });
 
 // 后台会话（M7 D）：自动整理会话归当前管理员、模式固定 steward；问题调查会话（diagnosis）由管理员共享，模式可改。
 // 打开、接回与续聊用管家的会话接口。item_counts 是这个会话领取过的待定项按状态的数目（没有的状态不出现，调查会话为空对象）。
@@ -835,17 +674,8 @@ export type RelaxedMatchDTO = d.Infer<typeof relaxedMatchDecoder>;
 export type RelaxedMatchPageDTO = d.Infer<typeof relaxedMatchPageDecoder>;
 export type RelaxedRevertDTO = d.Infer<typeof relaxedRevertDecoder>;
 export const decodeSuppressionPage = d.defineDecoder(suppressionPageDecoder);
-export const decodeCurationExceptionPage = d.defineDecoder(exceptionPageDecoder);
-export const decodeCurationExceptionAccepted = d.defineDecoder(exceptionAcceptedDecoder);
-export const decodeCurationExceptionDeclined = d.defineDecoder(exceptionDeclinedDecoder);
 export const decodeCurationConversationPage = d.defineDecoder(curationConversationPageDecoder);
 
-// 发行的本地分类（整理链 A）：同一快照的计数，四类之和等于 total；versions 是本地规则与外部识别规则的版本。
-const classificationsDecoder = d.object({
-  releases: d.object({ has_gaps: count(), insufficient: count(), local_complete: count(), tagged_id: count(), total: count() }),
-  versions: d.object({ external_match_rule: d.integer({ min: 1 }), local_rule: d.integer({ min: 1 }) }),
-});
-export const decodeCurationClassifications = d.defineDecoder(classificationsDecoder);
 
 export type CurationSettingsDTO = d.Infer<typeof settingsDecoder>;
 export type CurationSourceDTO = d.Infer<typeof sourceDecoder>;
@@ -853,11 +683,7 @@ export type CurationSourcesDTO = d.Infer<typeof sourcesDecoder>;
 export type CurationProgressDTO = d.Infer<typeof progressDecoder>;
 export type CorrectionProgressDTO = d.Infer<typeof correctionProgressDecoder>;
 export type CurationQueueDTO = CurationProgressDTO["queues"][number];
-export type CurationClassificationsDTO = d.Infer<typeof classificationsDecoder>;
 export type CurationModelProgressDTO = d.Infer<typeof modelProgressDecoder>;
-export type CurationExceptionDTO = d.Infer<typeof exceptionDecoder>;
-export type CurationExceptionPageDTO = d.Infer<typeof exceptionPageDecoder>;
-export type CurationExceptionChangeDTO = d.Infer<typeof exceptionChangeDecoder>;
 export type CurationConversationDTO = d.Infer<typeof curationConversationDecoder>;
 export type CurationConversationPageDTO = d.Infer<typeof curationConversationPageDecoder>;
 export type { JsonValue };

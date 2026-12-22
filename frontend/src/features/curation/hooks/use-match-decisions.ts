@@ -1,46 +1,26 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef } from "react";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import { revertOperation } from "../../governance";
-import { adoptMusicBrainzName, adoptMusicBrainzNames, applyExternalMatch, dismissMatchConflict, dismissReleaseSources, fetchPluginCandidates, type ExternalPick, fetchCurationConflicts, fetchCurationUnmatched, previewExternalMatch, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
-import type { ConflictCategory, ConflictState } from "../api/decoders";
+import { adoptMusicBrainzName, adoptMusicBrainzNames, applyExternalMatch, dismissReleaseSources, fetchPluginCandidates, type ExternalPick, previewExternalMatch, selectMatchCandidate, fetchShelvedItems, retryCuration } from "../api/endpoints";
 import { curationKeys } from "../query-keys";
 
-/** 有冲突的专辑一页的条数。 */
-export const CONFLICT_PAGE_SIZE = 20;
-
-/** 有冲突的专辑一页（外部匹配页）：category 为 undefined 时是全部；state 是待处理（默认）或已确认不对应；summary 不随类别与分页变化。 */
-export function useCurationConflicts(page: number, category?: ConflictCategory, state: ConflictState = "open") {
-  const { generation } = useViewerScope();
-  return useQuery({
-    queryKey: curationKeys.conflictPage(generation, state, category ?? "all", page),
-    queryFn: ({ signal }) => fetchCurationConflicts(page, CONFLICT_PAGE_SIZE, signal, category, state),
-    select: (response) => response.data,
-    placeholderData: keepPreviousData,
-    staleTime: 0,
-  });
-}
-
-/** 未匹配的专辑一页（外部匹配页）：state 是待处理（默认）或已确认不对应；summary 不随分页与状态变化，标签上的数目也从这里取。 */
-export function useCurationUnmatched(page: number, state: ConflictState = "open") {
-  const { generation } = useViewerScope();
-  return useQuery({
-    queryKey: curationKeys.unmatchedPage(generation, state, page),
-    queryFn: ({ signal }) => fetchCurationUnmatched(page, CONFLICT_PAGE_SIZE, signal, state),
-    select: (response) => response.data,
-    placeholderData: keepPreviousData,
-    staleTime: 0,
-  });
-}
-
-/**
- * 挑一张候选：同一次挑选用同一个幂等键（失败后点同一张重试仍是同一个键），成功后有冲突的列表、这一张的结论与进度重新读取，
- * refresh 让专辑与目录跟着更新（由 app 提供）。
- */
-export function useSelectMatchCandidate(releaseId: string, refresh: () => void) {
+/** 处理一张专辑的外部匹配之后要重读的：这一张的结论与进度；refresh 让专辑与目录跟着更新（由 app 提供）。 */
+function useMatchSettled(releaseId: string, refresh: () => void) {
   const queryClient = useQueryClient();
   const scope = useViewerScope();
+  return () => {
+    refresh();
+    if (!scope.isCurrent()) return;
+    void queryClient.invalidateQueries({ queryKey: curationKeys.matchResults(scope.generation, releaseId) });
+    void queryClient.invalidateQueries({ queryKey: curationKeys.progress(scope.generation) });
+  };
+}
+
+/** 挑一张候选：同一次挑选用同一个幂等键（失败后点同一张重试仍是同一个键）。 */
+export function useSelectMatchCandidate(releaseId: string, refresh: () => void) {
+  const settled = useMatchSettled(releaseId, refresh);
   const keys = useRef(new Map<string, string>());
   return useMutation({
     mutationFn: (choice: { source: string; snapshotId: string; externalId: string }) => {
@@ -49,28 +29,8 @@ export function useSelectMatchCandidate(releaseId: string, refresh: () => void) 
       keys.current.set(id, key);
       return selectMatchCandidate(releaseId, choice, key);
     },
-    onSuccess: () => {
-      refresh();
-      if (!scope.isCurrent()) return;
-      void queryClient.invalidateQueries({ queryKey: curationKeys.conflicts(scope.generation) });
-      void queryClient.invalidateQueries({ queryKey: curationKeys.matchResults(scope.generation, releaseId) });
-      void queryClient.invalidateQueries({ queryKey: curationKeys.progress(scope.generation) });
-    },
+    onSuccess: settled,
   });
-}
-
-/** 冲突或未匹配处理之后要重读的：两个列表（含已忽略）、这一张的结论与进度；refresh 让专辑与目录跟着更新。 */
-function useConflictSettled(releaseId: string, refresh: () => void) {
-  const queryClient = useQueryClient();
-  const scope = useViewerScope();
-  return () => {
-    refresh();
-    if (!scope.isCurrent()) return;
-    void queryClient.invalidateQueries({ queryKey: curationKeys.conflicts(scope.generation) });
-    void queryClient.invalidateQueries({ queryKey: curationKeys.unmatched(scope.generation) });
-    void queryClient.invalidateQueries({ queryKey: curationKeys.matchResults(scope.generation, releaseId) });
-    void queryClient.invalidateQueries({ queryKey: curationKeys.progress(scope.generation) });
-  };
 }
 
 /**
@@ -78,7 +38,7 @@ function useConflictSettled(releaseId: string, refresh: () => void) {
  * 预览与写入各是一个 mutation：预览不改数据，失败可以直接再点。
  */
 export function useExternalMatch(releaseId: string, refresh: () => void) {
-  const settled = useConflictSettled(releaseId, refresh);
+  const settled = useMatchSettled(releaseId, refresh);
   const keys = useRef(new Map<string, string>());
   const preview = useMutation({ mutationFn: (pick: ExternalPick) => previewExternalMatch(releaseId, pick).then((response) => response.data) });
   const apply = useMutation({
@@ -95,7 +55,7 @@ export function useExternalMatch(releaseId: string, refresh: () => void) {
 
 /** 确认都不匹配（整张专辑的所有来源）：同一个理由沿用同一个幂等键。 */
 export function useDismissReleaseSources(releaseId: string, refresh: () => void) {
-  const settled = useConflictSettled(releaseId, refresh);
+  const settled = useMatchSettled(releaseId, refresh);
   const key = useRef<{ reason: string; key: string } | null>(null);
   return useMutation({
     mutationFn: (reason: string) => {
@@ -119,22 +79,9 @@ export function usePluginCandidates(releaseId: string, source: string, enabled: 
   });
 }
 
-export function useDismissConflict(releaseId: string, refresh: () => void) {
-  const settled = useConflictSettled(releaseId, refresh);
-  const key = useRef<{ body: string; key: string } | null>(null);
-  return useMutation({
-    mutationFn: (dismissal: { source: string; snapshotId: string | null; fileDigest?: string; reason: string }) => {
-      const body = JSON.stringify(dismissal);
-      if (key.current?.body !== body) key.current = { body, key: newIdempotencyKey() };
-      return dismissMatchConflict(releaseId, dismissal, key.current.key).then((response) => response.data);
-    },
-    onSuccess: settled,
-  });
-}
-
-/** 撤销确认不对应（撤销那次操作）：发行回到有冲突或未匹配的列表。 */
+/** 撤销确认不对应（撤销那次操作）：发行回到待处理。 */
 export function useUndoDismissal(releaseId: string, refresh: () => void) {
-  const settled = useConflictSettled(releaseId, refresh);
+  const settled = useMatchSettled(releaseId, refresh);
   const keys = useRef(new Map<string, string>());
   return useMutation({
     mutationFn: (operationId: string) => {
@@ -143,14 +90,6 @@ export function useUndoDismissal(releaseId: string, refresh: () => void) {
       return revertOperation(operationId, key);
     },
     onSuccess: settled,
-  });
-}
-
-/** 一键采用 MusicBrainz 的写法；成功后 refresh 重读专辑（由 app 提供）。 */
-export function useAdoptMusicBrainzName(releaseId: string, refresh: () => void) {
-  return useMutation({
-    mutationFn: (name: { targetId: string; field: string; basisOperationId: string; revision: number }) => adoptMusicBrainzName(releaseId, name, newIdempotencyKey()),
-    onSuccess: () => refresh(),
   });
 }
 
