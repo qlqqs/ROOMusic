@@ -120,6 +120,51 @@ func recordArtistMediaSamples(f *artistSamples) {
 		}
 	}
 	recordArtistManualMediaSamples(f, imageData)
+	recordArtistMediaEditOperationSamples(f)
+}
+
+// 手动换图片、手动改简介、改艺人对应三类操作及其撤销记录，供前端解码操作列表。
+func recordArtistMediaEditOperationSamples(f *artistSamples) {
+	t := f.t
+	t.Helper()
+	// 最新在前：拒绝图片（手动图片操作）、改简介、换图片、改对应。
+	list := "/api/v1/operations?artist_id=" + f.primary + "&page_size=4"
+	edits := artistSampleItems(t, f.get("operations/artist-media-edits", list), 4)
+	var ids []string
+	kinds := map[string]bool{}
+	for _, item := range edits {
+		row := item.(map[string]any)
+		kind := row["type"].(string)
+		kinds[kind] = true
+		ids = append(ids, row["id"].(string))
+		if kind == "artist_link" {
+			changes := row["changes"].(map[string]any)
+			if _, ok := changes["removed_images"]; !ok {
+				t.Fatalf("改对应的操作缺少 removed_images：%v", changes)
+			}
+			if _, ok := changes["removed_bios"]; !ok {
+				t.Fatalf("改对应的操作缺少 removed_bios：%v", changes)
+			}
+		}
+	}
+	for _, kind := range []string{"artist_manual_image", "artist_manual_bio", "artist_link"} {
+		if !kinds[kind] {
+			t.Fatalf("操作列表缺少 %s：%v", kind, edits)
+		}
+	}
+	// 从最新的开始撤销，后面的操作不挡住前面的撤销。
+	for _, id := range ids {
+		if r := f.call("POST", "/api/v1/operations/"+id+"/revert", nil, &f.admin); r.Code != 200 {
+			t.Fatalf("撤销 %s：%d %s", id, r.Code, r.Body.String())
+		}
+	}
+	reverted := artistSampleItems(t, f.get("operations/artist-media-edits-reverted", "/api/v1/operations?artist_id="+f.primary+"&page_size=8"), 8)
+	for i, item := range reverted {
+		row := item.(map[string]any)
+		if (i < 4) != (row["type"] == "revert") || (i >= 4 && row["reverted_by"] == nil) {
+			t.Fatalf("撤销后的操作列表第 %d 条不符：%v", i, row)
+		}
+	}
 }
 
 func recordArtistWebSearchSamples(f *artistSamples, w *curation.Writer) {
@@ -1042,6 +1087,7 @@ search/artist-correction-normalized-artists
 artists/list-preparing artists/detail-preparing artists/queue-preparing
 artists/list-name artists/list-album-count artists/list-role artists/list-initial artists/list-empty artists/list-out-of-range
 artists/set-links artists/link-preview artists/set-image artists/set-bio artists/reject-media artists/detail-manual-media
+operations/artist-media-edits operations/artist-media-edits-reverted
 artists/detail-web-search artists/web-search artists/detail artists/detail-unavailable artists/detail-with-media artists/detail-redirect artists/names artists/names-out-of-range
 artists/albums artists/role-tracks artists/role-tracks-missing artists/queue artists/queue-empty artists/queue-random
 governance/artist-merge governance/artist-merge-replayed governance/artist-split-preview-aliases governance/artist-split-preview-albums

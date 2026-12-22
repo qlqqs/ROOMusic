@@ -902,7 +902,7 @@ func recordReleaseMatchResultSamples(t *testing.T, samples *apiSampleRecorder) {
 	assertMatchCandidateProjection(t, app, otherRelease, "items", conflicts, 0)
 	assertMatchCandidateProjection(t, app, choiceFixture.a, "items", conflicts, 1)
 	assertMatchCandidateProjection(t, app, choiceFixture.a, "results", results, 1)
-	recordMatchDismissalSamples(t, samples, choiceFixture, choice)
+	recordMatchDismissalSamples(t, samples, choiceFixture, choice, otherRelease)
 	key := uuid.New()
 	_, err := matcher.SelectMatch(ctx, choiceFixture.a, admin.id, key, choice)
 	requireCurationOK(t, err)
