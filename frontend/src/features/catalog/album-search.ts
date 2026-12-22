@@ -1,6 +1,6 @@
 import { isUuid } from "../../shared/lib/ids";
 import { parsePageParam } from "../../shared/lib/pagination";
-import { utf8ByteLength } from "../auth";
+import { utf8ByteLength } from "../../shared/lib/bytes";
 
 /** 搜索词的上限与后端一致：200 个 UTF-8 字节（超过时后端返回 invalid_query）。 */
 export const MAX_SEARCH_BYTES = 200;

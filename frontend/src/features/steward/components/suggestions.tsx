@@ -1,6 +1,6 @@
 import { ArrowUpLeft, AudioWaveform, Bug, CalendarPlus, ClipboardCheck, CloudRain, Disc3, Footprints, History, ListPlus, type LucideIcon, MicVocal, Play, ScanSearch, Sparkles, Users } from "lucide-react";
 import type { StewardPageContext } from "../context/context";
-import { useViewerScope } from "../../auth/session/session-context";
+import { useViewerScope } from "../../auth";
 import { type NewConversationTopic, useDockState } from "../dock-store";
 import { handoffPrompts } from "../handoff-prompts";
 import styles from "./suggestions.module.css";

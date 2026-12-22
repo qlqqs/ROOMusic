@@ -1,6 +1,6 @@
 import { type FormEvent, useId, useRef, useState } from "react";
 import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Skeleton, TextField } from "../../../shared/ui";
-import { utf8ByteLength } from "../../auth";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { artistMetaText, type ArtistSummaryDTO, MAX_SEARCH_BYTES, parseSearchText } from "../../catalog";
 import { useArtist, useArtistsPage } from "../../artists";
 import type { ArtistCommands, ArtistTarget } from "../hooks/use-artist-commands";

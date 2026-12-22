@@ -1,7 +1,5 @@
-// 直接取 catalog 的格式化模块：这个文件也被 Playwright（Node）里的受控后端间接导入，公开入口连带组件与 CSS 加载不了。
-import { fieldValueText, formatAlbumTypes, formatGenres } from "../catalog/format";
+import { evidenceFieldLabel, fieldValueText, formatAlbumTypes, formatGenres } from "../catalog";
 import type { FieldJSON } from "../catalog/api/decoders";
-import { evidenceFieldLabel } from "../catalog/labels";
 import { CORRECTABLE_FIELDS, type CorrectableField, type FieldValue, type ReviewableIssue, TRACK_CORRECTABLE_FIELDS, type TrackCorrectableField } from "./api/decoders";
 import { messagesFor } from "../../shared/i18n";
 import { governanceMessages } from "./messages";

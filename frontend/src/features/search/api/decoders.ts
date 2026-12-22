@@ -1,5 +1,5 @@
 import { decode as d } from "../../../shared/api";
-import { utf8ByteLength } from "../../auth/account-rules";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { artistSummaryDecoder } from "../../catalog/api/artist-summary";
 import { catalogStateDecoder, releaseGroupSummaryDecoder } from "../../catalog/api/decoders";
 import { trackSummaryDecoder, type TrackSummaryDTO } from "../../catalog/api/track-summary";

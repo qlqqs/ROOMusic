@@ -1,7 +1,7 @@
 import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import { isHttpFailure } from "../../../shared/api";
 import { Button, DialogBody, DialogFooter, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, Skeleton, TextField } from "../../../shared/ui";
-import { utf8ByteLength } from "../../auth";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, type ReleaseGroupSummaryDTO, useAlbumSearchResults } from "../../catalog";
 import type { ReleaseCommands, ReleaseTarget } from "../hooks/use-release-commands";
 import { governanceFailureMessages } from "./governance-messages";

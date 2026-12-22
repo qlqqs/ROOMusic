@@ -1,6 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { FilterChip, FilterField, SortMenu, type SortOption } from "../../../shared/ui";
-import { utf8ByteLength } from "../../auth";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { artistFilterRoles, type ArtistRole, artistRoleLabel, MAX_SEARCH_BYTES, parseSearchText } from "../../catalog";
 import type { ArtistsSearch } from "../artist-search";
 import styles from "./artist-filters.module.css";

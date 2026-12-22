@@ -22,3 +22,8 @@ export function formatBytes(bytes: number): string {
   const formatter = unit === 0 || Math.round(value * 10) / 10 >= 10 ? whole() : precise();
   return `${formatter.format(value)} ${units[unit]}`;
 }
+
+/** 后端按字节数检查长度（Go 的 len），所以英文每字符 1 字节、常见中文字符 3 字节。 */
+export function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}

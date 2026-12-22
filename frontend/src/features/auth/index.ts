@@ -5,7 +5,6 @@ export {
   MIN_PASSWORD_LENGTH,
   newPasswordRuleMessage,
   passwordHint,
-  utf8ByteLength,
   validateNewAccount,
   validateNewPassword,
   type NewAccountErrors,

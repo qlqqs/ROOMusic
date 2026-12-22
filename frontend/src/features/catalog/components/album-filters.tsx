@@ -1,7 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { FilterChip, FilterField, SortMenu, type SortOption } from "../../../shared/ui";
-import { utf8ByteLength } from "../../auth";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { type AlbumSearch, MAX_SEARCH_BYTES, parseSearchText } from "../album-search";
 import styles from "./album-filters.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
