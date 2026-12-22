@@ -51,7 +51,10 @@ frontend/
     ├── shared/
     │   ├── api/                    # 请求、错误分类、解码原语、错误信封、重试策略、失败文案
     │   ├── ui/                     # 无策略的表现组件
+    │   ├── i18n/                   # 界面语言、词条与按语言的格式化器
+    │   ├── diagnostics/            # 页面诊断：请求、错误、操作轨迹与环境的采集，管家下发的现场只读检查
     │   └── lib/                    # 与领域无关的小机制：幂等键与请求 ID、时间、数字、类名、页面标题、页码解析与越界规范化
+    ├── assets/                     # 随应用打包的图片
     ├── styles/                     # tokens.css、base.css、fonts.ts
     └── test/                       # 测试共用基础设施：渲染、替身后端、样本读取、受控通道；专辑数据与接口行为（catalog-data.ts）、受治理操作的接口行为（governance-data.ts）
 ```
@@ -137,7 +140,7 @@ features/governance/
   这些详情组件由 inbox 的“待处理”页组合，governance 自己不再有列表页。
   只读的默认版本标签与版本对比（所有成员可见）在 catalog；问题页用的证据字段与原因码的中文名由 catalog 公开。
   它导入 catalog 的公开合同（封面、专辑艺人的显示规则、专辑搜索与专辑详情的读取），**catalog 从不导入 governance**：专辑详情里的管理员区块由 app 经插槽
-  （`renderAdminActions`、`renderAdminSections`）传给 catalog 的详情视图；写操作之后刷新什么缓存、版本换了专辑组之后导航到哪里，由 app 提供给命令 hook，
+  （`renderReleaseActions`、`renderAdminSections`、`renderCoverAction` 等）传给 catalog 的详情视图；写操作之后刷新什么缓存、版本换了专辑组之后导航到哪里，由 app 提供给命令 hook，
   governance 不知道别的 feature 的查询键，也不依赖路由的页面。
 - `inbox`（2026-12-04）拥有管理员的“待处理”页（`/inbox`）：汇总接口的解码器、查询键与 URL 校验（`inbox-search.ts`），列表（一个对象一行，行尾按类别的图标与数目）与按对象种类的详情窗格。
   原元数据、外部匹配、待认领、重复艺人四页合在这里。详情由 curation（外部来源对照、已处理里的放宽匹配与模型修正、批量撤销）与 governance（字段、归组、缺失曲目、修正搁置、认领、艺人候选）的公开组件组成，
