@@ -440,9 +440,6 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 		return MatchApplied{}, err
 	}
 	if opt.ConfirmedBy == "" {
-		if err := curation.FinishFactualSuggestions(ctx, tx, plan.item.ID, conversation); err != nil {
-			return MatchApplied{}, err
-		}
 		if err := curation.ResolvePendingItem(ctx, tx, plan.item.ID, conversation, "model_matched"); err != nil {
 			return MatchApplied{}, err
 		}

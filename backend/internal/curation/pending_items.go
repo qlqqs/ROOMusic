@@ -60,7 +60,7 @@ func CheckMatchItem(ctx context.Context, tx *sql.Tx, item PendingItem, conversat
  AND kind=$3 AND input_digest=$4 AND (target_id IS NULL OR EXISTS (SELECT FROM curation_eligible_releases WHERE id=target_id))
  AND (kind<>'release_merge' OR EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id=(curation_pending_items.candidates->0->>'release_id')::uuid))
  AND ((NOT $6 AND conversation_id=NULLIF($5,'')::uuid AND status='in_progress') OR ($6 AND status='resolved' AND EXISTS (
- SELECT FROM curation_model_exceptions x WHERE x.id=NULLIF($8,'')::uuid AND x.pending_item_id=curation_pending_items.id AND (resolution='suggestion_recorded' OR x.reason_code='unverified_fact') AND
+ SELECT FROM curation_model_exceptions x WHERE x.id=NULLIF($8,'')::uuid AND x.pending_item_id=curation_pending_items.id AND resolution='suggestion_recorded' AND
  (($10 AND x.status='open') OR (NOT $10 AND x.status='accepting' AND x.decided_by=NULLIF($9,'')::uuid)) FOR SHARE OF x))) FOR SHARE)`,
 		item.ID, item.TargetID, item.Kind, item.InputDigest, conversation, confirmed, item.ArtistID, access.id, access.actor, access.declining).Scan(&valid)
 	if err != nil {

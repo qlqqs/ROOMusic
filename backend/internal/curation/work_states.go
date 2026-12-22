@@ -214,7 +214,7 @@ func UpsertPendingItem(ctx context.Context, q Execer, item PendingItem) error {
 	_, err := q.ExecContext(ctx, insert+` DO UPDATE SET rule_version=excluded.rule_version,input_digest=excluded.input_digest,
  match_rule_version=excluded.match_rule_version,identity_digest=excluded.identity_digest,
  evidence=CASE WHEN `+sameModelInputsSQL+` THEN excluded.evidence || jsonb_strip_nulls(jsonb_build_object(
- 'unverified_facts',p.evidence->'unverified_facts','route_history',p.evidence->'route_history'))
+ 'route_history',p.evidence->'route_history'))
  || CASE WHEN p.evidence ? 'redo' THEN jsonb_build_object('redo',p.evidence->'redo') ELSE '{}'::jsonb END ELSE excluded.evidence END,
  candidates=excluded.candidates,conflicts=excluded.conflicts,updated_at=now(),
  route=CASE WHEN `+keepModelRouteSQL+` AND p.route IN ('lookup','web') THEN p.route ELSE excluded.route END,

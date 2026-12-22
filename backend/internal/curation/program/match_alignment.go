@@ -89,7 +89,7 @@ func (d *searchDetails) partialSearch(ctx context.Context, e catalog.CurationEvi
 		}
 		m = groupMatch(m, rows, "group_alignment")
 		m.AcceptedDifferences, m.MultipleEditions = differences.conflicts, true
-		m.Route, m.Conflicts, m.Release, m.Pairs, m.Verification = "", nil, nil, nil, nil
+		m.Conflicts, m.Release, m.Pairs, m.Verification = nil, nil, nil, nil
 		m.TrackTitles, m.RepresentativeID = nil, ""
 		return m, nil
 	}

@@ -21,28 +21,28 @@ type TrackPair struct {
 }
 
 type MatchResult struct {
-	Source                                        string   `json:"source,omitempty"`
-	MultipleEditions                              bool     `json:"multiple_editions,omitempty"`
-	AcceptedDifferences                           []string `json:"accepted_differences,omitempty"`
-	FoundViaHint                                  bool     `json:"found_via_hint,omitempty"`
-	noFingerprintQuery                            bool
-	Verification                                  *MatchVerification `json:"verification,omitempty"`
-	GroupTitle, GroupFirstReleaseDate             string
-	GroupPrimaryType                              string   `json:",omitempty"`
-	GroupSecondaryTypes                           []string `json:",omitempty"`
-	Level, Rule, GroupID, Route, RepresentativeID string
-	Credits                                       []sources.Credit
-	TrackTitles                                   map[string]string
-	Snapshot                                      MatchSnapshot
-	Offline                                       bool
-	ArtistEvidence                                map[string]sources.Artist
-	Mode, Method, Status, Fingerprint             string
-	Conflicts                                     []string
-	Candidates                                    []Candidate
-	Release                                       *sources.Release
-	Recording                                     *sources.Recording
-	Pairs                                         []TrackPair
-	SelectedTrackIDs                              map[string]string `json:"selected_track_ids,omitempty"`
+	Source                                 string   `json:"source,omitempty"`
+	MultipleEditions                       bool     `json:"multiple_editions,omitempty"`
+	AcceptedDifferences                    []string `json:"accepted_differences,omitempty"`
+	FoundViaHint                           bool     `json:"found_via_hint,omitempty"`
+	noFingerprintQuery                     bool
+	Verification                           *MatchVerification `json:"verification,omitempty"`
+	GroupTitle, GroupFirstReleaseDate      string
+	GroupPrimaryType                       string   `json:",omitempty"`
+	GroupSecondaryTypes                    []string `json:",omitempty"`
+	Level, Rule, GroupID, RepresentativeID string
+	Credits                                []sources.Credit
+	TrackTitles                            map[string]string
+	Snapshot                               MatchSnapshot
+	Offline                                bool
+	ArtistEvidence                         map[string]sources.Artist
+	Mode, Method, Status, Fingerprint      string
+	Conflicts                              []string
+	Candidates                             []Candidate
+	Release                                *sources.Release
+	Recording                              *sources.Recording
+	Pairs                                  []TrackPair
+	SelectedTrackIDs                       map[string]string `json:"selected_track_ids,omitempty"`
 }
 
 func (m MatchResult) canFillTrackFields() bool {
@@ -83,9 +83,6 @@ func newMatch(mode, method string) MatchResult {
 
 func uncertain(result MatchResult, codes ...string) MatchResult {
 	result.Status = "uncertain"
-	if len(result.Candidates) > 0 {
-		result.Route = "select"
-	}
 	result.Conflicts = append(result.Conflicts, codes...)
 	return result
 }
@@ -318,13 +315,4 @@ func (m MatchResult) modelCandidates() []Candidate {
 		}
 	}
 	return out
-}
-func (m MatchResult) savedSnapshot() MatchSnapshot {
-	snapshot := m.Snapshot
-	for _, c := range m.Candidates {
-		if blockedCodes(c.Conflicts) {
-			snapshot.Blocked = append(snapshot.Blocked, c)
-		}
-	}
-	return snapshot
 }

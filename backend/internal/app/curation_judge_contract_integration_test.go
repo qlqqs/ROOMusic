@@ -251,7 +251,7 @@ func claimedArtistCredit(t *testing.T, f *programFixture) (curation.PendingItem,
 func applySameArtist(t *testing.T, f *curationFixture, item curation.PendingItem) string {
 	t.Helper()
 	ctx := t.Context()
-	plan, err := f.writer.VerificationPlan(ctx, item, curation.VerificationInput{ItemID: item.ID, Verdict: "same", Reason: "同一署名位置的合成异名"}, nil)
+	plan, err := f.writer.VerificationPlan(ctx, item, nil)
 	requireCurationOK(t, err)
 	op, err := f.writer.ApplyVerification(ctx, item, plan, f.batch(t, "model"), uuid.New(), "synthetic")
 	requireCurationOK(t, err)
@@ -348,7 +348,7 @@ func applyJudgedArtistMerge(t *testing.T, f *artistMergeFixture) string {
 	pending, err := f.writer.PendingItem(ctx, id)
 	requireCurationOK(t, err)
 	item := modelClaim(t, f.curationFixture, modelConversation(t, f.curationFixture), pending)
-	plan, err := f.writer.VerificationPlan(ctx, item, curation.VerificationInput{ItemID: id, Verdict: "same", Reason: "两种署名属于同一合成艺人"}, nil)
+	plan, err := f.writer.VerificationPlan(ctx, item, nil)
 	requireCurationOK(t, err)
 	op, err := f.writer.ApplyVerification(ctx, item, plan, f.batch(t, "model"), uuid.New(), "synthetic")
 	requireCurationOK(t, err)

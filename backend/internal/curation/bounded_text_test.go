@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
-	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
 func TestBoundedIndex(t *testing.T) {
@@ -91,24 +90,5 @@ func TestCheckFillFieldsSubstringBoundary(t *testing.T) {
 	})
 	if metadata.GenreKey("VICL-61999") != "vicl-61999" {
 		t.Fatalf("规范化键须保留目录号连字符作为分隔，实际 %q", metadata.GenreKey("VICL-61999"))
-	}
-}
-
-func TestQuotedNameKeyWordBoundary(t *testing.T) {
-	if err := textnorm.LoadEmbedded(); err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		quote, name string
-		want        bool
-	}{
-		{"Daft Punk's new album was released in 2013.", "Daft Punk", true},
-		{"The band AC/DC toured Europe.", "AC/DC", true},
-		{"Airbag played the show.", "Air", false},
-		{"Remixed by Emika.", "Emi", false},
-	} {
-		if got := ContainsBounded(quotedNameKey(tc.quote), quotedNameKey(tc.name)); got != tc.want {
-			t.Errorf("网页引文 %q 中找 %q 得到 %t，期望 %t", tc.quote, tc.name, got, tc.want)
-		}
 	}
 }

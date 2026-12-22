@@ -465,7 +465,7 @@ func TestB3MatchWithoutFingerprint(t *testing.T) {
 				want = albumPageResult(curation.ReleasePage{}, false)
 				want.Snapshot.Pages = append(want.Snapshot.Pages, SearchPage{Kind: "release", Relaxed: true})
 				want.Snapshot.FormatRelaxed = true
-				want.Route, want.Fingerprint = "lookup", "unavailable"
+				want.Fingerprint = "unavailable"
 			case "信息不足":
 				e.TitlePlaceholder, e.ArtistPlaceholder = true, true
 				want = MatchResult{Mode: "album", Status: "no_match", Fingerprint: "unavailable", Conflicts: []string{"insufficient_evidence"}, Candidates: []Candidate{}}

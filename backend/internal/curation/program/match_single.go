@@ -118,7 +118,7 @@ func decideRecordingText(e catalog.CurationEvidence, result MatchResult) MatchRe
 	case 0:
 		result = uncertain(result, commonConflicts(freq)...)
 		if blocked == len(result.Candidates) {
-			result.Status, result.Route = "no_usable_candidates", ""
+			result.Status = "no_usable_candidates"
 		}
 	case 1:
 		for _, c := range result.Candidates {

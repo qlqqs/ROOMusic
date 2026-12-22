@@ -255,9 +255,7 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 		m := newMatch(mode, "")
 		m.Fingerprint = fingerprint
 		m.Snapshot.Pages = prior
-		m.Route = "lookup"
 		if !hasID && (!emptyNames || !queriedPrint) {
-			m.Route = ""
 			m.Conflicts = []string{"insufficient_evidence"}
 		}
 		return m, nil
@@ -699,7 +697,6 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 			return m, err
 		}
 	}
-	m.Route = "lookup"
 	return m, nil
 }
 func lookupArtist(ctx context.Context, f sources.ArtistFinder, name string) (map[string]sources.Artist, SearchPage, bool, error) {

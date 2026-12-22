@@ -63,7 +63,7 @@ func mergeCheckedCandidates(m *MatchResult, original []Candidate) {
 	m.Candidates = original
 	// 详情核对只覆盖筛选后的子集，已排除的行仍可能没有链接阻止。
 	if m.Status == "no_usable_candidates" && len(m.modelCandidates()) > 0 {
-		m.Status, m.Route = "uncertain", "select"
+		m.Status = "uncertain"
 		m.Conflicts = candidateConflicts(original)
 	}
 }
@@ -439,7 +439,7 @@ func decideSearchAlbum(ctx context.Context, e catalog.CurationEvidence, result M
 		}
 	}
 	if blocked > 0 && blocked == len(result.Candidates) {
-		result.Status, result.Route, result.Conflicts = "no_usable_candidates", "", candidateConflicts(result.Candidates)
+		result.Status, result.Conflicts = "no_usable_candidates", candidateConflicts(result.Candidates)
 		return result, nil
 	}
 
