@@ -23,7 +23,7 @@ func parseAIFF(file *os.File, readers tagReaders) (AudioObservation, error) {
 	}
 	observation := AudioObservation{SourceKind: "aiff_id3", Codec: "aiff", tagReaders: readers}
 	var foundCOMM, foundSSND bool
-	var name, author string
+	var name, author []byte
 	err = walkAIFFChunks(context.Background(), file, info.Size(), func(chunk aiffChunk, compressed bool) error {
 		switch chunk.id {
 		case "COMM":
@@ -57,14 +57,16 @@ func parseAIFF(file *os.File, readers tagReaders) (AudioObservation, error) {
 					return err
 				}
 			case "NAME":
-				name = string(bytes.TrimRight(data, "\x00"))
+				name = bytes.TrimRight(data, "\x00")
 				if rawTags := readers.rawTags; rawTags != nil {
-					rawTags.add(chunk.id, name)
+					value, _ := undeclaredText(name)
+					rawTags.add(chunk.id, value)
 				}
 			case "AUTH":
-				author = string(bytes.TrimRight(data, "\x00"))
+				author = bytes.TrimRight(data, "\x00")
 				if rawTags := readers.rawTags; rawTags != nil {
-					rawTags.add(chunk.id, author)
+					value, _ := undeclaredText(author)
+					rawTags.add(chunk.id, value)
 				}
 			}
 		}
@@ -77,12 +79,12 @@ func parseAIFF(file *os.File, readers tagReaders) (AudioObservation, error) {
 		return AudioObservation{}, fmt.Errorf("invalid AIFF stream: missing audio chunks")
 	}
 	if observation.Title == "" {
-		if err := setAudioTag(&observation, "TITLE", name); err != nil {
+		if err := setUndeclaredTextTag(&observation, "TITLE", name); err != nil {
 			return AudioObservation{}, err
 		}
 	}
 	if observation.Artist == "" {
-		if err := setAudioTag(&observation, "ARTIST", author); err != nil {
+		if err := setUndeclaredTextTag(&observation, "ARTIST", author); err != nil {
 			return AudioObservation{}, err
 		}
 	}
