@@ -1,0 +1,913 @@
+{
+  "analysis_state": [
+    "idle",
+    "off",
+    "paused",
+    "running",
+    "unavailable",
+    "waiting_for_scan"
+  ],
+  "artist_bio_source": [
+    "manual",
+    "theaudiodb",
+    "web_search",
+    "wikipedia"
+  ],
+  "artist_image_source": [
+    "commons",
+    "fanarttv",
+    "manual",
+    "theaudiodb",
+    "web_search"
+  ],
+  "artist_role": [
+    "album_artist",
+    "arranger",
+    "composer",
+    "conductor",
+    "lyricist",
+    "performer",
+    "producer",
+    "release_artist",
+    "track_artist"
+  ],
+  "artist_web_queue_state": [
+    "idle",
+    "running",
+    "stopped"
+  ],
+  "artist_web_search_state": [
+    "none",
+    "queued",
+    "running",
+    "shelved",
+    "waiting_human"
+  ],
+  "artists_state": [
+    "preparing",
+    "ready",
+    "unavailable"
+  ],
+  "background_conversation_kind": [
+    "curation",
+    "diagnosis"
+  ],
+  "background_queue_id": [
+    "album_description",
+    "artist_media",
+    "artist_web",
+    "artwork",
+    "correction",
+    "description_model",
+    "fingerprint",
+    "judgement",
+    "local",
+    "loudness",
+    "lyrics",
+    "plugin_release",
+    "release",
+    "sonic"
+  ],
+  "background_queue_reason": [
+    "correction_rejections",
+    "curation_off",
+    "curation_paused",
+    "daily_limit",
+    "enabler_unavailable",
+    "key_missing",
+    "layer_off",
+    "layer_paused",
+    "loudness_off",
+    "loudness_playback",
+    "model_missing",
+    "model_paused",
+    "rate_limited",
+    "sonic_off",
+    "sonic_paused",
+    "source_off",
+    "source_unavailable",
+    "waiting_for_identification",
+    "waiting_for_retry",
+    "waiting_for_scan"
+  ],
+  "background_queue_state": [
+    "auto_paused",
+    "disabled",
+    "done",
+    "idle",
+    "paused",
+    "running",
+    "stopped",
+    "unconfigured",
+    "waiting"
+  ],
+  "backup_directory_state": [
+    "missing",
+    "not_writable",
+    "ready"
+  ],
+  "backup_failure_stage": [
+    "directory",
+    "pg_dump",
+    "prepare",
+    "publish",
+    "verify"
+  ],
+  "backup_source": [
+    "manual",
+    "pre_migration",
+    "pre_redo",
+    "pre_restore",
+    "scheduled",
+    "uploaded"
+  ],
+  "cast_codec": [
+    "aac",
+    "flac",
+    "mp3"
+  ],
+  "claim_action": [
+    "move",
+    "reset",
+    "skip"
+  ],
+  "claim_effect": [
+    "no_issue",
+    "stale",
+    "valid"
+  ],
+  "claim_item_kind": [
+    "album",
+    "correction",
+    "default",
+    "external_link",
+    "match_dismissal",
+    "review",
+    "suppression",
+    "track_correction"
+  ],
+  "conversation_kind": [
+    "chat",
+    "curation",
+    "diagnosis"
+  ],
+  "correction_entry_field": [
+    "album",
+    "album_artist",
+    "album_type",
+    "alias",
+    "arranger",
+    "artist",
+    "barcode",
+    "catalog_number",
+    "composer",
+    "conductor",
+    "edition",
+    "genre",
+    "group",
+    "isrc",
+    "label",
+    "lyricist",
+    "medium",
+    "performer",
+    "producer",
+    "region",
+    "release_date",
+    "title",
+    "year"
+  ],
+  "correction_inactive_reason": [
+    "basis_invalid",
+    "local_changed",
+    "manual",
+    "reverted",
+    "superseded"
+  ],
+  "correction_pause_reason": [
+    "correction_rejections"
+  ],
+  "curation_inactive_reason": [
+    "disabled",
+    "enabler_unavailable"
+  ],
+  "curation_model_pause_kind": [
+    "configuration",
+    "daily_limit",
+    "empty_replies",
+    "provider_quota",
+    "temporary"
+  ],
+  "curation_model_state": [
+    "disabled",
+    "idle",
+    "limit_reached",
+    "paused",
+    "running",
+    "unavailable",
+    "waiting_for_scan"
+  ],
+  "curation_model_unavailable_reason": [
+    "configuration",
+    "empty_replies",
+    "enabler_unavailable",
+    "key_needs_reentry",
+    "not_configured",
+    "provider_error",
+    "provider_quota",
+    "tool_unsupported",
+    "tool_unsupported_override"
+  ],
+  "external_link_object": [
+    "artist",
+    "release",
+    "release_group",
+    "release_group_match",
+    "track"
+  ],
+  "field_issue_kind": [
+    "model_rejected",
+    "model_unverified",
+    "plugin_unverified",
+    "uncertain"
+  ],
+  "field_layer": [
+    "external",
+    "manual",
+    "model",
+    "program",
+    "scan"
+  ],
+  "folder_deployment": [
+    "docker",
+    "fnos"
+  ],
+  "handled_by_kind": [
+    "model",
+    "program",
+    "steward",
+    "user"
+  ],
+  "identity_verification_kind": [
+    "verify_artist_credit",
+    "verify_artist_merge"
+  ],
+  "identity_verification_resolution": [
+    "already_linked",
+    "different",
+    "kept",
+    "same",
+    "stale"
+  ],
+  "identity_verification_state": [
+    "shelved",
+    "undetermined"
+  ],
+  "inbox_artwork_state": [
+    "artwork_missing",
+    "artwork_unselected"
+  ],
+  "inbox_done_category": [
+    "corrected",
+    "ignored",
+    "relaxed",
+    "reviewed"
+  ],
+  "inbox_item_kind": [
+    "artist",
+    "claim",
+    "release",
+    "report"
+  ],
+  "inbox_open_category": [
+    "artist",
+    "artwork",
+    "claim",
+    "correction_shelved",
+    "fields",
+    "grouping",
+    "missing_tracks",
+    "report",
+    "source"
+  ],
+  "inbox_source_state": [
+    "conflict",
+    "unidentified",
+    "unmatched"
+  ],
+  "insights_library_bucket": [
+    "0",
+    "1-999",
+    "10k-50k",
+    "1k-10k",
+    "50k+"
+  ],
+  "insights_member_bucket": [
+    "1",
+    "2-5",
+    "21+",
+    "6-20"
+  ],
+  "insights_small_bucket": [
+    "0",
+    "1",
+    "2-5",
+    "6+"
+  ],
+  "ir_container": [
+    "aiff",
+    "flac",
+    "m4a",
+    "wav",
+    "zip"
+  ],
+  "issue_status": [
+    "open",
+    "reviewed"
+  ],
+  "lan_device_kind": [
+    "airplay",
+    "cast",
+    "slimproto",
+    "sonos",
+    "upnp"
+  ],
+  "locale": [
+    "en",
+    "zh-CN"
+  ],
+  "loudness_mode": [
+    "library",
+    "off",
+    "playback"
+  ],
+  "lyrics_source": [
+    "embedded",
+    "external",
+    "online"
+  ],
+  "match_entity": [
+    "recording",
+    "release",
+    "release_group"
+  ],
+  "match_route": [
+    "file_id"
+  ],
+  "match_status": [
+    "conflict",
+    "matched",
+    "unmatched"
+  ],
+  "message_role": [
+    "assistant",
+    "tool",
+    "user"
+  ],
+  "model_protocol": [
+    "messages",
+    "openai",
+    "responses"
+  ],
+  "native_search_support": [
+    "supported",
+    "unknown",
+    "unsupported"
+  ],
+  "operation_change_kind": [
+    "artist_alias_add",
+    "artist_alias_remove",
+    "artist_candidate_ignore",
+    "artist_external_artwork",
+    "artist_external_bio",
+    "artist_link",
+    "artist_manual_bio",
+    "artist_manual_image",
+    "artist_merge",
+    "artist_rename",
+    "artist_split",
+    "curation_match_dismissal",
+    "external_link",
+    "local_model_grouping",
+    "model_correction",
+    "model_correction_withdrawal",
+    "release_auto_correction",
+    "release_auto_invalidation",
+    "release_auto_merge",
+    "release_claim",
+    "release_correction",
+    "release_external_artwork",
+    "release_external_description",
+    "release_group_change",
+    "release_group_default",
+    "release_issue_review",
+    "release_manual_description",
+    "release_merge",
+    "track_auto_correction",
+    "track_auto_invalidation",
+    "track_correction",
+    "track_external_lyrics",
+    "verification_decision"
+  ],
+  "operation_source": [
+    "chat",
+    "curation",
+    "mcp",
+    "web"
+  ],
+  "operation_target": [
+    "artist",
+    "release",
+    "release_group"
+  ],
+  "operation_type": [
+    "artist_alias_add",
+    "artist_alias_remove",
+    "artist_candidate_ignore",
+    "artist_external_artwork",
+    "artist_external_bio",
+    "artist_link",
+    "artist_manual_bio",
+    "artist_manual_image",
+    "artist_merge",
+    "artist_rename",
+    "artist_split",
+    "curation_match_dismissal",
+    "external_link",
+    "local_model_grouping",
+    "model_correction",
+    "model_correction_withdrawal",
+    "release_auto_correction",
+    "release_auto_merge",
+    "release_claim",
+    "release_correction",
+    "release_external_artwork",
+    "release_external_description",
+    "release_group_change",
+    "release_group_default",
+    "release_issue_review",
+    "release_manual_description",
+    "release_merge",
+    "revert",
+    "track_auto_correction",
+    "track_correction",
+    "track_external_lyrics",
+    "verification_decision"
+  ],
+  "peq_band_type": [
+    "all_pass",
+    "band_pass",
+    "high_pass",
+    "high_shelf",
+    "low_pass",
+    "low_shelf",
+    "notch",
+    "peaking"
+  ],
+  "plan_basis_source": [
+    "external",
+    "local",
+    "mixed"
+  ],
+  "plan_item_decision": [
+    "accepted",
+    "declined",
+    "escalated",
+    "pending",
+    "rejected_by_review"
+  ],
+  "plan_outcome_kind": [
+    "adopt",
+    "keep",
+    "set",
+    "step"
+  ],
+  "plan_status": [
+    "applied",
+    "declined",
+    "expired",
+    "pending",
+    "superseded"
+  ],
+  "playlist_restore_placement": [
+    "after_previous",
+    "end",
+    "original",
+    "original_index",
+    "unchanged"
+  ],
+  "plugin_capability": [
+    "album_description",
+    "album_search",
+    "album_tracks",
+    "artist_bio",
+    "artist_image",
+    "cover_art",
+    "file_id_lookup",
+    "lyrics",
+    "track_search"
+  ],
+  "plugin_disabled_reason": [
+    "hash_changed",
+    "invalid_manifest"
+  ],
+  "probe_step": [
+    "endpoint",
+    "models",
+    "native_search",
+    "reasoning_effort",
+    "responses",
+    "tools"
+  ],
+  "program_queue_id": [
+    "album_description",
+    "artist_media",
+    "artwork",
+    "fingerprint",
+    "lyrics",
+    "plugin_release",
+    "release"
+  ],
+  "program_queue_pause_reason": [
+    "disabled",
+    "fingerprint_failed",
+    "invalid_query",
+    "invalid_response",
+    "paused",
+    "rate_limited",
+    "source_disabled",
+    "source_unavailable",
+    "waiting_for_fingerprint",
+    "waiting_for_scan",
+    "waiting_for_stability",
+    "waiting_retry"
+  ],
+  "program_queue_state": [
+    "disabled",
+    "idle",
+    "paused",
+    "running",
+    "unavailable",
+    "waiting_for_scan"
+  ],
+  "proxy_scheme": [
+    "http",
+    "socks5"
+  ],
+  "proxy_test_code": [
+    "proxy_auth_failed",
+    "proxy_unreachable",
+    "target_unreachable",
+    "timeout"
+  ],
+  "reasoning_effort": [
+    "high",
+    "low",
+    "medium"
+  ],
+  "redo_mode": [
+    "keep_settled",
+    "redo_settled"
+  ],
+  "redo_stage": [
+    "backup",
+    "corrections",
+    "judgement",
+    "query",
+    "reset",
+    "scan"
+  ],
+  "redo_stage_state": [
+    "done",
+    "pending",
+    "running",
+    "skipped"
+  ],
+  "redo_state": [
+    "canceled",
+    "failed",
+    "running",
+    "succeeded"
+  ],
+  "release_description_source": [
+    "manual",
+    "theaudiodb",
+    "web_search",
+    "wikipedia"
+  ],
+  "release_manual_field": [
+    "album_artist",
+    "album_title",
+    "album_type",
+    "album_types",
+    "artwork",
+    "barcode",
+    "catalog_number",
+    "country",
+    "disc_ids",
+    "edition",
+    "first_release_date",
+    "genre",
+    "label",
+    "language",
+    "media_formats",
+    "media_type",
+    "packaging",
+    "release_date",
+    "release_group_title",
+    "script",
+    "source_type",
+    "status",
+    "title",
+    "year"
+  ],
+  "report_fix_kind": [
+    "in_app",
+    "on_server"
+  ],
+  "report_state": [
+    "closed",
+    "investigating",
+    "ready"
+  ],
+  "report_verdict": [
+    "bug",
+    "environment",
+    "undetermined"
+  ],
+  "restore_blocked_reason": [
+    "newer_version",
+    "permission"
+  ],
+  "restore_result": [
+    "failed",
+    "restored",
+    "rolled_back"
+  ],
+  "review_decision": [
+    "approved",
+    "needs_human_confirmation",
+    "rejected"
+  ],
+  "reviewable_issue": [
+    "artwork_missing",
+    "artwork_unselected",
+    "correction_shelved",
+    "grouping",
+    "media_type",
+    "missing_tracks",
+    "source_type",
+    "unidentified"
+  ],
+  "root_operation_kind": [
+    "create",
+    "disable",
+    "exclude",
+    "relocate",
+    "remove",
+    "restore",
+    "unexclude"
+  ],
+  "run_end_reason": [
+    "awaiting_answer",
+    "awaiting_confirmation",
+    "cancelled",
+    "completed",
+    "context_limit",
+    "context_too_small",
+    "curation_stopped",
+    "internal_error",
+    "item_limit",
+    "provider_error",
+    "review_unavailable",
+    "step_limit",
+    "token_limit"
+  ],
+  "run_status": [
+    "awaiting_confirmation",
+    "idle",
+    "running"
+  ],
+  "scan_mode": [
+    "full",
+    "incremental"
+  ],
+  "scan_phase": [
+    "counting",
+    "organizing",
+    "reading_tags",
+    "saving"
+  ],
+  "scan_report_status": [
+    "legacy",
+    "partial",
+    "pending",
+    "ready",
+    "unavailable"
+  ],
+  "scan_status": [
+    "canceled",
+    "failed",
+    "incomplete",
+    "running",
+    "succeeded"
+  ],
+  "scan_unit": [
+    "files",
+    "roots",
+    "scopes"
+  ],
+  "scrobbling_account_state": [
+    "active",
+    "disconnected",
+    "reauth_required"
+  ],
+  "scrobbling_key_source": [
+    "bundled",
+    "custom",
+    "missing"
+  ],
+  "search_match_field": [
+    "album_artist",
+    "artist_alias",
+    "artist_name",
+    "catalog_number",
+    "credit",
+    "label",
+    "release_artist",
+    "release_title",
+    "track_artist",
+    "track_title",
+    "work_catalog",
+    "work_title"
+  ],
+  "search_match_kind": [
+    "contains",
+    "exact",
+    "prefix"
+  ],
+  "search_match_role": [
+    "arranger",
+    "composer",
+    "conductor",
+    "lyricist",
+    "performer",
+    "producer"
+  ],
+  "search_source": [
+    "native",
+    "none",
+    "searxng",
+    "tavily"
+  ],
+  "slimproto_volume": [
+    "fixed",
+    "number"
+  ],
+  "sonic_status": [
+    "deployment_off",
+    "disabled",
+    "enabled",
+    "unavailable"
+  ],
+  "source_capability": [
+    "album_description",
+    "album_search",
+    "album_tracks",
+    "artist_bio",
+    "artist_image",
+    "artist_lookup",
+    "cover_art",
+    "file_id_lookup",
+    "fingerprint_lookup",
+    "lyrics",
+    "recording_lookup",
+    "release_lookup",
+    "track_search"
+  ],
+  "source_inactive_reason": [
+    "bundled_key_rejected",
+    "curation_disabled",
+    "enabler_unavailable",
+    "fingerprint_unavailable",
+    "hash_changed",
+    "invalid_manifest",
+    "key_invalid",
+    "key_missing",
+    "search_unconfigured",
+    "source_disabled"
+  ],
+  "source_key_status": [
+    "invalid",
+    "unchecked",
+    "valid"
+  ],
+  "source_order_capability": [
+    "album_description",
+    "artist_bio",
+    "artist_image",
+    "cover_art",
+    "identification",
+    "lyrics"
+  ],
+  "source_requirement": [
+    "model",
+    "search"
+  ],
+  "steward_mode": [
+    "assistant",
+    "operator",
+    "steward"
+  ],
+  "suppression_target": [
+    "artist",
+    "library_root",
+    "release",
+    "release_group",
+    "release_group_match",
+    "track"
+  ],
+  "tag_kept_reason": [
+    "sidecar_lyrics",
+    "unverified",
+    "unverified_partial"
+  ],
+  "tag_run_state": [
+    "canceled",
+    "failed",
+    "running",
+    "succeeded"
+  ],
+  "tag_scope_type": [
+    "filter",
+    "library",
+    "release",
+    "releases",
+    "root",
+    "run"
+  ],
+  "token_scope": [
+    "read",
+    "read_write",
+    "upload"
+  ],
+  "tool_call_status": [
+    "awaiting_confirmation",
+    "failed",
+    "running",
+    "succeeded"
+  ],
+  "tool_support": [
+    "supported",
+    "unconfirmed",
+    "unsupported"
+  ],
+  "track_analysis_status": [
+    "done",
+    "failed",
+    "pending"
+  ],
+  "track_manual_field": [
+    "artist",
+    "artwork",
+    "disc_number",
+    "duration_ms",
+    "isrc",
+    "lyrics",
+    "recording_title",
+    "role_credits",
+    "title",
+    "track_number",
+    "works"
+  ],
+  "upload_batch_status": [
+    "cancelled",
+    "finished",
+    "interrupted",
+    "uploading"
+  ],
+  "upload_file_state": [
+    "cancelled",
+    "failed",
+    "pending",
+    "published",
+    "same",
+    "skipped",
+    "staged"
+  ],
+  "upload_folder_status": [
+    "cancelled",
+    "done",
+    "failed",
+    "pending",
+    "uploading"
+  ],
+  "user_role": [
+    "admin",
+    "user"
+  ],
+  "vision_support": [
+    "no",
+    "unknown",
+    "yes"
+  ]
+}
