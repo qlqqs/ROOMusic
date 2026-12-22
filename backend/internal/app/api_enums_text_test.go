@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -42,39 +40,16 @@ func (source enumSQL) collect(index *enumIndex) ([]enumValue, map[string]string,
 	unknown := map[string]string{}
 	err := eachFunction(index, source.pkg, source.function, func(scope enumScope, body ast.Node) {
 		// 字符串拼接先折叠（与写表测试同一套），一段 SQL 拆在几行常量里也能整体看。
-		var visit func(ast.Node) bool
-		visit = func(node ast.Node) bool {
-			expression, ok := node.(ast.Expr)
-			if !ok {
-				return true
-			}
-			if binary, isBinary := expression.(*ast.BinaryExpr); isBinary && binary.Op != token.ADD {
-				return true
-			}
-			if _, isBinary := expression.(*ast.BinaryExpr); !isBinary {
-				if literal, isLiteral := expression.(*ast.BasicLit); !isLiteral || literal.Kind != token.STRING {
-					return true
-				}
-			}
-			parts := flattenConcat(expression, nil)
-			for _, part := range parts {
-				if part.expression != nil {
-					ast.Inspect(part.expression, visit)
-				}
-			}
-			first := slices.IndexFunc(parts, func(part stringPart) bool { return part.literal != nil })
-			if first < 0 {
-				return false
-			}
+		eachStringConcat(body, func(parts []stringPart) {
 			text := joinParts(parts)
-			position := index.position(parts[first].literal)
+			position := index.position(parts[slices.IndexFunc(parts, func(part stringPart) bool { return part.literal != nil })].literal)
 			if source.column != "" {
 				for _, values := range sqlColumnValues(text, source.column) {
 					for _, value := range values {
 						found = append(found, enumValue{value: value, position: position})
 					}
 				}
-				return false
+				return
 			}
 			values, branches := sqlCaseValues(text, source.alias)
 			if source.alias != "" {
@@ -86,9 +61,7 @@ func (source enumSQL) collect(index *enumIndex) ([]enumValue, map[string]string,
 			for _, branch := range branches {
 				unknown[scope.file.pkg.path+"."+scope.where()+": SQL "+branch] = position
 			}
-			return false
-		}
-		ast.Inspect(body, visit)
+		})
 	})
 	if err != nil {
 		return nil, nil, err
@@ -300,45 +273,30 @@ var (
 	migrationStatementTable = regexp.MustCompile(`(?is)^\s*(?:CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?)([a-z_][a-z0-9_.]*)`)
 	migrationCheckIn        = regexp.MustCompile(`(?is)CHECK\s*\(\s*\(?\s*([a-z_][a-z0-9_]*)\s*\)?\s*IN\s*\(((?:\s*'[^']*'\s*(?:::\s*text\s*)?,?)+)\)`)
 	migrationCheckAny       = regexp.MustCompile(`(?is)CHECK\s*\(\s*\(?\s*([a-z_][a-z0-9_]*)\s*\)?\s*=\s*ANY\s*\(\s*\(?\s*ARRAY\s*\[((?:\s*'[^']*'\s*(?:::\s*text\s*)?,?)+)\]`)
+	// 取值清单之后紧接（隔着右括号）比较、AND 或 OR 另一列时，这条约束带了别的条件。OR 同一列（如再允许一种写法）仍算取值清单。
+	migrationCheckMore = regexp.MustCompile(`(?is)^[\s)]*(?:::\s*text\s*\[\s*\]\s*)?[\s)]*(?:(=|<>|!=|AND\b)|OR\s+\(?\s*([a-z_][a-z0-9_]*))`)
 )
 
-// migrationChecks 按迁移顺序读出每个 table.column 的 CHECK 取值。
-func migrationChecks(directory string) (map[string][]string, error) {
-	names, err := filepath.Glob(filepath.Join(directory, "*.sql"))
-	if err != nil {
-		return nil, err
-	}
-	slices.Sort(names)
-	var text strings.Builder
-	for _, name := range names {
-		if strings.HasSuffix(name, ".down.sql") {
-			continue
-		}
-		content, err := os.ReadFile(name)
-		if err != nil {
-			return nil, err
-		}
-		text.Write(content)
-		text.WriteString(";\n")
-	}
-	return migrationChecksFromText(text.String()), nil
-}
-
 // migrationChecksFromText 按语句顺序读 CHECK 约束，同一列后出现的定义覆盖前面的。
+// 只认单独限定一列取值的约束；同一条约束还带别的条件时不当作取值清单。
 func migrationChecksFromText(content string) map[string][]string {
 	checks := map[string][]string{}
-	for _, statement := range strings.Split(sqlComment.ReplaceAllString(content, " "), ";") {
+	for _, statement := range strings.Split(content, ";") {
 		table := migrationStatementTable.FindStringSubmatch(statement)
 		if table == nil {
 			continue
 		}
 		for _, pattern := range []*regexp.Regexp{migrationCheckIn, migrationCheckAny} {
-			for _, match := range pattern.FindAllStringSubmatch(statement, -1) {
+			for _, match := range pattern.FindAllStringSubmatchIndex(statement, -1) {
+				column := strings.ToLower(statement[match[2]:match[3]])
+				if more := migrationCheckMore.FindStringSubmatch(statement[match[1]:]); more != nil && (more[1] != "" || !strings.EqualFold(more[2], column)) {
+					continue
+				}
 				var values []string
-				for _, quoted := range sqlQuoted.FindAllStringSubmatch(match[2], -1) {
+				for _, quoted := range sqlQuoted.FindAllStringSubmatch(statement[match[4]:match[5]], -1) {
 					values = append(values, quoted[1])
 				}
-				checks[tableName(table[1])+"."+strings.ToLower(match[1])] = values
+				checks[tableName(table[1])+"."+column] = values
 			}
 		}
 	}

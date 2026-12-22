@@ -175,9 +175,15 @@ func (source enumAssigned) collect(index *enumIndex) ([]enumValue, map[string]st
 							name = left.Name
 						}
 					}
-					if name == source.field && len(node.Lhs) == len(node.Rhs) {
-						matched++
+					if name != source.field {
+						continue
+					}
+					matched++
+					if len(node.Lhs) == len(node.Rhs) {
 						source.value(scope, node.Rhs[i], result)
+					} else if call, ok := node.Rhs[0].(*ast.CallExpr); !ok || !scope.resolveCall(call, i, result) {
+						// a, b = f()：取 f 的第 i 个返回值；其他多值写法（映射取值、类型断言等）看不懂。
+						result.fail(scope, node.Rhs[0])
 					}
 				}
 			case *ast.CompositeLit:

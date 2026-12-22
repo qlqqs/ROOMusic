@@ -72,6 +72,16 @@ func pair() (string, error) {
 
 func forward() (string, error) { return pair() }
 
+func multi(x *Item) {
+	x.State, _ = pair()
+}
+
+func multiUnknown(x *Item, m map[string]string) {
+	var ok bool
+	x.State, ok = m["k"]
+	_ = ok
+}
+
 func used() {
 	v, _ := pair()
 	report("d", v)
@@ -107,7 +117,10 @@ func enumSampleIndex(t *testing.T) *enumIndex {
 	index := newEnumIndex(fileSet, files)
 	index.migration = func() (map[string][]string, error) {
 		return migrationChecksFromText(`CREATE TABLE things (status text NOT NULL CHECK (status IN ('old','gone')));
-ALTER TABLE things DROP CONSTRAINT things_status_check, ADD CONSTRAINT things_status_check CHECK (status = ANY (ARRAY['new'::text,'kept'::text]));`), nil
+ALTER TABLE things DROP CONSTRAINT things_status_check, ADD CONSTRAINT things_status_check CHECK (status = ANY (ARRAY['new'::text,'kept'::text]));
+ALTER TABLE things ADD CONSTRAINT things_finished_check CHECK ((status = ANY (ARRAY['new'::text])) = (finished_at IS NOT NULL));
+CREATE TABLE devices (kind text CHECK (kind IN ('lan','local')), source text CHECK (source IN ('builtin') OR source ~ '^plugin:'),
+ CHECK (kind IN ('lan') AND external_id IS NOT NULL OR kind IN ('local') AND external_id IS NULL), CHECK (source IN ('other') OR kind = 'lan'));`), nil
 	}
 	return index
 }
@@ -128,9 +141,15 @@ func TestAPIEnumsCollectsSources(t *testing.T) {
 			"字段赋值、键值与按位置的结构体、省略类型的元素、跨包常量",
 			enumEntry{
 				sources: []enumSource{enumAssigned{pkg: "sample", field: "State"}},
-				covered: map[string]string{"sample.unknown: in": "参数"},
+				covered: map[string]string{"sample.unknown: in": "参数", `sample.multiUnknown: m["k"]`: "映射取值"},
 			},
-			[]string{"elided", "in_map", "positional", "ready", "remote"}, nil,
+			[]string{"elided", "in_map", "local", "p1", "positional", "ready", "remote"}, nil,
+		},
+		{"多值赋值取调用的返回值", enumEntry{sources: []enumSource{enumAssigned{pkg: "sample", field: "State", function: "multi"}}}, []string{"local", "p1"}, nil},
+		{
+			"多值赋值看不懂时报错",
+			enumEntry{sources: []enumSource{enumAssigned{pkg: "sample", field: "State", function: "multiUnknown"}}},
+			nil, []string{`看不懂的写法 "sample.multiUnknown: m[\"k\"]"`},
 		},
 		{"限定类型时只看字面量", enumEntry{sources: []enumSource{enumAssigned{pkg: "sample", field: "State", typ: "Item"}}}, []string{"elided", "in_map", "positional", "remote"}, nil},
 		{"映射的键", enumEntry{sources: []enumSource{enumAssigned{pkg: "sample", field: "Layers", keys: true}}}, []string{"k1", "k2", "k3"}, nil},
@@ -149,6 +168,8 @@ func TestAPIEnumsCollectsSources(t *testing.T) {
 		{"JSON Schema 的 enum", enumEntry{sources: []enumSource{enumSchema{pkg: "sample", constant: "schema", property: "kind"}}}, []string{"f1", "k1", "k2"}, nil},
 		{"JSON Schema 限定上级属性、扫描字面量", enumEntry{sources: []enumSource{enumSchema{pkg: "sample", parent: "fix", property: "kind"}}}, []string{"f1"}, nil},
 		{"迁移约束取最后一次定义", enumEntry{sources: []enumSource{enumCheck{"things", "status"}}}, []string{"kept", "new"}, nil},
+		{"迁移约束带别的条件时不算取值清单", enumEntry{sources: []enumSource{enumCheck{"devices", "kind"}}}, []string{"lan", "local"}, nil},
+		{"迁移约束 OR 同一列仍算，OR 另一列不算", enumEntry{sources: []enumSource{enumCheck{"devices", "source"}}}, []string{"builtin"}, nil},
 		{"排除项", enumEntry{sources: []enumSource{enumConsts{pkg: "sample", typ: "Mode"}}, exclude: map[string]string{"slow": "原因"}}, []string{"fast"}, nil},
 		{
 			"看不懂的写法未登记时报错",

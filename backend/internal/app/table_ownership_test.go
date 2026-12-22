@@ -29,16 +29,39 @@ const removeRootReason = "删除音乐目录时，在删曲目、发行、专辑
 // redoPersonalReason 是 curation 全库重做跟随个人数据的理由，多张表共用。
 const redoPersonalReason = "全库重做改变专辑或艺人身份后，restoreRedoPersonal 在重做批次的事务里把收藏、评分挪到新身份并递增收藏版本号（curation/redo_personal.go），与身份变化一起提交才不丢个人数据"
 
+// redoSweepReason 是 curation 全库重做清扫治理记录的理由，多张表共用。
+const redoSweepReason = "全库重做清扫（curation/redo_sweep.go sweepFreshRedo）先取 governance.LockCatalogWrites，在同一事务里按固定列表清空整理与治理的派生记录，再删掉重做前的操作记录，最后由 governance.RefreshFreshRedoCatalog 重算；这些记录引用要删的操作，必须一起清空"
+
+// claimRevertLinksReason 是 catalog/governance 撤销认领时写回外部对应依赖行的理由，多张表共用。
+const claimRevertLinksReason = "认领跳过某条外部对应时，外键级联删掉依赖它的行；撤销认领时在撤销事务里按快照整行写回（governance/claim_link_dependencies.go claimLinkDependencies.restore）"
+
+// layerValuesReason 是 curation 清扫字段层的理由；字段层六张表的写入都经 governance.writeLayerValue。
+const layerValuesReason = redoSweepReason + "；字段层平时只经 governance 的 writeLayerValue 写入"
+
+// analysisRebaseReason 是 tagwriteback 改写分析结果来源的理由，三张表共用。
+const analysisRebaseReason = "写完标签后在改写 tracks 来源的同一条语句里，把来源大小与修改时间仍对得上旧文件的分析结果改成新值（tagwriteback/rebase.go），音频没变，不必重新分析"
+
 // sharedTables 登记由一个以上能力写入的表。owner 负责这张表，其余写入方各写一条理由；只有一个能力写的表不用登记。
 var sharedTables = map[string]sharedTable{
 	"artist_assignment_overrides": {owner: "catalog/governance", writers: map[string]string{
 		"catalog/ingest": removeRootReason,
+		"curation":       redoSweepReason,
+	}},
+	"artist_candidate_ignores": {owner: "catalog/governance", writers: map[string]string{
+		"curation": redoSweepReason,
 	}},
 	"artist_favorites": {owner: "personal", writers: map[string]string{
 		"curation": redoPersonalReason,
 	}},
+	"artist_manual_aliases": {owner: "catalog/governance", writers: map[string]string{
+		"curation": redoSweepReason,
+	}},
+	"artist_name_bindings": {owner: "catalog/governance", writers: map[string]string{
+		"curation": redoSweepReason,
+	}},
 	"artist_overrides": {owner: "catalog/governance", writers: map[string]string{
-		"catalog": "艺人图收敛旧名字键时把并掉的自动身份写成指向胜出身份的跳转（artistgraph/legacy_keys.go），与名字键改写同一事务",
+		"catalog":  "艺人图收敛旧名字键时把并掉的自动身份写成指向胜出身份的跳转（artistgraph/legacy_keys.go），与名字键改写同一事务",
+		"curation": redoSweepReason,
 	}},
 	"artists": {owner: "catalog", writers: map[string]string{
 		"catalog/governance": "拆分艺人时新建身份行，改名、合并、拆分递增 edit_revision（governance/artist_split.go、artist_state.go），与操作记录同一事务",
@@ -59,6 +82,9 @@ var sharedTables = map[string]sharedTable{
 	"curation_correction_values": {owner: "curation", writers: map[string]string{
 		"catalog/governance": "核对问题时把对应的模型修正值标成已核实或待核实，撤销时改回（governance/issue_unverified.go），与核对操作同一事务",
 	}},
+	"curation_match_names": {owner: "curation", writers: map[string]string{
+		"catalog/governance": claimRevertLinksReason,
+	}},
 	"curation_pending_items": {owner: "curation", writers: map[string]string{
 		"catalog/governance": "并入发行后把涉及这两个发行的“可以并入”待处理项标为已解决（governance/release_merge_write.go），与并入同一事务",
 	}},
@@ -72,7 +98,7 @@ var sharedTables = map[string]sharedTable{
 		"plugins": "停用插件时在同一语句里关闭该插件来源的整理开关，卸载或重置时删掉设置（plugins/store.go），整理不再调度已停用的插件",
 	}},
 	"curation_suppressions": {owner: "curation", writers: map[string]string{
-		"catalog/governance": "忽略艺人合并候选时写入 artist_merge 不再提出记录，撤销时删除（governance/artist_candidate_ignore.go、artist_revert.go），与操作同一事务",
+		"catalog/governance": "忽略艺人合并候选时写入 artist_merge 不再提出记录，撤销时删除（governance/artist_candidate_ignore.go、artist_revert.go）；认领把来源发行的不再提出记录移到目标、跳过的删掉，撤销时移回或写回（governance/claim_object_write.go transferClaimRow）；都与操作同一事务",
 		"catalog/ingest":     removeRootReason,
 	}},
 	"curation_work_states": {owner: "curation", writers: map[string]string{
@@ -80,7 +106,8 @@ var sharedTables = map[string]sharedTable{
 		"catalog/ingest":     "删除音乐目录、替换内容已变化的来源时，删掉被删曲目与发行的整理任务（ingest/remove_root_references.go、replaced_sources.go），与删行同一事务",
 	}},
 	"external_links": {owner: "curation", writers: map[string]string{
-		"catalog/ingest": "删除音乐目录、替换内容已变化的来源时，删掉被删曲目、发行、专辑的外部对应（ingest/remove_root_references.go、replaced_sources.go），与删行同一事务",
+		"catalog/governance": "认领把来源发行的外部对应移到目标、跳过的删掉，撤销时移回或写回（governance/claim_object_write.go transferClaimRow）；撤销时还写回被级联删掉的拆分署名艺人对应（claim_link_dependencies.go）；都与认领操作同一事务",
+		"catalog/ingest":     "删除音乐目录、替换内容已变化的来源时，删掉被删曲目、发行、专辑的外部对应（ingest/remove_root_references.go、replaced_sources.go），与删行同一事务",
 	}},
 	"favorite_albums": {owner: "personal", writers: map[string]string{
 		"catalog/ingest": removeRootReason,
@@ -108,10 +135,10 @@ var sharedTables = map[string]sharedTable{
 	}},
 	"operations": {owner: "operations", writers: map[string]string{
 		"catalog/governance": "自动字段批量写入在 operations.Run 的事务里补写本次操作的 after_state（governance/auto_batch.go）",
-		"curation":           "外部匹配、选定匹配与字段艺人回填在 operations.Run 的事务里补写本次操作的回执、前态与来源（response、before_state、origin）",
+		"curation":           "外部匹配与选定匹配在写入操作的同一事务里补写本次操作的回执、前态与来源（curation/program 的 match_external.go、match_selection.go、match_plugin_selected.go），管家选定匹配补写署名依据（steward_match_write.go）；字段艺人回填在整理读取版本证据的事务里给更早的字段操作回执补上署名依据（field_artist_backfill.go）；这些内容在 operations.Run 写下操作之后才知道",
 	}},
 	"operations_artist_targets": {owner: "operations", writers: map[string]string{
-		"curation": "字段艺人回填后登记本次操作涉及的艺人，供按艺人查操作记录（curation/field_artist_backfill.go、steward_match_write.go），与写回执同一语句",
+		"curation": "给操作回执补上署名依据后登记它涉及的艺人，供按艺人查操作记录：管家选定匹配与补写回执同一语句（curation/steward_match_write.go），字段艺人回填是同一事务里紧接的两条语句（field_artist_backfill.go）",
 	}},
 	"personal_favorite_state": {owner: "personal", writers: map[string]string{
 		"catalog/ingest": removeRootReason + "；删了收藏的用户递增收藏版本号",
@@ -125,7 +152,7 @@ var sharedTables = map[string]sharedTable{
 	}},
 	"personal_playlists": {owner: "personal", writers: map[string]string{
 		"catalog/ingest": removeRootReason + "；删了条目的歌单同步更新首数与版本号",
-		"recommend":      "关闭每日推荐、声音分析不可用或账号不再活跃时删掉系统生成的每日推荐歌单（recommend/service.go、scheduler.go），与推荐设置在同一事务",
+		"recommend":      "删掉系统生成的每日推荐歌单（recommend/service.go、scheduler.go）：关闭每日推荐时与改推荐设置同一事务，声音分析不可用时在锁住推荐设置的事务里删，账号不再活跃时单独一条语句删，当天首次生成没有候选曲目时在读写当天推荐的事务里删",
 	}},
 	"play_history": {owner: "listening", writers: map[string]string{
 		"catalog/ingest": removeRootReason,
@@ -140,22 +167,36 @@ var sharedTables = map[string]sharedTable{
 	"rating_tracks": {owner: "personal", writers: map[string]string{
 		"catalog/ingest": removeRootReason,
 	}},
+	"release_corrections": {owner: "catalog/governance", writers: map[string]string{
+		"curation": layerValuesReason,
+	}},
+	"release_external_values": {owner: "catalog/governance", writers: map[string]string{
+		"curation": layerValuesReason,
+	}},
 	"release_groups": {owner: "catalog/ingest", writers: map[string]string{
 		"catalog/governance": "人工归组、认领拆出时新建专辑，设定默认版本并递增专辑 edit_revision（governance/group_change.go、claim.go、group_default.go），人工归组与这个版本号归治理维护",
 		"curation":           "全库重做清扫时清空默认版本并恢复扫描时的初始专辑（curation/redo_sweep.go），与清空治理记录同一事务",
 	}},
+	"release_issue_reviews": {owner: "catalog/governance", writers: map[string]string{
+		"curation": redoSweepReason,
+	}},
 	"release_match_credit_parts": {owner: "curation", writers: map[string]string{
-		"catalog": "艺人图刷新署名事实时，扫描全文或字段层变化就撤下过期的匹配署名依据（artistgraph/facts.go），与署名重算同一事务",
+		"catalog":            "艺人图刷新署名事实时，扫描全文或字段层变化就撤下过期的匹配署名依据（artistgraph/facts.go），与署名重算同一事务",
+		"catalog/governance": claimRevertLinksReason,
 	}},
 	"release_merges": {owner: "catalog/governance", writers: map[string]string{
 		"catalog/ingest": "删除音乐目录时先把涉及被删发行的并入碟移回原发行，再删掉并入记录（ingest/remove_root.go），与删发行同一事务",
+		"curation":       redoSweepReason,
+	}},
+	"release_unscoped_model_values": {owner: "catalog/governance", writers: map[string]string{
+		"curation": layerValuesReason,
 	}},
 	"releases": {owner: "catalog/ingest", writers: map[string]string{
 		"catalog/governance": "人工修正、归组、认领、核对、并入及其撤销递增 edit_revision 或改 group_id，自动字段层递增 auto_revision；这两个版本号和人工归组归治理维护",
 		"curation":           "全库重做清扫时恢复初始归组（curation/redo_sweep.go），撤下过期专辑介绍时递增 auto_revision（curation/release_description.go）",
 	}},
 	"scan_diagnostics": {owner: "library", writers: map[string]string{
-		"catalog/ingest": "替换内容已变化的来源时记一条 content_replaced 诊断（ingest/replaced_sources.go），删除音乐目录时清掉该目录的诊断；都与扫描写入在同一事务",
+		"catalog/ingest": "替换内容已变化的来源时，在扫描写入的事务里记一条 content_replaced 诊断（ingest/replaced_sources.go）；删除音乐目录时，在删目录的事务里清掉该目录的诊断（ingest/remove_root_references.go）",
 	}},
 	"scan_held_sources": {owner: "catalog/ingest", writers: map[string]string{
 		"library": "解析 CUE 时把它引用的整轨文件登记为暂缓，并在同一语句里丢掉这些文件的单独观察（library/scan_pipeline.go holdCueParents）",
@@ -170,16 +211,34 @@ var sharedTables = map[string]sharedTable{
 		"catalog/ingest": removeRootReason,
 	}},
 	"subsonic_jukebox_settings": {owner: "subsonic", writers: map[string]string{
-		"zones": "合并 Sonos 的重复播放区时把点唱机改指保留的播放区（zones/sonos_merge.go），与删除旧播放区同一事务",
+		"zones": "合并 Sonos 的重复播放区时把点唱机改指保留的播放区（zones/sonos_merge.go），与归档旧播放区同一事务",
 	}},
 	"tag_writeback_baselines": {owner: "tagwriteback", writers: map[string]string{
-		"library": "扫描发现写过标签的文件消失或被外部改动时删掉基线（library/writeback.go），与扫描批同一事务",
+		"library": "扫描发现写过标签的文件被外部改动时，每攒一批在一条语句里删掉基线（library/writeback.go flushWritebackChanges）；文件已消失的，在扫描收尾标记缺失的事务里删掉（cleanupMissingWritebacks）",
 	}},
 	"tag_writeback_files": {owner: "tagwriteback", writers: map[string]string{
-		"library": "扫描发现写过标签的文件消失或被外部改动时把写入记录标成已取代（library/writeback.go），与删基线同一语句",
+		"library": "扫描发现写过标签的文件消失或被外部改动时把写入记录标成已取代（library/writeback.go），两处都与删基线同一语句",
 	}},
 	"tag_writeback_runs": {owner: "tagwriteback", writers: map[string]string{
 		"backup": "恢复备份后直接在恢复出的数据库上把转储时还在运行的写标签任务标为取消（backup/restore.go），这时没有写标签服务连着这个库",
+	}},
+	"track_acoustic_fingerprints": {owner: "catalog", writers: map[string]string{
+		"tagwriteback": analysisRebaseReason,
+	}},
+	"track_analyses": {owner: "catalog", writers: map[string]string{
+		"tagwriteback": analysisRebaseReason,
+	}},
+	"track_corrections": {owner: "catalog/governance", writers: map[string]string{
+		"curation": layerValuesReason,
+	}},
+	"track_embeddings": {owner: "catalog", writers: map[string]string{
+		"tagwriteback": analysisRebaseReason,
+	}},
+	"track_external_values": {owner: "catalog/governance", writers: map[string]string{
+		"curation": layerValuesReason,
+	}},
+	"track_unscoped_model_values": {owner: "catalog/governance", writers: map[string]string{
+		"curation": layerValuesReason,
 	}},
 	"tracks": {owner: "catalog/ingest", writers: map[string]string{
 		"catalog":            "艺人图恢复显示署名后回写 tracks.artist（artistgraph/facts.go），与署名重算同一事务",
@@ -189,24 +248,92 @@ var sharedTables = map[string]sharedTable{
 	}},
 }
 
-// dynamicTableWrites 登记表名靠拼接或 %s 得到的写语句，按“包.函数”记，各写一条理由。
-var dynamicTableWrites = map[string]string{
-	"catalog/governance.claimLinkDependencies.restore": "认领撤销时把迁走的外部对应、匹配署名依据和匹配名字（external_links、release_match_credit_parts、curation_match_names）按快照整行写回，三张表共用一段 jsonb_populate_recordset 插入，表名来自函数内的固定列表",
-	"catalog/governance.transferClaimRow":              "认领把来源发行的外部对应和不再提出记录（external_links、curation_suppressions）移到目标并可撤销，两张表的移动、复制、删除共用一段整行比对的写法，表名由同文件两处固定调用给出",
-	"catalog/governance.writeLayerValue":               "字段层写入按对象与层选表（release_/track_ 的 corrections、external_values、unscoped_model_values），六张表结构相同，表名由 LayerField.table 的固定分支给出",
-	"catalog/ingest.persistChildRows":                  "扫描写曲目子表（track_observations、track_identifiers、track_file_ids、track_credits、artist_tag_evidence）共用先删后插的比对写法，表名由同文件五处固定调用给出",
-	"catalog/ingest.snapshotFeedbackGraph":             "扫描反馈把写入前后的发行图快照分别写进结构相同的 scan_feedback_before 与 scan_feedback_after",
-	"curation.RedoRunner.sweepFreshRedo":               "全库重做清扫在一个事务里逐表清空整理与治理的派生表，表名来自函数内的固定列表（含治理的 release_corrections、artist_overrides、artist_assignment_overrides、release_merges）",
-	"curation.artistMediaWrite.removeLowerRank":        "写入艺人外部图片或简介时删掉同一艺人家族里来源等级更低的旧值，表名取自 artistMediaKind（artist_external_artworks、artist_external_bios）",
-	"curation.clearUnlinkedMedia":                      "艺人外部对应变化后删掉依据已不成立的外部图片与简介（artist_external_artworks、artist_external_bios），表名由两处固定调用给出",
-	"curation.manualMediaKind.replace":                 "人工艺人图片与简介的写入和清除（artist_manual_artworks、artist_manual_bios）共用一段写法，表名取自 manualMediaKind",
-	"curation.mediaKey.removeExternal":                 "撤销外部图片、歌词、介绍时删除本次操作写入的行（release_external_artworks、track_external_lyrics、release_external_descriptions、artist_external_artworks、artist_external_bios），表名取自各撤销类型",
-	"curation.restoreArtistMedia":                      "撤销艺人外部对应时把清掉的外部图片与简介按快照写回（artist_external_artworks、artist_external_bios），表名由两处固定调用给出",
-	"personal.Service.SetFavorite":                     "取消曲目或专辑收藏（favorite_tracks、favorite_albums），两张表结构对称，表名由 relationForFavorite 给出",
-	"personal.Service.SetFavorites":                    "批量取消曲目或专辑收藏（favorite_tracks、favorite_albums），表名由 relationForFavorite 给出",
-	"personal.writeMediaRating":                        "曲目与专辑评分（rating_tracks、rating_albums）共用清除与写入的写法，表名在函数开头按类型二选一",
-	"scrobbling.Sender.sendPersonal":                   "收藏同步与歌单同步两个发送队列（scrobble_love_queue、scrobble_playlist_queue）共用出队、删除与重试，表名在函数开头二选一",
-	"tagwriteback.rebase":                              "写完标签后在一条语句里把分析结果（track_analyses、track_embeddings、track_acoustic_fingerprints）的来源大小与修改时间改成新值，免得重新分析；三张表按同一条件更新",
+// dynamicWrite 是一处拼表名的写语句登记：写到的表与理由。temporary 表示写的是同一流程建的临时表，不参加归属核对。
+type dynamicWrite struct {
+	tables    []string
+	reason    string
+	temporary bool
+}
+
+// dynamicTableWrites 登记表名靠拼接或 %s 得到的写语句，按“包.函数”记写到哪些表和理由；这些表与其他写语句一起核对归属。
+var dynamicTableWrites = map[string]dynamicWrite{
+	"catalog/governance.claimLinkDependencies.restore": {
+		tables: []string{"external_links", "release_match_credit_parts", "curation_match_names"},
+		reason: "认领撤销时把迁走的外部对应、匹配署名依据和匹配名字按快照整行写回，三张表共用一段 jsonb_populate_recordset 插入，表名来自函数内的固定列表",
+	},
+	"catalog/governance.transferClaimRow": {
+		tables: []string{"external_links", "curation_suppressions"},
+		reason: "认领把来源发行的外部对应和不再提出记录移到目标并可撤销，两张表的移动、复制、删除共用一段整行比对的写法，表名由同文件两处固定调用给出",
+	},
+	"catalog/governance.writeLayerValue": {
+		tables: []string{"release_corrections", "track_corrections", "release_external_values", "track_external_values", "release_unscoped_model_values", "track_unscoped_model_values"},
+		reason: "字段层写入按对象与层选表，六张表结构相同，表名由 LayerField.table 的固定分支给出",
+	},
+	"catalog/ingest.persistChildRows": {
+		tables: []string{"track_observations", "track_identifiers", "track_file_ids", "track_credits", "artist_tag_evidence"},
+		reason: "扫描写曲目子表共用先删后插的比对写法，表名由同文件五处固定调用给出",
+	},
+	"catalog/ingest.snapshotFeedbackGraph": {
+		tables:    []string{"scan_feedback_before", "scan_feedback_after"},
+		reason:    "扫描反馈把写入前后的发行图快照分别写进结构相同的两张临时表（同文件 CREATE TEMP TABLE），表名按 after 二选一",
+		temporary: true,
+	},
+	"curation.RedoRunner.sweepFreshRedo": {
+		tables: []string{
+			"curation_verification_decisions", "curation_model_exceptions", "curation_artist_credit_proposals",
+			"curation_match_names", "curation_pending_items", "curation_artist_negative_pairs",
+			"curation_match_dismissals", "curation_release_match_results", "curation_suppressions", "artist_candidate_ignores",
+			"release_match_credit_parts", "local_credit_parts", "external_links",
+			"curation_correction_values", "curation_correction_scopes", "release_unscoped_model_values", "track_unscoped_model_values",
+			"release_external_values", "track_external_values", "release_corrections", "track_corrections",
+			"artist_assignment_overrides", "artist_name_bindings", "artist_manual_aliases", "artist_overrides",
+			"release_external_descriptions", "release_manual_descriptions",
+			"release_external_artworks", "track_external_lyrics", "artist_external_artworks", "artist_external_bios",
+			"artist_manual_artworks", "artist_manual_bios", "artwork_retained", "release_issue_reviews",
+			"local_model_groupings", "release_merges", "curation_album_type_groups", "curation_patrol_inputs", "curation_patrol_names",
+		},
+		reason: "全库重做清扫在一个事务里按函数内的固定列表逐表 DELETE FROM，先清依赖操作记录的表，再删旧操作",
+	},
+	"curation.artistMediaWrite.removeLowerRank": {
+		tables: []string{"artist_external_artworks", "artist_external_bios"},
+		reason: "写入艺人外部图片或简介时删掉同一艺人家族里来源等级更低的旧值，表名取自 artistMediaKind",
+	},
+	"curation.clearUnlinkedMedia": {
+		tables: []string{"artist_external_artworks", "artist_external_bios"},
+		reason: "艺人外部对应变化后删掉依据已不成立的外部图片与简介，表名由两处固定调用给出",
+	},
+	"curation.manualMediaKind.replace": {
+		tables: []string{"artist_manual_artworks", "artist_manual_bios"},
+		reason: "人工艺人图片与简介的清除共用一段写法，表名取自 manualMediaKind",
+	},
+	"curation.mediaKey.removeExternal": {
+		tables: []string{"release_external_artworks", "track_external_lyrics", "release_external_descriptions", "artist_external_artworks", "artist_external_bios"},
+		reason: "撤销外部图片、歌词、介绍与艺人简介时删除本次操作写入的行，表名取自 externalKind 与 artistMediaKind",
+	},
+	"curation.restoreArtistMedia": {
+		tables: []string{"artist_external_artworks", "artist_external_bios"},
+		reason: "撤销艺人外部对应时把清掉的外部图片与简介按快照写回，表名由两处固定调用给出",
+	},
+	"personal.Service.SetFavorite": {
+		tables: []string{"favorite_tracks", "favorite_albums"},
+		reason: "取消曲目或专辑收藏，两张表结构对称，表名由 relationForFavorite 给出",
+	},
+	"personal.Service.SetFavorites": {
+		tables: []string{"favorite_tracks", "favorite_albums"},
+		reason: "批量取消曲目或专辑收藏，表名由 relationForFavorite 给出",
+	},
+	"personal.writeMediaRating": {
+		tables: []string{"rating_tracks", "rating_albums"},
+		reason: "曲目与专辑评分共用清除与写入的写法，表名在函数开头按类型二选一",
+	},
+	"scrobbling.Sender.sendPersonal": {
+		tables: []string{"scrobble_love_queue", "scrobble_playlist_queue"},
+		reason: "收藏同步与歌单同步两个发送队列共用出队、删除与重试，表名在函数开头二选一",
+	},
+	"tagwriteback.rebase": {
+		tables: []string{"track_analyses", "track_embeddings", "track_acoustic_fingerprints"},
+		reason: "写完标签后在一条语句里按同一条件把三张分析结果表的来源大小与修改时间改成新值，免得重新分析",
+	},
 }
 
 // tableWrite 是源码里的一处写表语句。
@@ -225,19 +352,54 @@ func TestTableOwnership(t *testing.T) {
 	writes := sourceTableWrites(t)
 
 	byTable := map[string]map[string][]tableWrite{}
-	dynamic := map[string][]tableWrite{}
-	for _, write := range writes {
-		if write.dynamic {
-			dynamic[write.function] = append(dynamic[write.function], write)
-			continue
-		}
-		if !tables[write.table] {
-			continue
-		}
+	add := func(write tableWrite) {
 		if byTable[write.table] == nil {
 			byTable[write.table] = map[string][]tableWrite{}
 		}
 		byTable[write.table][write.capability] = append(byTable[write.table][write.capability], write)
+	}
+	dynamic := map[string][]tableWrite{}
+	for _, write := range writes {
+		if write.dynamic {
+			dynamic[write.function] = append(dynamic[write.function], write)
+		} else if tables[write.table] {
+			add(write)
+		}
+	}
+
+	for _, function := range sortedKeys(dynamic) {
+		registered, ok := dynamicTableWrites[function]
+		if !ok {
+			var positions []string
+			for _, write := range dynamic[function] {
+				positions = append(positions, write.position)
+			}
+			t.Errorf("%s 的写语句看不出表名（%s）：表名靠拼接、%%s 得到，或写法本测试不认识。处理：改成写死表名的语句；确有必要拼表名，在 dynamicTableWrites 登记 %q，写明写哪些表、为什么拼表名。",
+				function, strings.Join(positions, "、"), function)
+			continue
+		}
+		if registered.temporary {
+			continue
+		}
+		for _, table := range registered.tables {
+			if !tables[table] {
+				t.Errorf("dynamicTableWrites[%q] 登记的表 %s 在迁移里不存在：改成实际写到的表名。", function, table)
+				continue
+			}
+			for _, write := range dynamic[function] {
+				write.table, write.dynamic = table, false
+				add(write)
+			}
+		}
+	}
+	for _, function := range sortedKeys(dynamicTableWrites) {
+		registered := dynamicTableWrites[function]
+		if strings.TrimSpace(registered.reason) == "" || len(registered.tables) == 0 {
+			t.Errorf("dynamicTableWrites[%q] 要写明写到的表和理由。", function)
+		}
+		if _, ok := dynamic[function]; !ok {
+			t.Errorf("dynamicTableWrites 登记的 %s 已经没有拼表名的写语句：从名单里删掉。", function)
+		}
 	}
 
 	for _, table := range sortedKeys(byTable) {
@@ -276,25 +438,6 @@ func TestTableOwnership(t *testing.T) {
 			t.Errorf("sharedTables 登记的表 %s 已经没有代码直接写：从名单里删掉。", table)
 		}
 	}
-
-	for _, function := range sortedKeys(dynamic) {
-		if _, ok := dynamicTableWrites[function]; !ok {
-			var positions []string
-			for _, write := range dynamic[function] {
-				positions = append(positions, write.position)
-			}
-			t.Errorf("%s 的写语句表名靠拼接或 %%s 得到（%s），本测试看不出写的是哪张表。处理：改成写死表名的语句；确有必要，在 dynamicTableWrites 登记 %q 并写明写哪些表、为什么拼表名。",
-				function, strings.Join(positions, "、"), function)
-		}
-	}
-	for _, function := range sortedKeys(dynamicTableWrites) {
-		if strings.TrimSpace(dynamicTableWrites[function]) == "" {
-			t.Errorf("dynamicTableWrites[%q] 没有写理由。", function)
-		}
-		if _, ok := dynamic[function]; !ok {
-			t.Errorf("dynamicTableWrites 登记的 %s 已经没有拼表名的写语句：从名单里删掉。", function)
-		}
-	}
 }
 
 func describeWriters(writers map[string][]tableWrite) string {
@@ -315,35 +458,47 @@ var migrationTableStatement = regexp.MustCompile(`(?is)\bCREATE\s+(?:UNLOGGED\s+
 
 var sqlComment = regexp.MustCompile(`(?s)--[^\n]*|/\*.*?\*/`)
 
-// migrationTables 按迁移顺序得到现存的表：处理建表、删表与改名，不含临时表。
-func migrationTables(t *testing.T, directory string) map[string]bool {
-	t.Helper()
+// readMigrations 按迁移顺序读出全部升级迁移（跳过 .down.sql），去掉注释后用分号连成一段文本。
+func readMigrations(directory string) (string, error) {
 	names, err := filepath.Glob(filepath.Join(directory, "*.sql"))
 	if err != nil {
-		t.Fatalf("列出迁移：%v", err)
+		return "", err
 	}
 	sort.Strings(names)
-	tables := map[string]bool{}
+	var text strings.Builder
 	for _, name := range names {
 		if strings.HasSuffix(name, ".down.sql") {
 			continue
 		}
 		content, err := os.ReadFile(name)
 		if err != nil {
-			t.Fatalf("读取迁移：%v", err)
+			return "", err
 		}
-		for _, match := range migrationTableStatement.FindAllStringSubmatch(sqlComment.ReplaceAllString(string(content), " "), -1) {
-			switch {
-			case match[1] != "":
-				tables[tableName(match[1])] = true
-			case match[2] != "":
-				for _, dropped := range strings.Split(match[2], ",") {
-					delete(tables, tableName(dropped))
-				}
-			case match[3] != "":
-				delete(tables, tableName(match[3]))
-				tables[tableName(match[4])] = true
+		text.WriteString(sqlComment.ReplaceAllString(string(content), " "))
+		text.WriteString(";\n")
+	}
+	return text.String(), nil
+}
+
+// migrationTables 按迁移顺序得到现存的表：处理建表、删表与改名，不含临时表。
+func migrationTables(t *testing.T, directory string) map[string]bool {
+	t.Helper()
+	content, err := readMigrations(directory)
+	if err != nil {
+		t.Fatalf("读取迁移：%v", err)
+	}
+	tables := map[string]bool{}
+	for _, match := range migrationTableStatement.FindAllStringSubmatch(content, -1) {
+		switch {
+		case match[1] != "":
+			tables[tableName(match[1])] = true
+		case match[2] != "":
+			for _, dropped := range strings.Split(match[2], ",") {
+				delete(tables, tableName(dropped))
 			}
+		case match[3] != "":
+			delete(tables, tableName(match[3]))
+			tables[tableName(match[4])] = true
 		}
 	}
 	if len(tables) == 0 {
@@ -468,24 +623,7 @@ func goFileTableWrites(fileSet *token.FileSet, relative string, file *ast.File) 
 	var writes []tableWrite
 	for _, declaration := range file.Decls {
 		function := pkg + "." + declarationName(declaration)
-		var visit func(ast.Node) bool
-		visit = func(node ast.Node) bool {
-			expression, ok := node.(ast.Expr)
-			if !ok {
-				return true
-			}
-			if binary, isBinary := expression.(*ast.BinaryExpr); isBinary && binary.Op != token.ADD {
-				return true
-			}
-			if _, isBinary := expression.(*ast.BinaryExpr); !isBinary {
-				if literal, isLiteral := expression.(*ast.BasicLit); !isLiteral || literal.Kind != token.STRING {
-					return true
-				}
-			}
-			parts := flattenConcat(expression, nil)
-			if !slices.ContainsFunc(parts, func(part stringPart) bool { return part.literal != nil }) {
-				return true
-			}
+		eachStringConcat(declaration, func(parts []stringPart) {
 			for _, statement := range sqlWriteStatements(joinParts(parts)) {
 				position := fmt.Sprintf("%s:%d", relative, lineOf(fileSet, parts, statement.offset))
 				for _, table := range statement.tables {
@@ -495,17 +633,40 @@ func goFileTableWrites(fileSet *token.FileSet, relative string, file *ast.File) 
 					writes = append(writes, tableWrite{dynamic: true, capability: capability, function: function, position: position})
 				}
 			}
-			// 拼接里不是常量的部分（函数调用等）里可能还有写语句。
-			for _, part := range parts {
-				if part.expression != nil {
-					ast.Inspect(part.expression, visit)
-				}
-			}
-			return false
-		}
-		ast.Inspect(declaration, visit)
+		})
 	}
 	return writes
+}
+
+// eachStringConcat 找出 node 里的字符串常量与 + 拼接，相邻常量先折叠成一段，对含常量的每段调用 visit；
+// 拼接里不是常量的部分（函数调用等）继续往里找。
+func eachStringConcat(node ast.Node, visit func(parts []stringPart)) {
+	var inspect func(ast.Node) bool
+	inspect = func(node ast.Node) bool {
+		switch expression := node.(type) {
+		case *ast.BinaryExpr:
+			if expression.Op != token.ADD {
+				return true
+			}
+		case *ast.BasicLit:
+			if expression.Kind != token.STRING {
+				return true
+			}
+		default:
+			return true
+		}
+		parts := flattenConcat(node.(ast.Expr), nil)
+		if slices.ContainsFunc(parts, func(part stringPart) bool { return part.literal != nil }) {
+			visit(parts)
+		}
+		for _, part := range parts {
+			if part.expression != nil {
+				ast.Inspect(part.expression, inspect)
+			}
+		}
+		return false
+	}
+	ast.Inspect(node, inspect)
 }
 
 func pathDir(relative string) string {
@@ -630,12 +791,14 @@ func sqlWriteStatements(text string) []sqlWrite {
 		}
 		statement := sqlWrite{offset: match[2]}
 		target := sqlTableTarget.FindStringSubmatchIndex(rest)
-		if target[2] < 0 {
+		switch {
+		case target == nil || target[2] < 0:
+			// 表名位置是占位符、格式化动词、引号或其他文字时都看不出表名。
 			statement.dynamic = true
-		} else {
+		default:
 			statement.tables = append(statement.tables, tableName(rest[target[2]:target[3]]))
 		}
-		if strings.HasPrefix(keyword, "TRUNCATE") {
+		if target != nil && strings.HasPrefix(keyword, "TRUNCATE") {
 			rest = rest[target[1]:]
 			for more := sqlTruncateMore.FindStringSubmatchIndex(rest); more != nil; more = sqlTruncateMore.FindStringSubmatchIndex(rest) {
 				if more[2] < 0 {
@@ -667,6 +830,8 @@ func TestTableOwnershipParsesWrites(t *testing.T) {
 		{"行锁不算", `"SELECT id FROM tracks FOR UPDATE"`, nil},
 		{"界面文字不算", `i18n.T("更新曲目", "Update tracks")`, nil},
 		{"小写不算", `"delete from tracks"`, nil},
+		{"表名加引号看不出表名", `"INSERT INTO \"users\"(id) VALUES($1)"`, []string{"?"}},
+		{"关键字后是文字时看不出表名", `errors.New("UPDATE 没有返回行")`, []string{"?"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := "package sample\n\nfunc write() { use(" + tc.expression + ") }\n"
