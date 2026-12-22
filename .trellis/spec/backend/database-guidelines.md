@@ -27,6 +27,12 @@ Each capability owns its tables, queries, row mappings, and migrations. Another
 capability accesses that data through a published application contract or
 consumer-owned port, never by importing SQL or querying private tables.
 
+直接写表由 `TestTableOwnership`（`backend/internal/app/table_ownership_test.go`，不连数据库）核对，它从迁移和 Go 源码找出每张表由哪些能力写：
+
+- 一张表出现新的写入方时测试失败。先考虑由负责这张表的能力提供写入函数；确实要在同一事务里直接写，才在 `sharedTables` 登记负责方和这个写入方的理由。
+- 表名靠拼接得到的写语句，测试看不出写的是哪张表，登记在 `dynamicTableWrites`。优先改成写死表名。
+- 名单里已经不成立的条目同样失败，随手删掉。
+
 Planned table families should make ownership visible, for example identity
 users/sessions, library roots/scan runs/source observations, catalog release
 graph entities, and operations change sets/journal events. Exact names are fixed

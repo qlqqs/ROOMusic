@@ -65,8 +65,8 @@ func (s *Store) UpdateZone(ctx context.Context, userID string, zone PersistedZon
 
 ## 6. 验证边界
 
-独立测试 agent 移植 `frontend/src/features/player/engine/queue.test.ts` 的全部队列用例，另补历史 500 边界、输入切片不变、随机预选消费一致与预选删除重选。
-存储集成重点：用户隔离、位置有空洞时插入/任意位置移动、整段替换、UUID 数组与 nullable 字段往返、操作组合回滚、升级与回退。
+队列纯函数的用例在 `zones/queue/queue_test.go`（`TestZonesQueue`、`TestMoveEntryTo` 等），覆盖历史 500 边界、输入切片不变、随机预选消费一致与预选删除重选。
+存储集成在 `zones/store_integration_test.go`，重点：用户隔离、位置有空洞时插入/任意位置移动、整段替换、UUID 数组与 nullable 字段往返、操作组合回滚、升级与回退。
 移动用例还需覆盖首尾、跨当前项、输入切片不变、随机袋与历史不变、越界拒绝、原位置不写库/不升版本/不广播，以及提交后重新加载顺序一致；API `move` 到 0 时必须含 `to_index: 0`。
 实现阶段不启动数据库，不能把静态检查当作迁移或事务已验证。迁移数量现由嵌入文件动态计算，`migration_version_integration_test.go` 已无硬编码迁移号。
 
@@ -86,8 +86,8 @@ func (s *Store) UpdateZone(ctx context.Context, userID string, zone PersistedZon
 ### 请求、默认与比较
 
 `settings.sample_rate` 总是完整对象：`{strategy,custom_rate,filter}`。默认 `{"strategy":"none","custom_rate":null,"filter":"linear_precise"}`。
-策略为 `none|max_sample_rate|power_of_2|custom|dsd`；滤波器为 `linear_precise|minimum_precise|linear_smooth|minimum_smooth`。
-`custom_rate` 为 null 或 44.1/48 kHz 两族 ×1/2/4/8/16；`custom + null` 规范化为 `none`，DSD 暂不启用输出。
+策略为 `none|max_sample_rate|power_of_2|custom`；滤波器为 `linear_precise|minimum_precise|linear_smooth|minimum_smooth`。
+`custom_rate` 为 null 或 44.1/48 kHz 两族 ×1/2/4/8/16；`custom + null` 规范化为 `none`。迁移 0194 把已存的 `dsd`（从未实现，一直按不转换播放）改成 `none`。
 
 `SettingsPatch` 只替换给出的完整文档；RegisterDevice 和 set_settings 共用校验。共享设置保存 `SettingsDocument` 的规范 JSON 字符串，`EqualSettings` 逐值比较，不比较 `*int` 地址；对象键序、空白、等值数字拼写不触发重建。改值沿用 300 ms 去抖。
 

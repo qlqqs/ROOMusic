@@ -96,7 +96,7 @@
 
 ### 3.9 分层存储和有效读取
 
-人工、模型、扫描、外部按此顺序提供过渡期显示值。人工明确设空有效。范围内多条模型记录优先选有标签引文者，同类取最新。外部值在本地空缺时显示。认领和移动保持各层归属。`releasesql.FieldIssueRows` 继续按是否有修正或自动值统计字段问题，`catalog.LoadReleaseCredits` 使用有效专辑艺人。
+人工、模型、扫描、外部按此顺序提供过渡期显示值。人工明确设空有效。范围内多条模型记录优先选有标签引文者，同类取最新。外部值在本地空缺时显示。认领和移动保持各层归属。字段问题由视图 `catalog_attention_reviews` 给出，待处理详情经 `governance` 的 `loadFieldIssues` 逐条读取，`catalog.LoadReleaseCredits` 使用有效专辑艺人。
 
 自动专辑艺人生成 `artist_credits.layer='auto'` 和 `artist_names.origin='auto'` 的事实。有效署名层按 `correction`、`auto`、`scan` 依次选择。自动值为合辑占位艺人时，发行级有效署名为空。管家读取和审查证据读取视图的有效值，管家写工具只写人工层。自动值与操作记录都不影响已有人工撤销的版本判断。
 

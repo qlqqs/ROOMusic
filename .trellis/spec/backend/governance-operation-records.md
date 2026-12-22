@@ -43,6 +43,23 @@
 
 验证须覆盖混合类型、组时间顺序、无批号、总数和字段可见计数；按发行撤销须覆盖同批的其他发行保持原值、同组的默认版本、部分冲突跳过和人工批次撤销。单条记录先进 `limit` 会截掉组内的其余曲目，分组接口须先确定最近的组，再读取选中组的完整记录。
 
+### 4.5 新增操作类型要改哪里
+
+后端：
+
+1. `operations.Type*` 加常量，写迁移放宽 `operations` 表对 `operation_type` 的约束。
+2. 拥有业务表的包实现 `Kind`，由 `app` 注册；`Describe` 给出带 `kind` 的改动摘要。
+3. 更新 `TestAPIEnums` 的清单，新类型与改动种类会自动出现在里面。
+4. 操作记录的样本里录一条，连同它的撤销记录。
+
+前端（`features/governance`）：
+
+1. `OPERATION_TYPES` 加类型，`operationChangeDecoders` 加改动的解码。
+2. `change-summary.ts` 补类型名、改动说明和撤销记录的说明。撤销记录带着原操作内容的，把 `kind` 加进 `undoneContentKinds`，说明才会反过来写。
+3. `revert-operation-dialog.tsx` 的 `titles` 补撤销确认的标题。
+
+前端漏改时，取值由 `api-enums.test.ts` 拦下，名称由类型检查拦下。前端遇到不认识的类型或改动，只有那一条写成“其他操作”“无法显示修改内容”，其余照常。
+
 ## 6. 撤销规则
 
 > 强制撤销：只由全部重判方式二经 `Reverter.RevertForced` 进入（上下文标记 `operations.WithForcedRevert`，任何 HTTP 处理器都不设置），各执行器按[全库重做合同](./curation-redo-contracts.md)第 5 节选择越过哪些检查；非强制路径不变。依据见 [ADR 0011](../../../docs/architecture/adr/0011-library-redo-forced-revert.md)。

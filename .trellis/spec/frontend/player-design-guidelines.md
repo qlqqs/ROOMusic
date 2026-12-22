@@ -182,7 +182,7 @@ M0 只核对文档合同；以上界面与播放验收不因写完本规范而�
 ## 可执行入口与错误矩阵（播放区客户端）
 
 - 入口：`PlayerProvider(userId)`、`usePlayer()->{engine,snapshot}`、`usePlayerProgress()`、`usePlayerEngine()`（只发命令）、
-  `usePlayerSelector()`、`usePlayerProgressSelector()`、`useCurrentTrackMarker()`、`usePlaybackCapabilities()`；组件 `PlayerBar`、`FullscreenPlayer`、`PlayerAnnouncement`、`PlaybackSettingsForm`、`PlaybackSettingsDevice`、`PlaybackSettingsTarget`、`useClientDevice`、`AlbumPlaybackActions`；
+  `usePlayerSelector()`、`usePlayerProgressSelector()`、`useCurrentTrackMarker()`、`usePlaybackCapabilities()`；组件 `PlayerBar`、`FullscreenPlayer`、`PlayerAnnouncement`、`PlaybackSettingsForm`、`PlaybackSettingsDevice`、`PlaybackSettingsTarget`、`useClientDevice`、`useAlbumPlayback`；
   曲目由 catalog 的已解码详情经 `playerTrackOf/playerTracksOf` 转换。控制器、zone store 与输出端见[播放与个人状态](./playback-and-personal-state.md)“播放区客户端”。
 - 命令：`playTracks/playNext/enqueue/playEntry/removeEntry/moveEntry/clearQueue/setMode/play/pause/togglePlayback/stop/next/previous/seek/setVolume/setMuted/retry/setPlaybackSettings`，
   以及设备列表用的 `setControlTarget/transfer/renameDevice/deleteDevice`。三种入队动作返回 `added|queue_full`，上限 10,000；拒绝超限并提示，不静默截断或部分替换。

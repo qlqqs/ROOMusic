@@ -5,7 +5,7 @@
 ## 2. 运行状态（`run/run-store.ts`）
 
 - 进行中的运行放在模块级 store，不放在组件里：发消息与继续由 store 发起请求并读流，切页面、面板与整页互换都不打断（R6）。
-  组件用 `useSyncExternalStore(subscribeRuns, getRunSnapshot)` 订阅（`hooks/use-run.ts` 的 `useRunSnapshot`、`useRuns`）。
+  组件经 `hooks/use-run.tsx` 的 `useThread`、`useRunningConversations`、`useRunDetached` 订阅，它们用 `useSyncExternalStore(subscribeRuns, …)` 只取自己要的那一项。
   C10 起 store 由 `createRunStore()` 建出，模块导出其中一个实例的方法（`startRun`、`attachRun`、`stopRun`、`resetRuns`）；测试另建实例模拟两个标签页。
   接回、断线重连、`lastSeq`、`detached` 与停止的新语义见[第 14 节](./steward-review-guidelines.md#14-后台运行未读与记忆c10)；本节其余描述仍适用。
 - 快照 `{runs, ends}` 按会话 ID 存，每次变化换新的 `Map`：
@@ -61,7 +61,7 @@
 - 等回答的提问（2026-12-03）：`pendingQuestionOf(turns)` 取最后一个回合的最后一道题；会话可作答（已配置、不是空白新对话、不是后台整理）且不在回答中时，`ConversationView` 把它作为 `Composer` 的 `above` 贴在输入框正上方（`.above` 最高 45vh、内部滚动），
   `Thread` 的 `dockedQuestion` 让对话里不再重复它；回答之后它回到对话里作为只读记录。
 - `RunView.waiting`：刚开始或这一步的工具都执行完时为真，界面显示“正在想…”；收到文字、有工具在执行、`done` 后为假。
-- `hooks/use-run.ts` 的 `threadOf` 组合落库内容与运行：发消息是新回合，继续并进最后一个回合；`canContinue` 只在本页没有运行、
+- `hooks/use-run.tsx` 的 `threadOf` 组合落库内容与运行：发消息是新回合，继续并进最后一个回合；`canContinue` 只在本页没有运行、
   会话空闲、最后一条落库消息是 `user` 或 `tool`（`isIncomplete`），或有已确认但没执行完的方案（`unfinishedPlans`，C6）时为真，
   结束说明的“重试”“继续”只在这时出现（有没执行完的方案时由方案卡片给“继续”），避免 `409 nothing_to_continue`。
   以 `context_limit` 结束时显示服务端提供的具体原因；旧事件缺少说明时采用中性的输入过长提示。

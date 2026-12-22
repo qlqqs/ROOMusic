@@ -137,7 +137,7 @@ G-2 在同一 PCM 入口接入无缝、交叉淡化、就绪超时与静音间�
 ## 12. SRC 后端接入（2026-11-09）
 
 - `renderPlan` 保存 `src.Plan` 与滤波器，不生成核；`sourcePCM` 使用源采样率、源声道与源布局，`outputPCM` 与交付格式同率同声道。需要 SRC 的计划在会话 `run` 开头调用 `buildChain` 生成核，不能在 zones 控制锁内生成最小相位核。
-- 顺序为 Headroom → `Spec.Stages` 中的 `chain.Wrap(src.New(...), in, out, step, true)` → 后续用户节点 → 量化。无变率不插节点；DSD 保留策略显式按 `none` 重新规划。输入提交、事件映射及 Drain 沿用骨架两套帧域，不再次补偿延迟。
+- 顺序为 Headroom → `Spec.Stages` 中的 `chain.Wrap(src.New(...), in, out, step, true)` → 后续用户节点 → 量化。无变率不插节点。输入提交、事件映射及 Drain 沿用骨架两套帧域，不再次补偿延迟。
 - 有损交付覆盖用户目标：Opus 固定 48000，AAC/HLS-AAC 保留符合设备上限的 44100/48000 来源率，否则以 `none` 策略按 C2 兼容回退选择，Compatibility 直接使用 Choose 结果；低于 44100 无合法转换目标，Negotiate 阶段就排除该 AAC 能力，不改 Open 错误映射。编码器仅接收最终 PCM，不设 aresample；输出 `-ar` 与输入率相同。解码保持源声道，不设置 `-ac`，只保留 CUE 的绝对 PTS 截取。
 - `sample_rate.params = {from_rate:int,to_rate:int,filter:string}`；用户转换为 `enhanced/compat=false`，兼容回退或有损约束转换为 `high/compat=true`；旧 `convert` 不再生成。无转换保持既有 MD5；有损接入验证输出格式、唯一 SRC 步骤、实际编码流采样率和事件时长，不读取 `/proc`。
 

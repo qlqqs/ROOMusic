@@ -21,7 +21,7 @@
   命名的受管文件前核对实际字节，损坏时原子替换；数据库查询、绑定失败后的新文件清理、
   旧 key 引用检查和文件删除错误都必须向上返回，使扫描进入 `incomplete`；发现阶段错误包装 `errArtworkSource`，只记 `artwork_unreadable`，保留原关系并继续。
 - 封面来源与文件夹封面发现（F4，2026-10-03；2026-11-15 改为文件夹优先分档）：
-  - 分档取第一张有效封面（`library.saveArtworkForRelease` → `selectArtwork`）：
+  - 分档取第一张有效封面（`library.Service.selectArtwork`）：
     1. 原目录精确名单；
     2. 内嵌封面：`ingest.OrganizedCandidate.EmbeddedArtworks()` 按碟序、碟内位置逐个尝试，同一文件内正面封面（图片类型 3）优先，见 parser 规则；
     3. 原目录 `front` 子串 → 附属子目录精确名 → 附属子目录 `front` 子串 → 原目录专辑名匹配 → 发行目录唯一图片。
@@ -82,7 +82,7 @@
 - 格式键取小写 Codec 或扩展名。单标题目录沿用整组重号、各格式均完整时才切版本的规则，锚点为 `format:<格式>`。混放目录按各份判定，同目录不同专辑的格式批次以成员路径区分。已沿用的发行保留自己的组。
 - 普通子目录先沿用现有格式切分，再在各组内判断散曲。整组文件均无真实专辑标签，且每首的标题与曲目艺人均来自标签时，核对曲序标签和 `prepareFilenameEvidence` 采信的文件名轨号：整组均无编号，或每首都有相同编号（例如全为 1）才可拆分。任一文件的两种编号冲突也保留原归组。目录名被 `parseFolderMetadata` 识别、CUE 虚拟轨或合入 CUE 的物理轨、多碟和 `same_dir_split` 均沿用既有归组。
 - 满足条件时，每个文件各成一个 `loose_unknown` 发行，单文件目录也适用。锚点 Scope 为目录，Partition 为 `source:<规范化相对路径>`。标题沿用根目录散曲的“未知专辑”，各单曲独立建组。旧目录发行重扫拆开时，各单曲与旧发行重叠一轨，候选键最小者沿用旧发行 ID 和组，曲目沿用原 ID。
-- `OrganizedCandidate.VersionGroup string` 标识本次整理的版本批；`JoinGroupID string` 由 scanner 填，不由 organizer 生成。`PlannedVersionGroup(ctx context.Context, database queryer, scanID, rootID string, candidates []OrganizedCandidate) (string,error)` 返回已规划沿用 Release 的候选中候选键最小者所在的组，全部新建则为空；`ReleaseGroupOf(ctx context.Context, database queryer, releaseID string) (string,error)` 返回发行的组。查询错误向上传递，不伪造空组。
+- `OrganizedCandidate.VersionGroup string` 标识本次整理的版本批；`CandidateWrite.JoinGroupID string` 由保存批填，不由 organizer 生成。`plannedVersionGroup(ctx context.Context, database queryer, scanID, rootID string, keys []string) (string,error)` 返回已规划沿用 Release 的候选中候选键最小者所在的组，全部新建则为空；`releaseGroupOf(ctx context.Context, database queryer, releaseID string) (string,error)` 返回发行的组。查询错误向上传递，不伪造空组。
 - scanner 对 scope 内每个 `VersionGroup` 先定目标组，逐候选填 `JoinGroupID`，在[保存批事务](./library-scan-pipeline.md#保存批事务)内写入；目标为空时从第一个成功写入发行取组（批 COMMIT 成功后才写回，跨批共用），供后续新建版本使用。`CandidateBatch.Persist` 返回 Release ID；仅 `plannedReleaseID == "" && JoinGroupID != ""` 时新建 Release 引用已有组而不新建组。沿用 Release 的组永不移动，即使管理员已把两个版本分到不同组。目标组读取或候选保存失败按 `catalog_write_failure` 令根不完整，已提交的批保留。
 - 新建版本引用已有组只取外键共享锁，不改组的 `default_release_id` / `edit_revision`，不额外调整代表版本或搬移人工修正；既有发行锁与反馈锁顺序仍按[扫描反馈合同](./scan-feedback-contracts.md)。腾空旧组的收藏转移照常生效。
 

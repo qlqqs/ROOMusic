@@ -121,7 +121,7 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 
 ### 2. 签名与存储
 
-- `bracketAliases(normalizedKey string) []alias`返回`text/part`，`part=outer|inner`；`refreshAliasSignals(ctx,tx,ids)`在现有CATP事务内运行。
+- `bracketAliases(key string) []alias`返回`text/part`，`part=outer|inner`；`refreshAliasSignals(ctx,tx,ids)`在现有CATP事务内运行。
 - 0031新建`artist_alias_signals`，以`left_key_id,right_key_id,release_id,alias_release_id`唯一；键对按UUID升序，`bracket_key_id`必须是其中一端。两发行外键均`ON DELETE CASCADE`，各有索引；名字键有`normalized_key LIKE '%)'`部分索引。
 - 旧表CHECK名为`artist_candidate_signals_kind_check`，已在隔离测试库应用0001–0030后用`\d artist_candidate_signals`确认。
 

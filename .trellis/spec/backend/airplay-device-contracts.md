@@ -7,7 +7,7 @@
 - 回退端点：自动发现只收到原生公告时，手动单播探测得到的 RAOP 端点与认证信息仍并入注册表，原生 SETUP 返回 501 等可回退错误时据此改走 AirPlay 1。
 - 配对：transient 配对；需要屏幕 PIN 的设备经 `POST …/devices/{udn}/pair/start`（204）与 `POST …/pair/finish {"pin"}`（204；过期 `409 pairing_expired`），长期凭据加密保存。
 - 协议：原生 AirPlay 2（加密 RTSP、二进制 plist、加密 RTP/ALAC），PTP 可用时用 PTP 并以 `SETRATEANCHORTIME` 定锚；不需要 PTP 的设备可用 NTP；接收端不接受原生会话时回退 AirPlay 1（RAOP）。`User-Agent` 使用兼容版本号。
-- 推流：应用从渲染会话进程内读取连续 PCM（跨曲无缝），ALAC 未压缩帧，支持重传；暂停时持续发静音，暂停超过 10 分钟断开会话，继续时重建。被其他发送端接管时暂停播放区并发出 `source:"device"` 的 pause 事件。
+- 推流：应用从渲染会话进程内读取连续 PCM（跨曲无缝），ALAC 未压缩帧，支持重传；暂停时持续发静音，暂停超过 10 分钟断开会话，继续时重建。被其他发送端接管时暂停播放区并发出 `source:"device"` 的 pause 事件。接收端拒绝调音量或曲目信息时继续播放，规则见[设备拒绝一条命令](./upnp-device-contracts.md#设备拒绝一条命令)，编组成员相同。
 - 音质：`PUT …/devices/{udn}/format {"codec":"alac","max_sample_rate","max_bit_depth"}`，44100/16（默认）或 48000/24（仅 AirPlay 2）；其他 `400 invalid_input`。
 - 对时：应用内的 `ptp.Clock` 在 UDP 319/320 上运行 PTP，设备列表读本机状态，发送端按接收端 IPv4 读取对时状态。端口占用、绑定缺少权限和网络不可用分别报告 `port_in_use`、`permission_denied` 和 `network_unavailable`。必须 PTP 的型号（设备差异表，如 HomePod、Sonos Era）在时钟不可用时 `unsupported`，激活返回 `409 device_unsupported`。时钟要连续 3 次心跳读不到才算失去（见 [UPnP 设备合同](./upnp-device-contracts.md)“AirPlay 心跳与 RTSP 超时”）。支持 NTP 的设备在播放中失去时钟时自动重建为兼容会话：单台在锁内摘下旧会话，TEARDOWN 与 NTP 握手在锁外后台进行，写入、暂停、排空与转编组在重建期间放开发送端锁等待新会话，`Close` 与状态读取不被阻塞；成功后锁内换入新会话并恢复最新音量与元数据，失败则结束会话。
 - 测试：`scripts/test-airplay.sh` 在独立 Docker 网络里用 shairport-sync（AirPlay 2 带 nqptp，与 classic）做真实接收端，覆盖原生 PTP、端口占用回退、播放中失去时钟与 AirPlay 1；`--group-only` 只跑编组套件（`scripts/airplay/test-group.sh`）。

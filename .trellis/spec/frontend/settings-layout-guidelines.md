@@ -21,7 +21,7 @@
   （模板在 `.github/ISSUE_TEMPLATE/bug_report.yml`）。诊断信息取自 `GET /api/v1/admin/diagnostics`（合同见[诊断合同](../backend/diagnostics-contracts.md)），复制成 ```json 代码块；剪贴板写入在点击当刻用 `ClipboardItem` 交出 Promise（Safari 在 await 后拒绝写入），被拒时退回下载。包好的文本超过 60000 字符（GitHub issue 正文上限 65536）时让交出的 Promise 拒绝、改为下载 `.json`，提示照实说“已下载”（2026-12-06）。这套写法在 `features/system/hooks/use-report-export.ts` 的 `useReportExport({fetch, filename})`，专辑页共用：管理员「更多操作 › 管理」末尾的「复制整理信息」（没有剪贴板时「下载整理信息」）读 `GET /api/v1/admin/diagnostics/release-groups/{id}`，结果用顶部弹出提示（已复制 / 内容较长已下载请拖进 issue / 失败显示后端错误文字）。
 - 页面诊断（`shared/diagnostics`，`main.tsx` 里 `installDiagnostics()` 装一次）：包装 `fetch` 与 XHR 记录请求，记录错误、控制台、资源与媒体、点击与路由、页面上出现的提示文字和环境，按批上传到 `POST /api/v1/diagnostics/client-events`；
   管家的现场检查经播放事件流的 `diagnostics.probe` 下发，`probe.ts` 执行固定的只读检查后回传，页面上不提示。合同见[诊断合同](../backend/diagnostics-contracts.md)。
-  页面上的私人内容（管家对话正文、会话标题、输入框、记忆正文与编辑框）加 `data-diagnostics-private`（选择器只在 `shared/diagnostics/redact.ts` 定义），页面文字写成 `[private]`、截图盖灰块；新加显示私人正文的元素同样要加。私人查询缓存由功能模块登记（`features/steward/diagnostics-privacy.ts`）。
+  页面上的私人内容（管家对话正文、会话标题、输入框、记忆正文与编辑框）加 `data-diagnostics-private`（选择器只在 `shared/diagnostics/redact.ts` 定义），页面文字写成 `[private]`、截图盖灰块；新加显示私人正文的元素同样要加。私人查询由功能模块在自己的 `query-keys.ts` 登记（`stewardPrivateQueries`、`curationPrivateQueries`），`app/runtime.ts` 交给 `queryCacheSnapshot`，现场检查只给出键名与条数。
 - 账号、成员、备份、操作记录按同样的卡片与行排；“新建成员”“立即备份”在卡片标题旁。
 - 后台处理（`/settings/background`，管理员，设置左栏“管理”组在“曲库”之后，`Activity` 图标，2026-12-11 取代“推荐”页与曲库的“自动整理”标签页；旧地址 `/settings/recommendations`、`/settings/library?tab=curation` 用 replace 转来）：
   所有持续在后台运行的工作一页，从上到下五组：自动整理、模型整理、声音分析、每日推荐、队列。各组只放开关与暂停（每项一个开关，开着时开关左边是暂停/继续图标按钮，暂停时前面写“已暂停”），进度数字只在最下面的队列表里。
@@ -48,9 +48,6 @@
   比例条右边两行四格图标计数，照 sub2api 拆开：输入（不含缓存）、输出、缓存读取（后接“命中 N%”，缓存读取 ÷ 全部输入）、缓存创建，四格之和是总量，数用 `formatTokens`，精确值在提示里；
   上限与用量由整理与艺人联网共用，管家对话不计入）、待定项（只列不为 0 的等模型、处理中、搁置，全为 0 写“没有”）、最近 3 个后台会话（链接到管家会话页）；从未打开过时整组只有一句说明。
   审查模型与有效整理模型相同时在“整理用的模型”的说明里提示去上方“模型”一组另选（U11）。
-  有冲突的专辑（`CurationConflictsSection`，地址参数 `conflict_page`，每页 20 条）：每张写标题、来源、冲突原因（“几版都对得上，分不出是哪一版”“几张同名专辑不在同一个发行组”）与查询时间，
-  下面逐行列出都对得上的候选（`MatchCandidates`：标题 · 艺人，下一行淡色写日期 · 地区 · 曲数），行尾对勾图标“选这一版”（悬停提示说明会重新核对曲目结构再写入）。外部匹配页的冲突详情里，同名同艺人的几版合成一组，组行尾的层叠图标“按组对应”先预览（认到哪一层、会改动几个字段）再确认，只认到外部专辑；候选下面一行“哪一版都对不上时：确认不对应…”，展开后理由必填，成功提示带“撤销”；列表在有已忽略的时多一组“待处理 / 已忽略”切换，已忽略的行用划掉的眼睛图标，详情写理由与时间并可撤销。
-  候选变了（409 `item_stale`）或这一版的曲目结构和本地对不上（409 `insufficient_corroboration`）时就近说明；没有时写“没有分不出版本的专辑。”。
   曲目字段（M7 I）：专辑页曲目行的菜单里管理员多一项“修正曲目信息…”（在“曲目信息”之前），对话框照发行的编辑写法，曲目标题与曲目艺人各自“使用扫描值（有自动补全时是自动补全的值）/ 自定义”，不能留空；
   曲目的标题、艺人、角色署名旁用与发行字段相同的来源图标（`FieldMarkTag`：人工修改、来自 MusicBrainz、模型修正、程序推断；扫描值不标）；古典曲目的标题不是扫描值时显示该值而不是乐章名。
   管家会话页打开自动整理的会话（`kind=curation`）：标题旁标“自动整理”，不渲染模式菜单、Shift+Tab 不切换，方案卡只读，提示行说明续聊按本人的对话处理；不记进面板。

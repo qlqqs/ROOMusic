@@ -16,10 +16,6 @@
 8. Cover Art Archive 的 404 得空列表、清单 307 到官方 index.json、禁止跳图片/其他域名、不下载图片、四个字段的映射、清单请求经过限速器；User-Agent 与头部无用户/实例信息。
 9. 外部内容的 Untrusted 与既有来源标记，日志不得包含查询词、查询串、正文、密钥；64 KiB 注册表截断。
 
-本阶段按授权不新增或修改测试/testdata、不连接数据库或容器、不请求真实外部服务。
-执行了指定 build、vet、steward 单元测试命令；因 x/net 源码与 go.sum 未在本机缓存且禁止联网下载，
-build/vet 与 web/httpapi 测试加载受阻。egress、provider、secret、token、tool 的无数据库测试通过；mcp 现有测试均需数据库，本次均跳过。
-runtime 的 `TestRunC5ModelToolsContainReadAndPersonalOnly` 失败：断言不允许 shared，而 C6 既有代码已把 shared 发给模型；未修改该测试。
 数据库测试在未设置 ROOMUSIC_TEST_DATABASE_URL 时跳过，不视为验证通过。
 
 后端乙测试代理另需覆盖：

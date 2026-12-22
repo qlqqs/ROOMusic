@@ -204,12 +204,8 @@ root.
 
 ## Focused Example
 
-A planned `DisableLibraryRoot` use case belongs in
-`library/application/disable_root.go`. Its HTTP decoder belongs in
-`library/transport/httpapi`; its compare-and-update SQL belongs in
-`library/adapters/postgres`; its Change Set collaboration uses a narrow
-published operations contract. None of these belong in a global controllers or
-repositories directory.
+停用音乐目录：规则、幂等与事务在 `library/root_operations.go` 的 `Service.DisableRoot`，HTTP 解码与错误映射在 `library/httpapi/root_operations.go`，
+管家的同一操作在 `library/stewardtools/config.go`，两处都只调用这个方法。不建全局的 controllers 或 repositories 目录，也不为它另开一层接口。
 
 ## Anti-Patterns
 

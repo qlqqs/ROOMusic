@@ -69,30 +69,20 @@ API 全样本清单必须注册播放（含派生）与歌词的全部成功样�
 
 ## M4 问题处理验证分层
 
-> 2026-12-04 起这一节的页面级与浏览器用例迁到“待处理”页，见下面的[待处理验证分层](#待处理验证分层)；以下是当时的记录。
+页面级与浏览器用例在“待处理”页，见下面的[待处理验证分层](#待处理验证分层)；字段、归组与缺失曲目的核对在 `inbox-release.test.tsx`，已核对的列表与取消在 `inbox-done.test.tsx`。
 
-最小 Vitest：`npx vitest run src/app/issues.test.tsx src/app/shell src/features/governance src/test/api-contract.test.ts`。
-
-- **共用的接口行为**：`governance-data.ts` 增加问题与核对（`seedIssues`、`scanIssues`、`respondToIssues`、`respondToReleaseIssues`、`respondToIssueReview`）：依据令牌由内容算出，
+- **共用的接口行为**：`governance-data.ts` 有问题与核对（`seedIssues`、`scanIssues`、`respondToIssues`、`respondToReleaseIssues`、`respondToIssueReview`）：依据令牌由内容算出，
   内容变了令牌就变，过期、`issue_changed` 与“需要关注”的重算与后端一致。样本契约覆盖 `release-issues/`、`issue-reviews/`、`operations/list-issue-reviews.json` 等。
-- **页面级**：`issues.test.tsx`（入口与权限、列表与筛选的数字与地址、空态与错误态、详情三节、窄与宽容器、核对与列表和数字一起变化、提示里撤销、
-  撤销取消核对恢复原来的核对人、`issue_changed`、过期、结果不确定、编辑发行信息、“查看问题”、操作记录的名称与改动行、从记录撤销时的提示、核对之后的焦点）。
-- **浏览器冒烟**：`e2e/issues.spec.ts`（主流程、`issue_changed`、编辑发行信息、“查看问题”、成员没有入口；五种宽度下 1280/1440 两栏、更窄顺序导航、不溢出、axe 与最小字号；纯键盘）。
 - **真实服务**：`e2e/real/issues.real.ts`：同一目录三种专辑标签（3/2/2，没有过半数）的合成 WAV 拆成三个版本，删一个文件造出缺失曲目；页面核对 → 原样重扫保持 →
   加一个文件后归组冲突重新提醒 → 取消核对并在“修改记录”里撤销；成员 `403`；结束删除素材并重扫。
-- 这一项的浏览器与真实服务用例各发现一个替身测试漏掉的问题（核对之后焦点掉回页面顶部；从记录撤销核对时提示写成字段修改），都已补 Vitest 回归用例。
+- 替身测试漏过两个问题，由浏览器与真实服务用例发现：核对之后焦点掉回页面顶部；从记录撤销核对时提示写成字段修改。都有 Vitest 回归用例。
 
 ## M4 认领验证分层
 
-> 2026-12-04 起这一节的页面级与浏览器用例迁到“待处理”页，见下面的[待处理验证分层](#待处理验证分层)；以下是当时的记录。
+页面级与浏览器用例在“待处理”页，见下面的[待处理验证分层](#待处理验证分层)；选择、预览、认领、撤销与专辑详情的提示都在 `inbox-claims.test.tsx`，文字的纯函数在 `claim-text.test.ts`。
 
-最小 Vitest：`npx vitest run src/app/claims.test.tsx src/app/claim-flow.test.tsx src/features/governance src/test/api-contract.test.ts`。
-
-- **共用的接口行为**：`governance-data.ts` 增加认领（待认领列表与详情、推荐、预览与令牌、认领的执行、撤销、记录列表按来源筛选）；`claim-data.ts` 与 `claims-setup.ts` 提供测试用的旧版本与新版本。
+- **共用的接口行为**：`governance-data.ts` 有认领（待认领列表与详情、推荐、预览与令牌、认领的执行、撤销、记录列表按来源筛选）；`claim-data.ts` 与 `claims-setup.ts` 提供测试用的旧版本与新版本。
   令牌由计划的内容算出，所以别人改了专辑的默认版本、新版本又被修改，令牌与版本号随之变化，`claim_changed` 与 `revision_conflict` 和后端一致。样本契约覆盖 `release-claims/`、`operations/*-claims*.json`、`errors/claim-changed.json` 等。
-- **页面级**（59 个）：`claims.test.tsx`（入口与权限、空态与错误态、列表与详情、窄与宽容器）、`claim-flow.test.tsx`（推荐与搜索的选择、预览每一类的文字、认领、`claim_changed` 与 `revision_conflict` 后重新读取、
-  结果不确定时用同一个键重试、提交后焦点落在提示上、撤销后页面回到原来的专辑、提交后列表与专辑数据一起刷新、专辑详情的提示）、`claim-text` 与 `claims-search` 的纯函数测试。
-- **浏览器冒烟**：`e2e/claims.spec.ts`（12 个：主流程与提示里的“撤销”、预览之后别人改了新版本、搜索其他版本、专辑详情的提示、操作记录、成员没有入口；五种宽度的两栏与顺序导航、不溢出、字号、axe；纯键盘选择、认领与撤销；以及下面三项截图复核发现的布局回归）。
 - **真实服务**：`e2e/real/claims.real.ts`（6 个，串行）：同一目录三种专辑标签的合成 WAV 拆成三个版本，用接口在其中一个上做好四类人工状态，把它的三首换成另一份音频（同路径，改修改时间）并重扫，
   扫描新建发行、旧版本不可见；页面在“待认领”里按推荐认领，检查专辑页、默认版本与“需要关注”；原样重扫后四类保持、操作记录不被扫描改动；撤销后旧版本又在待认领里，可以再认领；成员 `403`；
   结束删除素材并重扫（带着人工修改的新版本因此成为待认领，一直留在列表里）。

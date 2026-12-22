@@ -91,7 +91,7 @@
   与 `responses_available`（C8 之前保存的检测结论没有，按“没有确认”处理），`overrides` 多 `native_search`。生效的自带搜索是 `effectiveNativeSearch`：覆盖项、检测结果、`unknown` 依次取。
   测试搜索 `POST …/settings/search-test`（没有请求体，`decodeSearchTest`）总是 200：`{ok: true, result_count}` 或 `{ok: false, code}`。
   运行事件多 `search {step?, search_id, query, status: completed|failed, results?: [{title?, url}], error_code?}` 与 `citations {step?, citations: [{url, title?}]}`；
-  助手消息多可省略的 `searches`（同 search 事件去掉 type、step）与 `citations`，缺省按空数组。导出的解码器 `decodeSearchTest`、`decodeSearchRecord`、`decodeCitation` 供契约测试登记。
+  助手消息多可省略的 `searches`（同 search 事件去掉 type、step）与 `citations`，缺省按空数组。导出的解码器 `decodeSearchTest` 供契约测试登记。
 - 设置（`settings/agent-search.tsx`，模型一组之后，原型的 `.radio`）：说明一句（只发搜索词，搜到的内容是外部资料）、四个带说明的单选项（不联网搜索、自己的 SearXNG、Tavily、模型自带的搜索），
   SearXNG 时一行地址，Tavily 时一行密钥；“保存”只提交 `{search_source}`，SearXNG 另带 `searxng_url`，填了 Tavily 密钥另带 `search_key`。
   密钥与模型密钥同样处理：只在组件 state 里，提交时放进 ref（`useSaveSearchSettings`），不进 mutation 的 variables；同样用密钥框，输入框属于联网搜索的表单、由“保存”保存；已存时“更换 Tavily 密钥”“清除 Tavily 密钥”（`{search_key: null}`）；
@@ -126,7 +126,7 @@
     用 `openEvents(id, lastSeq)` 重新接回，期间 `reconnecting` 为真。`204` 表示服务端没有这次运行的事件，不记结束信息，以重读的落库内容为准；
     4xx 不再重试、重试用完时结束信息是 `disconnected`（“连接断了，没能接上这次回答”，说明回答可能还在后台继续、可以刷新页面查看）。
   - 接回期间（`reconnecting` 为 true）持续 2 秒后，回答末尾、`RunEnded` 之前显示一行转圈图标加“连接断了，正在接回”（`role="status"`），接回后消失；最后没接上时仍由 `RunEnded` 说明（2026-12-03）。
-  - 接回（`attachRun`，`hooks/use-run.ts` 的 `useAttachRun`）：对话区在会话详情 `status` 是 `running` 而本页没有这次运行时调用（刷新、另一个标签页、重新打开），
+  - 接回（`attachRun`，`hooks/use-run.tsx` 的 `useAttachRun`）：对话区在会话详情 `status` 是 `running` 而本页没有这次运行时调用（刷新、另一个标签页、重新打开），
     从 0 回放，`userText` 为 `null`、并进最后一个回合。`baseSequence` 取 `runBaseSequenceOf(detail)`：这次运行的消息都落在 `last_run_finished_at` 之后（按微秒比较，
     `compareTimestamps`）；第一条是用户消息时保留到它，否则保留到它之前一条，之后已经落库的部分由回放重新显示，不重复。
   - `detached`：`204`、被拒绝或重试用完时记下会话详情的 `updated_at`，同一版本不再自动接回（不反复请求）；开始新的运行时清掉。

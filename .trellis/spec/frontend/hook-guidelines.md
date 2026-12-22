@@ -36,9 +36,9 @@ or alternative business-policy engines.
   撤销它的命令 `subject` 是 `review`（成功提示说“已撤销这次核对”），撤销对话框按记录的改动类型 `release_issue_review` 选它。`409 issue_changed` 与修正的
   `revision_conflict` 一样经 `onSettled` 刷新，页面说明“刚刚变了”。
   M4 第三项增加第七种意图 `claim`（`{release, revision, source: {id, title}, sourceRevision, preview}`，`release` 是新版本，`preview` 是预览令牌）：认领发生在待认领页，那里不跟随版本的移动，不调用 `onMoved`；遇到 `claim_changed` 或 `revision_conflict` 后经 `onSettled` 刷新，页面重新读取详情与预览；结果不确定时用同一个键重试。撤销沿用 `revert`，`subject` 增加 `claim`；从操作记录撤销认领之后页面跟着新版本回到认领之前所在的组（记录改动摘要里的 `previous_group_id`，与撤销归组相同；撤销记录不带）。
-- **待认领页的查询**（M4 第三项，`useClaims`、`useClaim`、`useClaimPreview`、`useClaimHints`）：都是 `staleTime: 0`，每次打开重新读取（旧版本的集合、推荐和预览令牌都随扫描与认领变化）；列表翻页时 `keepPreviousData`，详情与预览换版本不保留上一个的数据；预览与提示 `retry: false`（失败就是没有，不为线索重试三次）；键都在 `governanceKeys.all` 之下，命令结束时整体失效。
-- **问题页的查询**（M4，`useIssues`、`useReleaseIssues`）：问题列表一页一个条目（状态、类别、页码与页大小都在键里），翻页与换筛选时 `keepPreviousData`；
-  版本的问题按版本 ID 一个条目，换版本不保留上一个版本的数据。两者 `staleTime` 都是 0：问题随扫描变化，依据令牌要与服务器当前的情况一致。
+- **认领的查询**（M4 第三项，`useClaim`、`useClaimPreview`、`useClaimHints`；列表归 inbox 的汇总接口）：都是 `staleTime: 0`，每次打开重新读取（推荐和预览令牌随扫描与认领变化）；详情与预览换版本不保留上一个的数据；预览与提示 `retry: false`（失败就是没有，不为线索重试三次）；键都在 `governanceKeys.all` 之下，命令结束时整体失效。
+- **问题的查询**（M4，`useReleaseIssues`；列表归 inbox 的汇总接口）：按版本 ID 一个条目，换版本不保留上一个版本的数据。
+  `staleTime` 是 0：问题随扫描变化，依据令牌要与服务器当前的情况一致。
   键都在 `governanceKeys.all` 之下，命令结束时整体失效，再由 app 的 `refresh` 更新目录的“需要关注”。
 - **容器宽度**（M4，`useContainerWide`）：问题页按自己的宽度在两栏与顺序导航之间切换（看容器不看视口，带侧栏时 1024px 视口里内容区不到 900px）。两种布局渲染的元素不同，
   只靠 CSS 容器查询做不到，所以用 `ResizeObserver` 量宽度；没有 `ResizeObserver`（jsdom）时按宽屏处理，测试要窄屏时自己提供。
