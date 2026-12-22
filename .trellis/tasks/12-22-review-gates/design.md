@@ -49,8 +49,8 @@
 
 - 读迁移得到现存的表，用语法树读非测试 Go 源码里的字符串（含拼接），找 `INSERT INTO`、`UPDATE … SET`、`DELETE FROM`、`MERGE INTO`、`TRUNCATE`。
 - 归属按顶层能力包划分，`catalog/ingest`、`catalog/governance` 这类子能力单列。
-- `sharedTables`：由一个以上能力写的表，写明负责方，其余写入方各一句理由，共 47 张。多一个、少一个写入方都失败。
-- `dynamicTableWrites`：表名靠拼接得到的写语句，按“包.函数”登记写到哪些表和理由，共 16 处，这些表与其他写语句一起核对归属。同类新增也失败。
+- `sharedTables`：由一个以上能力写的表，写明负责方，其余写入方各一句理由，共 61 张。多一个、少一个写入方都失败。
+- `dynamicTableWrites`：表名靠拼接得到的写语句，按“包.函数”登记写到哪些表和理由，共 16 处，这些表与其他写语句一起核对归属（写同一流程所建临时表的 1 处除外）。同类新增也失败。
 
 ## 三、前端边界
 
@@ -77,4 +77,4 @@
 - `releases`、`release_groups`、`tracks`、`artists` 按列分属扫描写入与治理，现在只能登记成一方负责、另一方例外。
 - `library_directory_states` 归 `library`，删除它的函数却在 `catalog/ingest`。
 - `curation` 与 `catalog/governance` 在 `operations.Run` 之后直接补写 `operations`，可以由 `operations` 提供函数。
-- 三处拼表名的写法跨了归属：`curation` 的全库重做清扫清空治理的四张表，`tagwriteback` 更新三张分析结果表，认领的两个函数移动整理的四张表。
+- 拼表名的写法跨归属最多，都已登记：`curation` 的全库重做清扫清空治理的 13 张表，`tagwriteback` 更新三张分析结果表，认领的两个函数移动、写回整理的四张表。

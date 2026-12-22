@@ -109,6 +109,8 @@ does not crash on a newer server response.
 - 决定流程（能不能操作、显示哪块、是否继续轮询）用 `d.oneOf`，不认识的按无效响应处理。
 - 只拿来查文案或图标用 `d.oneOfOrOther`，不认识的读成 `other`，显示通用说明；没有合适的说明就不写。新取值仍会被测试拦下，要补专门的文案。
 
+自动核对只看 `d.oneOf` 和 `d.oneOfOrOther`。单个取值的 `d.literal`、自己写的集合判断和按字符串原样收下的字段都不在内，后端会增加的取值不要这样写。
+
 播放区协议规定客户端忽略不认识的取值，它的信号路径与设置用 `player/zones/decoders.ts` 的 `lenient` 取默认值，不在核对范围。
 
 ## Domain States

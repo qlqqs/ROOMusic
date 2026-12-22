@@ -24,7 +24,8 @@
 
 **对外取值**：接口字段会增加的取值（状态、原因、种类）由 `TestAPIEnums`（`internal/app/api_enums_test.go`，不连数据库）从源码收集，与 `testdata/api-enums.json` 比对，
 新增取值时失败。用 `ROOMUSIC_UPDATE_API_SAMPLES=1 go test ./internal/app -run '^TestAPIEnums$'` 更新清单，再按[固定取值](../frontend/type-safety.md#固定取值)补前端的常量和文案。
-新增一个会增长的字段时，在该测试的 `apiEnums` 里登记名称与来源。一个字段在几处赋值（例如 Go 代码和查询语句各一处）时每处都要登记；漏掉的来源会在前端契约测试里露出来：录下的样本有这个值，解码后却变成 `other`。
+新增一个会增长的字段时，在该测试的 `apiEnums` 里登记名称与来源。一个字段在几处赋值（例如 Go 代码和查询语句各一处）时每处都要登记，登记时自己找全：`TestAPIEnums` 看不出漏了哪一处，前端契约测试也只兜得住样本录到的值（录下的样本有这个值，解码后却变成 `other`）。
+SQL 里 `UNION ALL` 各段的字面量按列别名收集，新增一段时照样写上 `AS kind`、`AS category` 这类别名。
 
 ### 整理固定样本回归
 

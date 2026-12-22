@@ -250,11 +250,13 @@ const ratingQueueDecoder = checked(d.object(queueCountsShape), queueCountsProble
 
 // ---- 歌单 ----
 
+// 系统维护的歌单（每日推荐）：只读，名字由服务端按语言给出；普通歌单的 system_kind 为 null。
+export const playlistSystemKinds = ["daily_mix"] as const;
+
 // 歌单的状态：撤销可以让曲目数暂时超过上限，over_limit_count 就是超出的数量。
 const playlistStateShape = {
   id: d.uuid(),
-  // 系统维护的歌单（每日推荐）：只读，名字由服务端按语言给出；普通歌单为 null。
-  system_kind: d.nullable(d.literal("daily_mix")),
+  system_kind: d.nullable(d.oneOf(playlistSystemKinds)),
   name: d.string({ min: 1, max: MAX_PLAYLIST_NAME * 2 }),
   revision: d.integer({ min: 1 }),
   track_count: count(),

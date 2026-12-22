@@ -81,36 +81,32 @@ Vitest 的替身（`fake-catalog.ts`、`fake-governance.ts`）与 Playwright 的
 所以 e2e 只能导入这类纯模块（不能导入 vitest、`*.module.css` 或会连带导入它们的应用代码；各 feature 的 `api/decoders.ts` 只依赖 `shared/api`，真实服务用例可以直接导入）。
 一个 feature 的解码器要复用另一个的解码器时，直接取对方的 `api/decoders` 模块（governance 取 catalog 的版本摘要解码器）：公开入口会连带导入组件与样式。
 
-M1b 的 `features/catalog/` 实际布局（只列与 library 不同的部分）：
+`features/catalog/` 的布局（只列与 library 不同的部分）：
 
 ```text
 features/catalog/
-├── album-search.ts                 # 列表与详情的 URL 参数校验与规范化（纯函数）、从 history state 取返回列表的参数
-├── labels.ts                       # 署名与证据词表的中文名，未知值原样显示
-├── format.ts                       # 卡片摘要、时长、介质标题、署名文字、发行信息条目
-├── comparison.ts                   # 版本对比表的行、差异与格式文字（M4，纯函数）
-├── api/                            # decoders.ts（含样本往返与上限）、endpoints.ts（列表、组、版本、证据、对比、封面地址）
-├── hooks/                          # use-album-page、use-album、use-release、use-release-evidence、use-release-comparison（M4）、use-library-totals
-└── components/                     # cover、album-card/grid/filters/list-view、album-detail-view、album-header、version-nav、release-media/facts、evidence-section、library-summary、
-                                    # default-version-tag、version-comparison-dialog、comparison-table（M4）
+├── album-search.ts、song-search.ts  # 专辑与歌曲列表的 URL 参数校验与规范化、从 history state 取返回列表的参数（纯函数）
+├── labels.ts                       # 署名与证据词表的文案，未知值原样显示
+├── format.ts、track-credits.ts     # 卡片摘要、时长、介质标题、署名文字、发行信息条目
+├── comparison.ts                   # 版本对比表的行、差异与格式文字（纯函数）
+├── provenance-digest.ts            # 字段来源对照：各层的值与正在显示的那一层（纯函数）
+├── api/                            # decoders.ts、artist-summary.ts、track-summary.ts（含样本往返与上限）、endpoints.ts、songs/（歌曲列表）
+├── hooks/                          # 专辑页、版本、证据、对比、歌曲列表与总数的查询
+└── components/                     # 封面、专辑卡片与网格、筛选、专辑详情、版本切换与对比、发行资料与曲目、证据、歌曲列表
 ```
 
-M3 的 `features/governance/` 实际布局（只列与 library 不同的部分）：
+`features/governance/` 的布局（只列与 library 不同的部分）：
 
 ```text
 features/governance/
-├── labels.ts、field-draft.ts       # 可修正字段的中文名与取值显示；编辑对话框的草稿模型（只记动过的字段，规划要提交的修改与校验）
+├── labels.ts、field-draft.ts       # 可修正字段的名称与取值显示；编辑对话框的草稿模型（只记动过的字段，规划要提交的修改与校验）
 ├── change-summary.ts               # 操作记录的类型名、改动逐行描述、撤销前的“会改回什么”预览、不能撤销的原因（纯函数）
+├── operation-ledger.ts             # 操作记录按日分组，同一页里的撤销并进被撤销的记录（纯函数）
 ├── operations-search.ts            # 操作记录页的 URL 参数校验与规范化（纯函数）
-├── issues-search.ts、issue-text.ts # 问题页的 URL 参数（status、category、page、release）；类别名与每行的数目文字（M4，纯函数）
-├── claims-search.ts、claim-text.ts # 待认领页的 URL 参数（page、release、target）；留着的修改、位置、理由与预览每项的文字（M4 第三项，纯函数）
-├── api/                            # decoders.ts（含样本往返）、endpoints.ts（修正、归组、默认版本、问题与核对、认领、撤销、操作记录）
-├── hooks/                          # use-release-commands（命令状态机）、use-release-corrections、use-operations、use-revert-flow（撤销对话框的开合与焦点兜底）、
-│                                   # use-issues（问题列表与版本的问题）、use-claims（待认领列表、详情、预览与提示）、use-container-wide（问题页与待认领页的两栏与顺序导航）
-└── components/                     # edit-release-dialog、join-album-dialog、detach-album-dialog、release-admin-actions、release-command-notice、
-                                    # operation-list、revert-operation-dialog、operations-view（操作记录页内容）、release-history（专辑详情的“修改记录”）、
-                                    # issues-view、issue-list、release-issues-detail、issue-actions（元数据页，M4）、
-                                    # claims-view、claim-list、claim-detail、claim-target-picker、claim-preview（待认领页，M4 第三项）
+├── claim-text.ts                   # 认领：留着的修改、位置、理由与预览每项的文字（纯函数）
+├── api/                            # decoders.ts（含样本往返）、endpoints.ts
+├── hooks/                          # 发行与艺人的命令状态机、修正、版本的问题、认领、合并预览、操作记录、撤销对话框的开合与焦点兜底
+└── components/                     # 编辑、归组、合并、认领、艺人改名与拆分、操作记录与撤销、专辑详情的“修改记录”；待处理页的认领与艺人两栏由 inbox 从这里的公开入口引用
 ```
 
 ## 归属

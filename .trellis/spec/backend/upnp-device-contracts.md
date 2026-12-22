@@ -107,7 +107,7 @@ UPnP、Sonos、Cast、AirPlay 用同一条规则：设备收到请求后明确�
 | 停止 | 当作已经停下。暂停时轮询读到仍在播放会改回来；清空播放后不再轮询，由设备放完缓冲 |
 | 推流、起播（含恢复播放） | 报 `stream_lost`，由播放区按续流次数重试，连续 3 次失败后显示暂时无法播放 |
 
-- 判断拒绝的函数各协议一个：UPnP、Sonos 用 `upnp.Rejected`，Cast 用 `castv2.Rejected`，AirPlay 用 `airplay.Rejected`。AirPlay 的 454（会话丢失）和 401（配对失效）仍按中断处理。
+- 判断拒绝的函数各协议一个：UPnP、Sonos 用 `upnp.Rejected`，Cast 用 `castv2.Rejected`，AirPlay 在 `airplay` 包内判断，音量经 `airplay.VolumeRejected` 记一条警告后照常继续。AirPlay 的 454（会话丢失）和 401（配对失效）仍按中断处理。
 - 推流被拒时先记下这条流的 `seq` 再报 `stream_lost`：回报按 `seq` 匹配，不先记会被当成旧流的回报丢掉。通信失败时不能记，否则下一轮不会重新推流。
 - 推流被拒后隔 1 秒再推，避免设备一时没准备好就把重试次数用完。恢复播放（`Play`）被拒时立即重新推流。
 - 换曲时被拒的是下一条流（Cast 另含加载后报错）：会话退回播完的当前流，等播放区换来新的下一条流再推，不重放当前流。

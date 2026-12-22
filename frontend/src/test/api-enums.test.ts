@@ -74,7 +74,7 @@ import {
 } from "../features/library/api/decoders";
 import { uploadBatchStatuses, uploadFileStates, uploadFolderStatuses } from "../features/library/api/uploads";
 import { PROXY_SCHEMES, PROXY_TEST_CODES } from "../features/network/api/decoders";
-import { restorePlacements } from "../features/personal/api/decoders";
+import { playlistSystemKinds, restorePlacements } from "../features/personal/api/decoders";
 import { lyricsSources, trackAnalysisStatuses } from "../features/player/api/decoders";
 import { irContainers } from "../features/player/convolution/api";
 import { peqBandTypes } from "../features/player/peq/document";
@@ -205,6 +205,7 @@ const linked: Readonly<Record<string, Readonly<Record<string, readonly string[]>
   upload_file_state: { uploadFileStates },
   upload_folder_status: { uploadFolderStatuses },
   playlist_restore_placement: { restorePlacements },
+  playlist_system_kind: { playlistSystemKinds },
   peq_band_type: { peqBandTypes },
   ir_container: { irContainers },
   track_analysis_status: { trackAnalysisStatuses },
@@ -225,7 +226,7 @@ const linked: Readonly<Record<string, Readonly<Record<string, readonly string[]>
   insights_small_bucket: { smallBuckets },
   insights_member_bucket: { memberBuckets },
   cast_codec: { castCodecs },
-  slimproto_volume: { volumeModes },
+  lan_device_volume: { volumeModes },
   lan_device_kind: { lanDeviceKinds },
   proxy_scheme: { PROXY_SCHEMES },
   proxy_test_code: { PROXY_TEST_CODES },

@@ -268,7 +268,7 @@ Core 0 PRD（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-
 - 409 `offset_conflict` 时，按 `details.offset` 续传，不从头重传。
 - 队列快照带 `rootId`，`reset()` 后保留。上次选的目录记在 localStorage（`roomusic.upload.root`），只作为初值，读写都包 try/catch；所选目录不在 targets 里或已只读时，回到第一个可写目录。
 - 同时最多发送 2 个文件。开始、重试整组（`retryGroup`）和取消失败后的恢复都走 `pump`，它只补足到 2 个，不会叠出更多。
-- 取消文件夹时先停发，服务端确认后才标“已取消”；请求失败时接着上传，并提示“无法取消”。
+- 取消文件夹时先停发，服务端确认后才标“已取消”；请求失败时接着上传，并提示“无法取消”。有文件失败的文件夹同时提供“重试”和“取消”，取消的结果没收到时可以再取消一次，服务端对已取消的批次同样返回成功。
 - 一次上传结束（传完、取消、会话结束）时中止它的 `controller`。队列里每个 `await` 之后先看 `signal.aborted`，迟到的结果和错误都丢弃，不能写进下一位用户的清单。
 - 有文件在传时注册 `beforeunload`，队列空了就撤掉。
 - 测试：`upload-files.test.ts` 和 `upload-queue.test.ts` 覆盖分组和队列状态机；页面级用例在 `app/library-upload.test.tsx`，用 XHR 替身和 `uploadBackend` 模拟服务端，`afterEach` 里要清空单例队列和 localStorage。
