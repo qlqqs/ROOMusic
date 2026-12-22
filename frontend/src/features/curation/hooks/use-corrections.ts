@@ -9,7 +9,7 @@ import { curationKeys } from "../query-keys";
 import { usePagedRevert } from "./use-paged-revert";
 
 /**
- * 仍生效的修正总数（设置 › 自动整理的“模型修正”一行）。打开时读取一次；撤销会让它随 corrections 一起失效；
+ * 仍生效的修正总数（设置 › 自动整理的“模型修正”一行）。打开时读取一次；撤销之后随整理的其他查询一起失效；
  * pending 是进度里待修正与正在修正的目录数，从有到无（一轮修正结束）时重读。
  */
 export function useCorrectionSummary(pending: number) {

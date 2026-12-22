@@ -78,7 +78,7 @@ function isRemoved(source: IdentificationSourceDTO): boolean {
   return source.inactive_reason === "removed";
 }
 
-/** 行首第二行：怎么查的、什么时候查的；停用的来源写原因。 */
+/** 行首第二行：怎么查的（不认识的查法不写）、什么时候查的；停用的来源写原因。 */
 function howText(source: IdentificationSourceDTO, result: ReleaseMatchResultDTO | undefined, state: RowState): string {
   const m = messagesFor(curationMessages);
   if (isRemoved(source)) return m.pluginRemoved;
@@ -89,8 +89,8 @@ function howText(source: IdentificationSourceDTO, result: ReleaseMatchResultDTO 
   if (state === "unidentified") return m.localCluesInsufficient;
   if (result === undefined) return m.notQueried;
   if (result.selection !== null) return m.pickedAt(result.selection.by.kind === "steward", formatDateTime(result.selection.selected_at));
-  const how = result.route === "file_id" ? m.byFileId : m.byName;
-  return result.checked_at === null ? how : `${how} · ${formatDateTime(result.checked_at)}`;
+  const how = result.route === undefined ? m.byName : result.route === "file_id" ? m.byFileId : null;
+  return [how, result.checked_at === null ? null : formatDateTime(result.checked_at)].filter((part) => part !== null).join(" · ");
 }
 
 /** 对应、选定成功的提示：先“撤销”（撤掉这次操作），再“下一项”。 */

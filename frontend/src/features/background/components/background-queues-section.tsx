@@ -89,7 +89,7 @@ export function queueStateText(queue: BackgroundQueueDTO): string {
     unconfigured: m.modelMissing,
     paused: m.statePaused,
     auto_paused: m.stateAutoPaused,
-    waiting: m.waitingForRetry,
+    waiting: m.stateWaiting,
   };
   // 音频分析没有外部来源：source_off 表示这台服务器上的分析组件不可用。
   const audio = queue.id === "sonic" || queue.id === "loudness";

@@ -596,6 +596,7 @@ describe("确认不匹配外部信息", () => {
 describe("前端不认识的操作", () => {
   it("写“其他操作”，说明写“无法显示修改内容”", () => {
     expect(operationTypeLabel({ type: "other", changes: null })).toBe("其他操作");
+    expect(notRevertibleReason({ type: "other", revertible: false, reverted_by: null, release: null, album: null })).toBe("无法撤销");
     expect(changeLines({ type: "other", changes: null })).toEqual(["无法显示修改内容"]);
   });
 });

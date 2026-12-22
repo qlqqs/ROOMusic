@@ -24,7 +24,7 @@ export { ArtistCommandNotice } from "./components/artist-command-notice";
 export { undoIntent as releaseUndoIntent } from "./components/release-admin-actions";
 export { useReleaseIssues } from "./hooks/use-issues";
 export { CorrectionShelvedSection, FieldsSection, GroupingSection, MissingTracksSection, ReviewState, type ReviewSubject } from "./components/release-issues-detail";
-export { RecoveryAction, ReviewAction, useFieldIssueActions } from "./components/issue-actions";
+export { RetryCorrectionAction, ReviewAction, useFieldIssueActions } from "./components/issue-actions";
 export { ClaimDetail } from "./components/claim-detail";
 export { useClaim } from "./hooks/use-claims";
 export type { FieldIssueDTO, HandledByDTO, ReleaseIssuesDTO } from "./api/decoders";

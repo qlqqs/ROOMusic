@@ -15,11 +15,6 @@ import styles from "./plugins-section.module.css";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { curationMessages } from "../messages";
 
-const disabledText: Record<NonNullable<InstalledPluginDTO["disabled_reason"]>, string> = {
-  get invalid_manifest() { return messagesFor(curationMessages).manifestInvalid; },
-  get hash_changed() { return messagesFor(curationMessages).hashChanged; },
-};
-
 type FileIDs = NonNullable<InstalledPluginDTO["manifest"]["file_ids"]>;
 
 /** 声明的文件标签写法：“plID（m4a）、XYZ（flac、ogg）”。 */
@@ -51,7 +46,8 @@ function PluginDescription({ plugin, source }: { plugin: InstalledPluginDTO; sou
   const invalid = plugin.disabled_reason === "invalid_manifest";
   const facts = invalid ? [] : [plugin.manifest.version, plugin.manifest.author === "" ? null : plugin.manifest.author, capabilitiesText(plugin)];
   const upstreams = source?.upstreams ?? [];
-  const reason = plugin.disabled_reason !== undefined ? disabledText[plugin.disabled_reason] : source === undefined || source.inactive_reason === "source_disabled" ? null : sourceInactiveText(source.inactive_reason);
+  const inactive = plugin.disabled_reason ?? source?.inactive_reason ?? null;
+  const reason = inactive === "source_disabled" ? null : sourceInactiveText(inactive);
   return (
     <>
       {facts.length === 0 ? null : <span className={styles.line}>{facts.filter((part) => part !== null).join(" · ")}</span>}

@@ -30,6 +30,7 @@ const cases = [
   ["release", "waiting", "waiting_for_scan", "等扫描结束"],
   ["fingerprint", "waiting", "waiting_for_identification", "等识别完成"],
   ["release", "waiting", "waiting_for_retry", "等待重试"],
+  ["release", "waiting", "other", "等待中"],
 ] as const satisfies readonly (readonly [BackgroundQueueDTO["id"], BackgroundQueueDTO["state"], BackgroundQueueDTO["reason"], string])[];
 
 describe("队列状态", () => {

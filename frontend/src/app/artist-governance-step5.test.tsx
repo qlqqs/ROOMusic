@@ -537,6 +537,22 @@ describe("艺人操作的撤销（M7 G）", () => {
     const item = page.items[0];
     await waitFor(() => expect(context.api.requestsTo("POST", `/api/v1/operations/${item?.id ?? ""}/revert`)).toHaveLength(1));
   });
+
+  it("在操作记录页撤销之后，再打开艺人页会重新读取资料", async () => {
+    const { api, user } = setup();
+    api.on("GET", "/api/v1/operations", () => jsonResponse(200, sampleBody("operations/artist-merge-revertible")));
+    api.on("POST", /^\/api\/v1\/operations\/[^/]+\/revert$/, () => jsonResponse(200, sampleBody("operations/artist-merge-reverted")));
+    const { runtime } = renderApp({ path: `/artists/${primary}` });
+    await headerMore();
+    const reads = () => api.requestsTo("GET", `/api/v1/artists/${primary}`).length;
+    const before = reads();
+    await act(async () => { await runtime.router.navigate({ to: "/settings/operations" }); });
+    await user.click(within(await screen.findByRole("group", { name: "操作记录" })).getByRole("button", { name: /撤销/ }));
+    await user.click(within(await screen.findByRole("dialog", { name: "撤销此次艺人合并？" })).getByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => { await runtime.router.navigate({ to: "/artists/$artistId", params: { artistId: primary } }); });
+    await waitFor(() => expect(reads()).toBe(before + 1));
+  });
 });
 
 describe("艺人治理：边界补充", () => {

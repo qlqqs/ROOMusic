@@ -13,7 +13,7 @@ import {
   FieldsSection,
   GroupingSection,
   MissingTracksSection,
-  RecoveryAction,
+  RetryCorrectionAction,
   ReviewAction,
   useFieldIssueActions,
   useReleaseIssues,
@@ -100,7 +100,6 @@ function ReleaseBody({ data, view, item, commands, refresh }: { data: ReleaseIss
     matchData !== undefined &&
     (view === "open" ? item?.open?.source != null || unidentifiedOpen || sourcesVerdict(matchData, unidentifiedOpen) !== "matched" : ignored);
   const reviewAction = (subject: Parameters<typeof ReviewAction>[0]["subject"]) => <ReviewAction subject={subject} release={release} commands={commands} />;
-  const recoveryAction = (issue: "unidentified" | "correction_shelved") => <RecoveryAction releaseId={data.release_id} issue={issue} />;
   return (
     <article className={styles.pane} aria-label={data.release.title}>
       <ReleaseHeader
@@ -127,7 +126,7 @@ function ReleaseBody({ data, view, item, commands, refresh }: { data: ReleaseIss
       {data.grouping === null || data.grouping.status !== wanted ? null : <GroupingSection grouping={data.grouping} renderReviewAction={reviewAction} />}
       {data.missing_tracks === null || data.missing_tracks.status !== wanted ? null : <MissingTracksSection missing={data.missing_tracks} renderReviewAction={reviewAction} />}
       {data.correction_shelved === null || data.correction_shelved.status !== wanted ? null : (
-        <CorrectionShelvedSection issue={data.correction_shelved} renderReviewAction={reviewAction} renderRecoveryAction={recoveryAction} />
+        <CorrectionShelvedSection issue={data.correction_shelved} renderReviewAction={reviewAction} retryAction={<RetryCorrectionAction releaseId={data.release_id} />} />
       )}
       {done.some((mark) => mark.category === "relaxed") ? <ReleaseRelaxedMatch releaseId={data.release_id} refresh={refreshVoid} /> : null}
       {done.some((mark) => mark.category === "corrected") ? <ReleaseCorrections releaseId={data.release_id} refresh={refreshVoid} /> : null}

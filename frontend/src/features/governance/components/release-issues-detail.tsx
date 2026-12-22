@@ -18,14 +18,12 @@ type IssueActionSlots = {
   renderFieldAction?: ((field: FieldIssueDTO) => ReactNode) | undefined;
   /** 可以核对的字段与归组、缺失曲目两节的核对操作。 */
   renderReviewAction?: ((issue: ReviewSubject) => ReactNode) | undefined;
-  /** 识别不了、修正搁置两节的处理操作（重新查询、重新修正），排在核对操作之前。 */
-  renderRecoveryAction?: ((issue: "unidentified" | "correction_shelved") => ReactNode) | undefined;
 };
 
 /** 可以核对的一条问题：一个字段条目（核对键见 reviewIssueLabel）或者整节（归组冲突、缺失曲目）。 */
 export type ReviewSubject =
   | { issue: ReviewableIssue; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null; value: string | null }
-  | { issue: "grouping" | "missing_tracks" | "unidentified" | "correction_shelved" | "artwork_unselected" | "artwork_missing"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null };
+  | { issue: "grouping" | "missing_tracks" | "correction_shelved" | "artwork_unselected" | "artwork_missing"; basis: string; status: "open" | "reviewed"; review: IssueReviewDTO | null };
 
 function NoneValue() {
   const m = useMessages(governanceMessages);
@@ -187,7 +185,8 @@ const correctionErrors: Readonly<Record<string, string>> = {
   get request_rejected() { return messagesFor(governanceMessages).ceRequestRejected; },
 };
 
-export function CorrectionShelvedSection({ issue, renderReviewAction, renderRecoveryAction }: { issue: CorrectionShelvedIssueDTO } & Pick<IssueActionSlots, "renderReviewAction" | "renderRecoveryAction">) {
+/** retryAction 是“重新修正”，排在核对操作之前。 */
+export function CorrectionShelvedSection({ issue, renderReviewAction, retryAction }: { issue: CorrectionShelvedIssueDTO; retryAction: ReactNode } & Pick<IssueActionSlots, "renderReviewAction">) {
   const m = useMessages(governanceMessages);
   return (
     <section className={styles.section} aria-labelledby="issues-correction-shelved">
@@ -197,7 +196,7 @@ export function CorrectionShelvedSection({ issue, renderReviewAction, renderReco
           {m.riShelved}
         </h3>
         <span className={styles.sectionActions}>
-          {renderRecoveryAction?.("correction_shelved")}
+          {retryAction}
           {renderReviewAction?.({ issue: "correction_shelved", basis: issue.basis, status: issue.status, review: issue.review })}
         </span>
       </div>

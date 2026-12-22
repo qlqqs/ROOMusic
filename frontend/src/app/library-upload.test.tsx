@@ -229,6 +229,27 @@ describe("曲库的上传标签页", () => {
     expect(backend.puts).toEqual(["Album/01.flac", "Album/01.flac"]);
   });
 
+  it("取消的结果不明、服务端其实已经取消时，这个文件夹显示失败，还能再取消一次", async () => {
+    const { api, backend, user } = setup({ holdFirstPut: true, failFirstPut: true });
+    let cancels = 0;
+    api.on("DELETE", new RegExp(`^${base}/${batchId}/folders/`), () => {
+      cancels += 1;
+      return cancels === 1 ? jsonResponse(503, { error: { code: "database_unavailable", message: "数据库暂不可用" }, request_id: "r" }) : jsonResponse(200, {});
+    });
+    await chooseFolder(user, [inFolder("Album/01.flac")]);
+    await user.click(await screen.findByRole("button", { name: /^上传 1 首/ }));
+    await waitFor(() => expect(backend.puts).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: "取消 Album" }));
+    expect(await screen.findByText("1 个失败")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重试 Album" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "取消 Album" }));
+    // 只有这一个文件夹：取消之后回到选择阶段。
+    expect(await screen.findByRole("button", { name: "选择文件夹" })).toBeTruthy();
+    expect(screen.queryByText("1 个失败")).toBeNull();
+    expect(cancels).toBe(2);
+  });
+
   it("最近上传显示目录、文件夹与零散文件数和结果", async () => {
     setup({
       recent: [

@@ -2,7 +2,7 @@ import { BadgeCheck, PencilLine, RotateCcw, Undo2 } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
-import { recheckReleaseMatch, retryReleaseCorrection } from "../api/endpoints";
+import { retryReleaseCorrection } from "../api/endpoints";
 import { governanceKeys } from "../query-keys";
 import { reasonCodeLabel } from "../../catalog";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -33,7 +33,6 @@ function confirmText(subject: ReviewSubject): string {
   if (subject.issue.startsWith("plugin_unverified")) return m.iaKeep;
   if (subject.issue === "grouping") return m.iaSeveral;
   if (subject.issue === "missing_tracks") return m.iaNotNeeded;
-  if (subject.issue === "unidentified") return m.iaNoExternal;
   if (subject.issue === "correction_shelved") return m.iaNoCorrect;
   if (subject.issue === "artwork_unselected" || subject.issue === "artwork_missing") return m.iaNoCover;
   if (!("value" in subject) || subject.value === null) return m.iaMarkReviewed;
@@ -152,11 +151,8 @@ export function useFieldIssueActions({ release, commands, refresh }: { release: 
   };
 }
 
-/**
- * 识别不了的“重新查询”、修正搁置的“重新修正”：受理后弹出说明，结果由后台写回；这个版本的问题随后重读。
- * 重新修正同一次点击沿用同一个幂等键。
- */
-export function RecoveryAction({ releaseId, issue }: { releaseId: string; issue: "unidentified" | "correction_shelved" }) {
+/** 修正搁置的“重新修正”：受理后弹出说明，结果由后台写回；这个版本的问题随后重读。同一次点击沿用同一个幂等键。 */
+export function RetryCorrectionAction({ releaseId }: { releaseId: string }) {
   const m = useMessages(governanceMessages);
   const queryClient = useQueryClient();
   const scope = useViewerScope();
@@ -165,15 +161,11 @@ export function RecoveryAction({ releaseId, issue }: { releaseId: string; issue:
     if (!scope.isCurrent()) return;
     void queryClient.invalidateQueries({ queryKey: governanceKeys.releaseIssues(scope.generation, releaseId) });
   };
-  const recheck = useMutation({ mutationFn: () => recheckReleaseMatch(releaseId), onSuccess: settled });
   const retry = useMutation({ mutationFn: () => retryReleaseCorrection(releaseId, key).then((response) => response.data), onSuccess: settled });
-  useMutationToast(recheck, { success: { tone: "info", message: m.iaRecheckQueued } });
   useMutationToast(retry, { success: (data) => ({ tone: "info", message: data.count === 0 ? m.iaNoShelved : m.iaRetryQueued }) });
-  const mutation = issue === "unidentified" ? recheck : retry;
-  const label = issue === "unidentified" ? m.iaRecheck : m.iaRetryCorrect;
   return (
-    <Button icon={<RotateCcw size={16} />} busy={mutation.isPending} disabled={mutation.isSuccess} onClick={() => mutation.mutate()}>
-      {mutation.isSuccess ? (issue === "unidentified" ? m.iaRecheckDone : m.iaRetryDone) : label}
+    <Button icon={<RotateCcw size={16} />} busy={retry.isPending} disabled={retry.isSuccess} onClick={() => retry.mutate()}>
+      {retry.isSuccess ? m.iaRetryDone : m.iaRetryCorrect}
     </Button>
   );
 }

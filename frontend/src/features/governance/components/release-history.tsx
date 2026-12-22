@@ -137,7 +137,7 @@ function GroupEntry({ group, onRevert }: { group: OperationGroupDTO; onRevert: (
           variant="icon"
           icon={<Undo2 size={16} />}
           label={revertLabel}
-          tooltip={blocked === null ? revertLabel : m.cannotUndoReason(blocked)}
+          tooltip={blocked === null ? revertLabel : blocked === m.cannotUndo ? blocked : m.cannotUndoReason(blocked)}
           disabled={blocked !== null}
           onClick={() => onRevert(item !== null ? { kind: "item", item } : { kind: "batch", group })}
         />

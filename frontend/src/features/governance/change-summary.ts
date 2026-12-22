@@ -230,7 +230,7 @@ function trackAutoText(auto: HistoryIntent | null, field: string): string {
 }
 
 // 匹配依据的名称；不认识的依据写标识本身。
-export const linkMethodLabels: Readonly<Record<string, string>> = {
+const linkMethodLabels: Readonly<Record<string, string>> = {
   get tag_id() { return messagesFor(governanceMessages).linkTagId; },
   get barcode() { return messagesFor(governanceMessages).linkBarcode; },
   get catalog_number() { return messagesFor(governanceMessages).linkCatalog; },
@@ -494,6 +494,7 @@ export function notRevertibleReason(item: Pick<OperationItemDTO, "type" | "rever
   // 拆分不可撤销（M7 G）：它就是纠正错误合并的手段，需要时再合并。
   if (item.type === "artist_split") return m.stCanRemerge;
   if (item.reverted_by !== null) return m.stReverted;
+  if (item.type === "other") return m.cannotUndo;
   // 艺人的合并、改名、别名、忽略候选、图片、简介与外部匹配：撤不了是这位艺人之后又有修改（倒序撤销更晚的那些之后就能撤）。
   if (artistEditTypes.has(item.type)) return m.stChangedLater;
   // 自动补全的撤销不看专辑是否可见，也不受之后的人工修改影响：撤不了只可能是同一个字段又被更晚的自动整理改写了。
