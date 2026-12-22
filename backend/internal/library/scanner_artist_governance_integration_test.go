@@ -85,7 +85,7 @@ func (f *scannerArtistGovernanceFixture) scan(want string) string {
 		f.t.Fatalf("取得扫描执行权：acquired=%t err=%v", acquired, err)
 	}
 	defer holder.close(f.ctx)
-	scanErr := f.service.scanRootWithOptions(f.ctx, holder.connection, scanID, f.root, StartOptions{Mode: ScanModeFull})
+	scanErr := f.service.scanRootWithOptions(f.ctx, holder.connection, uncancelableScanExecutor{holder.connection}, scanID, f.root, StartOptions{Mode: ScanModeFull})
 	if want == "incomplete" {
 		if scanErr == nil {
 			f.t.Fatal("注入的候选失败未传播到扫描")

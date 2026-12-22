@@ -37,7 +37,7 @@ func TestPostgreSQLScanOrganizingProgressSnapshots(t *testing.T) {
 		now = now.Add(time.Second)
 		return now
 	}
-	if err := service.scanRootWithOptions(ctx, holder, id, root, StartOptions{Mode: ScanModeFull}, feedback); err != nil {
+	if err := service.scanRootWithOptions(ctx, holder, uncancelableScanExecutor{holder}, id, root, StartOptions{Mode: ScanModeFull}, feedback); err != nil {
 		t.Fatalf("全量扫描失败：%v", err)
 	}
 
