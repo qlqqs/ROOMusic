@@ -87,12 +87,13 @@
 | 测试 | 处理 | 原因 |
 |---|---|---|
 | features/library/components/scan-progress.test.tsx | 移到 features/library/scan-progress.test.ts，直接测换算函数 | 只测已删的 `ScanProgress` 组件；可见进度与读屏语义由 app/scan-feedback.test.tsx、shared/ui/meter.test.tsx 覆盖 |
-| features/governance/diagnostic-kinds.test.ts | 改 | 改用现行的 `diagnosticKindLabel(kind) !== kind` 判断每种诊断都有名称 |
+| features/library/diagnostic-kinds.test.ts | 改 | 改用现行的 `diagnosticKindLabel(kind) !== kind` 判断每种诊断都有名称 |
 | features/curation/curation.test.ts | 删 `queueText` 用例与 `conflictReasonText` 断言 | 两个函数只服务于已删的队列说明和冲突页 |
 | features/governance/claim-text.test.ts | 删 `holdsText` 一组 | 函数已删 |
+| features/auth/account-rules.test.ts | `utf8ByteLength` 一组移到 shared/lib/bytes.test.ts | 函数移到共用目录，断言不变 |
 | features/catalog/format.test.ts | 删署名一组 | 测已删的署名拼接函数，现行署名由 artist-summary 的用例覆盖 |
-| features/governance/labels.test.ts | 删可信度与归组方式 | 两张名称表随冲突页删除 |
-| features/steward/reduce.test.ts | 删两条只测 `summarizeSteps` 的；其余用例的 `executed` 断言保留 | 函数已删 |
+| features/catalog/labels.test.ts | 删可信度与归组方式 | 两张名称表随冲突页删除 |
+| features/steward/run/reduce.test.ts | 删两条只测 `summarizeSteps` 的；其余用例的 `executed` 断言保留 | 函数已删 |
 | features/curation/components/correction-entry.tsx 的失效显示 | 没有用例 | 页面只请求仍生效的修正，这段显示走不到 |
 | test/api-contract.test.ts | 改 | 冲突、未匹配、分类、插件识别、候选等 12 个样本移进 `unconsumedContracts`（后端接口仍在，页面不再读取）；`candidate-accept`、`candidate-decline` 改用 `decodeIdentityDecision`；删两条只测冲突页解码的用例 |
 | test/ 下的测试替身 | 改 | 去掉冲突、未匹配、分类、例外四类数据和对应路由；`seedMatches` 直接写 `curation.matchResults` |
