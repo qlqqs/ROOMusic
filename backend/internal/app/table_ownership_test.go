@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -221,7 +222,7 @@ type tableWrite struct {
 func TestTableOwnership(t *testing.T) {
 	backend := filepath.Join("..", "..")
 	tables := migrationTables(t, filepath.Join(backend, "migrations"))
-	writes := sourceTableWrites(t, backend)
+	writes := sourceTableWrites(t)
 
 	byTable := map[string]map[string][]tableWrite{}
 	dynamic := map[string][]tableWrite{}
@@ -360,45 +361,80 @@ func tableName(name string) string {
 	return name
 }
 
-// sourceTableWrites 读 internal 与 cmd 下非测试的 Go 源码，找出字符串常量里的写表语句。
-func sourceTableWrites(t *testing.T, backend string) []tableWrite {
+// backendSource 是解析过的一个非测试 Go 文件。
+type backendSource struct {
+	relative string // 相对 backend 的路径
+	file     *ast.File
+}
+
+// parsedBackend 是 internal 与 cmd 下全部非测试 Go 源码，整个测试进程只解析一遍。
+type parsedBackend struct {
+	fileSet *token.FileSet
+	files   []backendSource
+}
+
+var (
+	backendSourcesOnce sync.Once
+	backendSourcesData parsedBackend
+	backendSourcesErr  error
+)
+
+// backendSources 读取并解析 internal 与 cmd 下非测试的 Go 源码（跳过测试数据与测试辅助目录），结果在测试之间共用。
+func backendSources(t *testing.T) parsedBackend {
 	t.Helper()
-	var writes []tableWrite
-	for _, top := range []string{"internal", "cmd"} {
-		root := filepath.Join(backend, top)
-		err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			if entry.IsDir() {
-				switch entry.Name() {
-				case "testdata", "testsupport", "upstreammock":
-					return filepath.SkipDir
+	backendSourcesOnce.Do(func() {
+		backend := filepath.Join("..", "..")
+		backendSourcesData.fileSet = token.NewFileSet()
+		for _, top := range []string{"internal", "cmd"} {
+			err := filepath.WalkDir(filepath.Join(backend, top), func(path string, entry fs.DirEntry, walkErr error) error {
+				if walkErr != nil {
+					return walkErr
 				}
+				if entry.IsDir() {
+					switch entry.Name() {
+					case "testdata", "testsupport", "upstreammock":
+						return filepath.SkipDir
+					}
+					return nil
+				}
+				if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+					return nil
+				}
+				relative, err := filepath.Rel(backend, path)
+				if err != nil {
+					return err
+				}
+				relative = filepath.ToSlash(relative)
+				source, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				file, err := parser.ParseFile(backendSourcesData.fileSet, relative, source, parser.SkipObjectResolution)
+				if err != nil {
+					return err
+				}
+				backendSourcesData.files = append(backendSourcesData.files, backendSource{relative: relative, file: file})
 				return nil
-			}
-			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			relative, err := filepath.Rel(backend, path)
+			})
 			if err != nil {
-				return err
+				backendSourcesErr = fmt.Errorf("读取 %s 源码：%w", top, err)
+				return
 			}
-			relative = filepath.ToSlash(relative)
-			source, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			found, err := goSourceTableWrites(relative, source)
-			if err != nil {
-				return err
-			}
-			writes = append(writes, found...)
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("读取 %s 源码：%v", top, err)
 		}
+	})
+	if backendSourcesErr != nil {
+		t.Fatal(backendSourcesErr)
+	}
+	return backendSourcesData
+}
+
+// sourceTableWrites 找出 internal 与 cmd 下非测试 Go 源码字符串常量里的写表语句。
+func sourceTableWrites(t *testing.T) []tableWrite {
+	t.Helper()
+	sources := backendSources(t)
+	var writes []tableWrite
+	for _, source := range sources.files {
+		writes = append(writes, goFileTableWrites(sources.fileSet, source.relative, source.file)...)
 	}
 	return writes
 }
@@ -416,13 +452,18 @@ func writeCapability(directory string) (capability, pkg string) {
 	return parts[1], pkg
 }
 
-// goSourceTableWrites 解析一个 Go 文件，按语法树取字符串常量（相邻常量的 + 拼接先折叠），找出其中的写表语句。
+// goSourceTableWrites 解析一个 Go 文件，找出其中的写表语句。
 func goSourceTableWrites(relative string, source []byte) ([]tableWrite, error) {
 	fileSet := token.NewFileSet()
 	file, err := parser.ParseFile(fileSet, relative, source, parser.SkipObjectResolution)
 	if err != nil {
 		return nil, err
 	}
+	return goFileTableWrites(fileSet, relative, file), nil
+}
+
+// goFileTableWrites 按语法树取字符串常量（相邻常量的 + 拼接先折叠），找出其中的写表语句。
+func goFileTableWrites(fileSet *token.FileSet, relative string, file *ast.File) []tableWrite {
 	capability, pkg := writeCapability(pathDir(relative))
 	var writes []tableWrite
 	for _, declaration := range file.Decls {
@@ -464,7 +505,7 @@ func goSourceTableWrites(relative string, source []byte) ([]tableWrite, error) {
 		}
 		ast.Inspect(declaration, visit)
 	}
-	return writes, nil
+	return writes
 }
 
 func pathDir(relative string) string {
