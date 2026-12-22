@@ -140,7 +140,7 @@ func programQueue(id string, settings curation.Settings, p curation.QueueProgres
 		row.block("paused", reason, p.RetryAt)
 	case reason == "waiting_for_stability" || reason == "waiting_for_fingerprint":
 		row.block("waiting", "waiting_for_identification", p.RetryAt)
-	case p.RetryAt != nil || reason == "waiting_retry":
+	case p.RetryAt != nil:
 		row.block("waiting", "waiting_for_retry", p.RetryAt)
 	default:
 		row.setProgress(p.State == "running", p.ETASeconds)
