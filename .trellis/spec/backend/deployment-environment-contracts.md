@@ -69,19 +69,6 @@
 - `ROOMUSIC_AUDIO_ANALYSIS`：`on`（默认）/`off`，见[后台音频分析合同](./audio-analysis-contracts.md)。生产 compose 与两容器文件用 `${ROOMUSIC_AUDIO_ANALYSIS:-on}` 转发（2026-12-20 起，此前显式环境列表漏了它，设成 off 不生效），`deploy/nas/compose.yaml` 写 `"on"`，`.env.prod.example` 提供注释示例。
 - `ROOMUSIC_AUDIO_ANALYSIS_WORKERS`（2026-12-09）：空值默认 1，整数 1–16；非整数或越界启动失败，固定错误 `ROOMUSIC_AUDIO_ANALYSIS_WORKERS must be an integer between 1 and 16`。2026-12-11 起它只是网页未设置时的回落值：`config.Server.AnalysisWorkers` 经 app 传给 `playback.NewAnalysisSettings`，`audio_analysis_settings.workers` 为空时生效，管理员在网页保存过一次后以数据库值为准（见[后台音频分析合同](./audio-analysis-contracts.md#运行时设置)）。生产 compose 使用 `${ROOMUSIC_AUDIO_ANALYSIS_WORKERS:-1}`，`deploy/nas/compose.yaml` 写 `"1"`，`.env.prod.example` 提供注释示例。
 
-#### 飞牛 fnOS 应用包（2026-12-11；2026-12-12 起原生包）
-
-- 源目录 `deploy/fnos/`，包名 `org.roomusic.app`，fpk 版本等于应用版本，x86、arm 各一包，`os_min_version=1.2.1200`（`TRIM_SYS_TIMEZONE` 从此版本起提供）。原生包不依赖 Docker：`config/privilege` 为 `run-as: package`（用户 `roomusic`），`config/resource` 只声明 data-share「ROOMusic」。授权目录由飞牛以 ACL 直接授予应用用户，无需挂载或重启；其上层目录（`/vol1`、`/vol1/1000`、`/vol1/@appshare` 均为 `d---------`）只给穿越权限，所以 `library.OpenMusicDirectory` 中间各级用 `O_PATH` 查找、只有末级 `O_RDONLY` 打开（逐级 `O_NOFOLLOW`），不能从 `/` 起逐级读打开。
-- `app/`（安装后为 `TRIM_APPDEST`）：`bin/roomusic`、`bin/ffmpeg`、x86 的 `bin/fpcalc` 取自同版本发布镜像；arm 的 `bin/fpcalc` 与 `bin/roomusic-embed` 是包装脚本，只按 `$0` 找 `lib/fpcalc/`、`lib/embed/` 下的加载器与库（应用调子进程时环境只有 `LC_ALL=C`）；`pgsql/` 为 theseus-rs postgresql-binaries 18.7.0 gnu 版（RUNPATH `$ORIGIN/../lib`，固定 sha256 并验证来源证明，只留 initdb、postgres、pg_ctl、pg_dump、pg_restore、psql）；`locale/en_US.utf8` 由 Debian 12 `localedef` 生成，只供迁移时打开 musl 建的旧库（`LOCPATH`）；`postgres/pg_hba.conf` 复制自 `deploy/production/postgres/`。
-- `cmd/common` 被每个生命周期脚本 source：设 `PATH`、`HOME=$TRIM_PKGHOME`、`umask 077`，导出全部 `ROOMUSIC_*`（数据、备份、密码文件沿用 Docker 版的 `${TRIM_PKGVAR}/{data,backups,secrets}`；内置库 `ROOMUSIC_PG_DATA_ROOT=${TRIM_PKGVAR}/pgdata`；socket `${TRIM_PKGVAR}/run`；`ROOMUSIC_BROWSE_ROOTS_FILE=${TRIM_PKGVAR}/browse_roots`；`ROOMUSIC_UPDATE_CHECK_DISABLED=true`）。
-- `cmd/main start`：建目录、更新浏览根、38988 被占用时失败（只读 `/proc/net/tcp*`，不调用 docker）、需要时迁移、`setsid` 起守护循环 `cmd/run-roomusic`、pid 写 `${TRIM_PKGVAR}/roomusic.pid`、轮询存活端点 `/healthz` 至多 300 秒（应用先监听后迁移，能响应即返回 0，迁移在后台继续；进程退出或超时才失败）；失败把原因与 `app.log` 末尾写进 `TRIM_TEMP_LOGFILE` 后返回 1。守护循环不带参数运行 `roomusic`，非零退出 5 秒后重启，60 秒内连续 5 次失败停止，TERM 转发给应用；输出写 `${TRIM_PKGVAR}/app.log`，按 10 MB 轮转保留 5 份。`stop` 先 TERM 组长，组长已退出时 TERM 整组，60 秒后 KILL 整组，只把非僵尸进程算作残留。`status` 为 pid 存活且 `/healthz` 200 时 0，否则 3。
-- 浏览根：`install_callback`、`config_callback`、`upgrade_callback` 与每次 start 把 `TRIM_DATA_SHARE_PATHS`（第一行）与 `TRIM_DATA_ACCESSIBLE_PATHS`（冒号分隔）规范化、去重、过滤系统目录后逐行写入 `browse_roots`（flock、临时文件改名）。未设置 `TRIM_DATA_ACCESSIBLE_PATHS` 时保留原授权（首次从 Docker 版留下的 `accessible_paths` 导入），显式为空即撤销。`config_callback` 不重启应用。重装后飞牛清空可访问文件列表（旧 ACL 可能残留，以飞牛显示的列表为准）。后端把这份列表当作唯一允许范围：浏览、登记、扫描、播放、写回都不出列表（ACL 拦不住 `/tmp`、`/var`、`/mnt` 这类人人可读的目录），见[音乐目录浏览合同](./library-folder-contracts.md) §3。
-- 卸载：`wizard/uninstall` 的单选 `wizard_app_data`（`keep` 默认 / `delete`）；`uninstall_callback` 在 `delete` 时清空 `${TRIM_PKGVAR}` 的内容（目录本身属飞牛管理），删除失败不阻断卸载（v0.8.26 留下的 uid 70 旧库删不了）。共享文件夹不动。
-- 从 Docker 版升级：旧容器由飞牛的 Docker 项目管理在升级时删除（fnOS 1.2.1202 真机确认），旧镜像留给用户手动删；应用用户没有 docker.sock 权限，生命周期脚本不调用 docker。start 发现 `pgdata/roomusic` 不存在而 `${TRIM_PKGVAR}/postgres/18/{roomusic,docker}` 存在时，以 `LOCPATH=$TRIM_APPDEST/locale` 运行 `roomusic migrate-legacy-db --from ${TRIM_PKGVAR}/postgres/18 --music-prefix /music=<共享目录>`：双锁；旧库属主不是当前用户（v0.8.26 两容器版为 uid 70）时报错，提示先装 v0.8.27；旧库在临时 socket 只读启动，`pg_dump -Fc --no-privileges` 到 `backups/roomusic-legacy-migration-*.dump`；新库按 builtin 规则 initdb 到 `roomusic.init`、单事务 `pg_restore`，在同一新库里把 `library_roots.path` 与 `upload_batches.root_path` 的 `/music` 前缀改为共享目录（标签写回开关、操作历史不动），停库后改名为 `roomusic`。任何一步失败删除半成品，旧库原样保留（装回 Docker 版可继续用）。
-- 打包：`scripts/build-fnos-fpk.sh <版本> <x86|arm> <输出目录> [--nosign]`，程序取自 `FNOS_SOURCE_IMAGE`（默认 `ghcr.io/qlqqs/roomusic:<版本>`；签名包必须是带 `@sha256:` 摘要的镜像，否则在下载与调用 docker 之前失败），fnpack 1.3.4 固定 sha256；在 Debian 12（glibc 2.36）容器里以 nobody 自检 locale、initdb、PG 起停、pg_trgm、pg_dump/pg_restore、ffmpeg、fpcalc、embed（arm 用 QEMU）。changelog 取 `docs/releases/v<版本>.md` 中文部分，转成纯文本（标题→【】、列表→•，去掉加粗、代码标记和链接网址）后以真换行写入：飞牛应用中心不渲染 Markdown、只把换行转成 `<br/>`，fnpack 也不解析转义，字面 `\n` 会原样显示。签名读 `FNOS_DEVELOPER_KEY_FILE`、`FNOS_DEVELOPER_CRT_FILE`。CI 的 PG 主版本一致性检查覆盖脚本里的 `pg_version`。
-- 发布：`.github/workflows/fnos.yml`（`workflow_call` 与 `workflow_dispatch`，输入 `tag`、`upload`、`image`）先校验标签格式，再以 `tag` 为 ref 检出、校验 Release 与更新说明，确定程序来源：`release.yml` 传入 merge 作业核对过平台的 GHCR 清单摘要 `ghcr.io/qlqqs/roomusic@sha256:…`，手动补打时留空则按标签解析一次摘要；两架构都以 `FNOS_SOURCE_IMAGE` 用同一摘要构建。`upload` 为真时用仓库 secret `FNOS_DEVELOPER_KEY`、`FNOS_DEVELOPER_CRT` 签名并 `gh release upload --clobber`；`release.yml` 只显式传这两个 secret，不用 `secrets: inherit`。持有私钥的构建作业里，arm 的 `setup-qemu-action` 用固定摘要的 `tonistiigi/binfmt` 镜像，不拉 `latest`。`release.yml` 在 Release 创建后调用，打包失败不影响镜像与 Release；可手动对已有 tag 补打。测试在 `scripts/tests/test_fnos_package.py`，CI 中与 shellcheck 同一作业运行。
-- AirPlay 精确对时：应用用户绑不了 UDP 319/320，HomePod、Sonos Era 显示“精确对时不可用”；`docs/install-nas.md` 写明以 sysctl `net.ipv4.ip_unprivileged_port_start=319` 开启。
-
 #### 声音向量分析
 
 后端在 `backend/internal/platform/config/config.go` 读取下列变量。生产镜像自带分析程序与模型，实际运行取决于[启动自检](./audio-analysis-contracts.md#声音向量执行与启动检查)。
@@ -93,40 +80,11 @@
 
 开发 Compose 仅启动数据库，开发后端从宿主机环境读取这两项。
 
-### CI 质量门禁
 
-- `.github/workflows/ci.yml` 在 Pull Request、推送到 `main` 和手动触发时运行，权限
-  固定为 `contents: read`，同一分支的新运行会取消旧运行。
-- 所有工作流的 `uses:` 固定到完整提交 SHA，并以 `# vX.Y.Z` 注明版本（2026-12-20）。`.github/dependabot.yml` 每周检查 github-actions、gomod（`backend/`）、npm（`frontend/`）、docker（`deploy/production`、`deploy/models`）与 docker-compose（根目录、`deploy/production`），同生态的小版本与补丁版本合成一个 PR；镜像大版本（如 PostgreSQL）不由它提。Go、Node 镜像和 `@types/node` 大版本要跟 `.mise.toml` 一起改，只在本机构建的 `roomusic-squeezelite` 在 Docker Hub 上查不到，都在配置里排除。钉死的 PostgreSQL 镜像还出现在 `scripts/pg-client-pinned.sh` 等处，Compose 的 PR 合入前要同步，CI 的一致性检查会拦住漏改。
-- 工作流使用 `.mise.toml` 中的 Go `1.26.12` 和 Node.js `24.22.1`。后端门禁从
-  `backend/` module 运行 `gofmt`、`go test -race`（覆盖普通 `go test`，不再单跑）、`go vet` 和 `go build`；
-  前端作业使用 `frontend/package-lock.json` 依次执行 `npm ci`、lint、typecheck、`npm run test`
-  （Vitest）与 `npm run build`，没有“入口缺失”分支。
-- e2e 是独立的 3 片矩阵 job（`End-to-end (i/3)`）：`npx playwright install --with-deps chromium` 后运行
-  `npm run test:e2e -- --shard=i/3`（对生产构建的浏览器冒烟、无障碍与响应式检查，失败时按分片上传报告）。
-  配置检查 job（`Configuration checks`）逐个执行 `bash -n` 检查 `scripts/*.sh` 与 `deploy/production/*.sh`，校验开发、测试 Compose，运行
-  `scripts/check-production-compose.sh`（假值、只解析不启动：必填中文提示、服务与端口、默认与自定义备份目录、无数据卷、无初始化服务及依赖、固定容器名参数、override 子网），
-  检查 ffmpeg、Go 与 PostgreSQL 客户端主版本一致性（CI 不构建镜像），运行 `python3 scripts/tests/test_release_check.py`
-  与 `git diff --check`。集成是 10 片矩阵 job（`PostgreSQL integration (i/10)`），各自以 `ROOMUSIC_TEST_SHARD=i/10` 运行
-  `./scripts/test-integration.sh`（每个包时限 40 分钟，job 45 分钟）：脚本用 `go test -list` 列出匹配的顶层测试，按名字排序后轮流分片，
-  每片独占一个 PostgreSQL；各测试本来就使用自己的 schema 或数据库，API 样本也只核对本测试产出的部分，所以分片不改变结果。该脚本先经 `scripts/ffmpeg-pinned.sh`、`scripts/fpcalc-pinned.sh` 取出固定版本的 ffmpeg 与 fpcalc（`ROOMUSIC_TEST_FFMPEG`、`ROOMUSIC_TEST_FPCALC`；取不到即失败，
-  派生用例不得静默跳过），真实启动 PostgreSQL 18（一次性测试库关闭 `fsync`、`synchronous_commit` 与 `full_page_writes`）并运行 `TestPostgreSQL|TestFFmpeg`，结束时清理专用容器和数据卷。
-  真实播放 job 运行 `./scripts/playback-e2e.sh`，同样经该脚本取得同一个 ffmpeg。
-- **API 响应样本**：集成测试 `TestPostgreSQLAPIResponseSamples`（`backend/internal/app/api_samples_integration_test.go`）
-  经真实 handler 走固定流程，把响应写成 `backend/internal/app/testdata/api-samples/` 下的 JSON 样本（只含状态码与响应体）：
-  UUID 与时间戳规范化为固定值、请求 ID 固定、按键排序。默认**逐字比较**，不一致或目录里有本次没有产出的文件都失败；
-  确认是有意的合同变更后用 `ROOMUSIC_UPDATE_API_SAMPLES=1 ./scripts/test-integration.sh` 重写（会删除多余文件），并同步前端
-  decoder。样本由集成作业把关漂移，前端作业读取它们（`frontend/src/test/api-contract.test.ts`，Playwright 的受控响应也取自样本）。
-  测试断言样本不含登记根目录的绝对路径、临时目录前缀、`password`、`roomusic_session`、会话令牌与测试密码；扫描素材是临时目录里的
-  合成文件，不读取真实音乐。
-- CI 不启动或依赖 Redis/Meilisearch，不读取生产 `.env.prod`，也不使用真实音乐目录。普通
-  测试因未设置 `ROOMUSIC_TEST_DATABASE_URL` 而跳过时，不得被视为 PostgreSQL 集成门禁
-  通过。
+本主题分成几份，章节编号沿用拆分前的：
 
-
-## 外部接口 mock 地址
-
-所有环境均可设置 `ROOMUSIC_UPSTREAM_MOCK_URL`。值为带主机的 HTTP(S) 绝对基础地址，可带路径前缀，不能含凭据、查询或片段。
-加载时检查协议、主机与有效端口，地址无效则启动失败。空值沿用官方外部源及 Tavily 的公网出站策略。
-启用后启动日志以 WARN 记录 `sources.mock.enabled` 和目标地址。仅四个外部音乐源与 Tavily 增加这个主机与有效端口的放行项；
-CAA 的重定向同时接受该目标，成员端点放行名单和网页抓取策略照常。运行方式见 [开发环境](../../../docs/development-environment.md#外部接口-mock)。
+| 文件 | 内容 |
+|---|---|
+| 本文件 | 环境与资产、声音向量分析 |
+| [飞牛 fnOS 应用包](./deployment-fnos-contracts.md) | 飞牛 fnOS 应用包 |
+| [CI 质量门禁](./ci-quality-gates.md) | CI 质量门禁、外部接口 mock 地址 |
