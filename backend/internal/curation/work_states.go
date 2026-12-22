@@ -29,9 +29,9 @@ type WorkState struct {
 // ProgramChanges 是调度用的变化标记。发行轮的标记排除程序自己的写入，
 // 避免取歌词期间每新增一条歌词记录就重新扫描发行。
 type ProgramChanges struct {
-	Scan, Settings, Sources, Suppression, Operation, OtherOperation sql.NullTime
-	ManualRequest, ArtistSettings, LatestDue, LatestReleaseDue      sql.NullTime
-	Suppressions, Due, ReleaseDue, UnmatchedDue                     int64
+	Scan, Settings, Sources, Suppression, OtherOperation sql.NullTime
+	ManualRequest, ArtistSettings                        sql.NullTime
+	Suppressions                                         int64
 }
 
 const programProjectionFields = `
@@ -58,18 +58,6 @@ func (c *ProgramChanges) projectionFields() []any {
 func LoadProgramProjectionChanges(ctx context.Context, q operations.Queryer) (ProgramChanges, error) {
 	var c ProgramChanges
 	err := q.QueryRowContext(ctx, "SELECT "+programProjectionFields).Scan(c.projectionFields()...)
-	return c, err
-}
-
-func LoadProgramChanges(ctx context.Context, q operations.Queryer, now time.Time) (ProgramChanges, error) {
-	var c ProgramChanges
-	err := q.QueryRowContext(ctx, "SELECT "+programProjectionFields+`,
- (SELECT max(created_at) FROM operations),
- count(*),count(*) FILTER (WHERE subject IN ('release','artwork')),
- count(*) FILTER (WHERE subject='release' AND status='unmatched'),
- max(next_attempt_at),max(next_attempt_at) FILTER (WHERE subject IN ('release','artwork'))
- FROM curation_work_states WHERE status IN ('try_later','unmatched') AND next_attempt_at <= $1`, now).
-		Scan(append(c.projectionFields(), &c.Operation, &c.Due, &c.ReleaseDue, &c.UnmatchedDue, &c.LatestDue, &c.LatestReleaseDue)...)
 	return c, err
 }
 

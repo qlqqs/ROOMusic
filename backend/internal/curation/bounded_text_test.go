@@ -94,28 +94,6 @@ func TestCheckFillFieldsSubstringBoundary(t *testing.T) {
 	}
 }
 
-func TestValidLocalTextWordBoundary(t *testing.T) {
-	if err := textnorm.LoadEmbedded(); err != nil {
-		t.Fatal(err)
-	}
-	fragments := []string{"Moon.Lit_Sky-Walk", "Alive in Tokyo"}
-	for _, tc := range []struct {
-		value string
-		want  bool
-	}{
-		{"Sky Walk", true},
-		{"Moon", true},
-		{"Tokyo", true},
-		{"Wal", false},
-		{"Live", false},
-		{"Lit Sky Wal", false},
-	} {
-		if got := validLocalText(tc.value, fragments); got != tc.want {
-			t.Errorf("validLocalText(%q) = %t，期望 %t", tc.value, got, tc.want)
-		}
-	}
-}
-
 func TestQuotedNameKeyWordBoundary(t *testing.T) {
 	if err := textnorm.LoadEmbedded(); err != nil {
 		t.Fatal(err)

@@ -221,19 +221,8 @@ func (w *Worker) applyMatch(ctx context.Context, u *unit, e catalog.CurationEvid
 	if err != nil {
 		return "", "", nil, err
 	}
-	p.links.RequireAll = m.Level == "artist" || u.judge != nil
-	if c := u.judge; c != nil {
-		p.links.Source = curation.Source{Kind: "model", Provider: curation.NormalizeProvider(c.Model), WriterLevel: catalog.LevelModelExternal, Basis: m.Rule}
-		p.links.ConversationID = c.Conversation
-		p.links.CheckEvidence = func(ctx context.Context, tx *sql.Tx) error {
-			var valid bool
-			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_work_states WHERE subject='release' AND target_id=$1 AND generation=$2 AND result->'judge'->>'item_id'=$3 AND file_digest=curation_release_file_digest(target_id) AND EXISTS(SELECT FROM curation_eligible_releases WHERE id=target_id) FOR SHARE)`, e.ID, c.Generation, c.ItemID).Scan(&valid)
-			if err == nil && !valid {
-				return errReleaseChanged
-			}
-			return err
-		}
-	} else if !u.programOnly || u.fullRequery {
+	p.links.RequireAll = m.Level == "artist"
+	if !u.programOnly || u.fullRequery {
 		// 查询出站后可能刚被人工确认不对应，在对应写锁内复核。
 		p.links.CheckEvidence = func(ctx context.Context, tx *sql.Tx) error {
 			var stale bool
@@ -250,11 +239,11 @@ func (w *Worker) applyMatch(ctx context.Context, u *unit, e catalog.CurationEvid
 	switch {
 	case err == nil:
 		p.splits, _ = planCreditSplits(local, e, m)
-		p.artists, proposals, err = w.identifyArtists(ctx, local, e, m, u.offline || u.judge != nil)
+		p.artists, proposals, err = w.identifyArtists(ctx, local, e, m, u.offline)
 		if err != nil {
 			return "", "", nil, err
 		}
-		if u.programOnly && u.judge == nil {
+		if u.programOnly {
 			proposals = nil
 		}
 		if m.Level == "artist" && (len(p.artists) == 0 || len(p.artists) != len(m.Credits)) {

@@ -120,17 +120,3 @@ func TestCatalogSubnumberRecognitionAndRollback(t *testing.T) {
 		})
 	}
 }
-
-func TestCatalogSortKey(t *testing.T) {
-	for _, tc := range []struct{ input, want string }{
-		{"BWV 1043/2", "BWV 1043 2"},
-		{"BWV 1043 : 2", "BWV 1043 2"},
-		{"-BWV.  1043/2: ", " BWV. 1043 2 "},
-	} {
-		t.Run(tc.input, func(t *testing.T) {
-			if got := CatalogSortKey(tc.input); got != tc.want {
-				t.Fatalf("排序键 = %q，期望 %q", got, tc.want)
-			}
-		})
-	}
-}

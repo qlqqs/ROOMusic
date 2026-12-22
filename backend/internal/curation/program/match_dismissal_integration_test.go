@@ -1,13 +1,11 @@
 package program
 
 import (
-	"net/http"
 	"testing"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -55,13 +53,7 @@ func TestPostgreSQLProgramDismissedConflictRecheck(t *testing.T) {
 		}
 	}
 
-	t.Run("迟到的模型判定", func(t *testing.T) {
-		err := f.writer.SubmitJudge(ctx, pending, curation.JudgeAnswer{
-			ItemID: pending.ID, Decision: "select", SelectedID: f.remote.ID,
-		})
-		if status, code, _ := operations.Problem(err); status != http.StatusConflict || code != "item_stale" {
-			t.Fatalf("忽略后应拒绝原待定项的模型判定，实际 %d %s：%v", status, code, err)
-		}
+	t.Run("旧识别待定项结清", func(t *testing.T) {
 		item := f.load(t, pending.ID)
 		if item.Status != "resolved" || item.Resolution == nil || *item.Resolution != "superseded" {
 			t.Fatalf("原模型待定项应已结束，实际 %+v", item)

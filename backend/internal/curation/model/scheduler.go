@@ -1,10 +1,8 @@
 package model
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
@@ -460,29 +458,10 @@ func (s *Scheduler) prepareBatch(ctx context.Context, w *modelWork) ([]curation.
 			return nil, err
 		}
 		if !fits {
-			if taskKind(p) == SelectCandidate {
-				var candidates []program.Candidate
-				if err = json.Unmarshal(p.Candidates, &candidates); err != nil {
-					return nil, err
-				}
-				slices.SortStableFunc(candidates, func(a, b program.Candidate) int { return cmp.Compare(b.Score, a.Score) })
-				for n := min(3, len(candidates)-1); n > 0 && !fits; n-- {
-					p.Candidates, err = json.Marshal(candidates[:n])
-					if err != nil {
-						return nil, err
-					}
-					fits, err = s.batchFits(ctx, w, []curation.PendingItem{p})
-					if err != nil {
-						return nil, err
-					}
-				}
+			if err = s.stopLongInputs(ctx, w, []curation.PendingItem{p}); err != nil {
+				return nil, err
 			}
-			if !fits {
-				if err = s.stopLongInputs(ctx, w, []curation.PendingItem{p}); err != nil {
-					return nil, err
-				}
-				continue
-			}
+			continue
 		}
 		proposed := append(batch, p)
 		if len(batch) > 0 {

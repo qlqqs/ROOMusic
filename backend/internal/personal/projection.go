@@ -147,28 +147,3 @@ func (selection *queueSelection) project(ctx context.Context, source Catalog) (Q
 		EligibleCount: eligible, ReturnedCount: int64(len(items)), OmittedCount: omitted,
 		Limit: TrackLimit, Truncated: omitted > 0}, nil
 }
-
-func accumulatePlaylist(summary *PlaylistSummary, fact catalog.TrackFact) error {
-	if !fact.Present {
-		summary.MissingCount++
-	}
-	duration := fact.DurationSeconds
-	if duration == nil || *duration <= 0 || math.IsNaN(*duration) || math.IsInf(*duration, 0) {
-		summary.UnknownDurationCount++
-	} else {
-		summary.DurationSeconds += *duration
-		if math.IsInf(summary.DurationSeconds, 0) {
-			return fmt.Errorf("playlist duration overflow")
-		}
-	}
-	if len(summary.CoverGroups) >= 4 {
-		return nil
-	}
-	for _, group := range summary.CoverGroups {
-		if group.GroupID == fact.GroupID {
-			return nil
-		}
-	}
-	summary.CoverGroups = append(summary.CoverGroups, CoverGroup{GroupID: fact.GroupID})
-	return nil
-}

@@ -183,28 +183,6 @@ func insertToolCall(ctx context.Context, tx *sql.Tx, userID, conversationID, mes
 	return call, storeError("追加管家工具调用", err)
 }
 
-// FinishToolCall 保存当前用户会话中工具调用的结束结果，并更新会话时间。
-func (s *Store) FinishToolCall(ctx context.Context, userID, conversationID, callID string, result ToolCallResult) error {
-	if result.Status != "succeeded" && result.Status != "failed" {
-		return ErrInvalidInput
-	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
-	if err != nil {
-		return storeError("开始更新管家工具调用", err)
-	}
-	defer tx.Rollback()
-	if _, err := lockConversation(ctx, tx, userID, conversationID); err != nil {
-		return err
-	}
-	if err := finishToolCall(ctx, tx, userID, conversationID, callID, result); err != nil {
-		return err
-	}
-	if err := touchConversation(ctx, tx, userID, conversationID); err != nil {
-		return storeError("更新管家工具调用所属会话", err)
-	}
-	return storeError("提交管家工具调用结果", tx.Commit())
-}
-
 func finishToolCall(ctx context.Context, tx *sql.Tx, userID, conversationID, callID string, result ToolCallResult) error {
 	err := requireAffected(tx.ExecContext(ctx, `UPDATE steward_tool_calls t
  SET output=$4::json,truncated=$5,status=$6,error_code=$7,duration_ms=$8

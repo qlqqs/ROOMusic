@@ -202,13 +202,13 @@ func TestPostgreSQLSonicTagQueries(t *testing.T) {
 			t.Errorf("无效阈值 %g 返回 %d 个键，错误 %v", threshold, len(counts), err)
 		}
 	}
-	scores, err := service.TrackTags(ctx, f.tracks["Overture"])
-	if err != nil || len(scores) != 505 || scores[mood] != half || scores[instrumental] != half {
-		t.Fatalf("量化后的曲目标签 = %d 个，两个分数 %g/%g，错误 %v", len(scores), scores[mood], scores[instrumental], err)
+	tagged, err := service.TagMatches(ctx, []similar.TagCondition{{Key: mood, Min: &zero}, {Key: instrumental, Min: &zero}})
+	if err != nil || !slices.ContainsFunc(tagged, func(m similar.TagMatch) bool { return reflect.DeepEqual(m, overture) }) {
+		t.Fatalf("量化后的曲目标签 = %+v，错误 %v", tagged, err)
 	}
 	for _, id := range []string{f.tracks["Finale"], f.tracks["Cue One"], uuid.New()} {
-		if scores, err := service.TrackTags(ctx, id); err != nil || scores != nil {
-			t.Errorf("未装入标签的曲目 %s 返回 %d 个键，错误 %v", id, len(scores), err)
+		if slices.ContainsFunc(tagged, func(m similar.TagMatch) bool { return m.TrackID == id }) {
+			t.Errorf("未装入标签的曲目 %s 出现在标签结果中", id)
 		}
 	}
 }

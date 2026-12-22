@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,7 +14,6 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
-	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
@@ -174,70 +172,6 @@ func TestPostgreSQLJudgeAdoptNameUsesCurrentBasis(t *testing.T) {
 		t.Fatalf("采用或同键回放不一致：首次=%+v，回放=%+v", first, replay)
 	}
 	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE idempotency_key=$1`, key)
-}
-
-func TestPostgreSQLJudgeBatchCommitsEachValidReply(t *testing.T) {
-	f := newSchedulerFixture(t)
-	f.enable(t)
-	a := judgeBatchItem(t, f, f.a)
-	b := judgeBatchItem(t, f, f.b)
-	c := curationRulePending(t, f, "定不了")
-	d := curationRulePending(t, f, "格式错误")
-	conversation := modelConversation(t, f.curationFixture)
-	for _, item := range []*curation.PendingItem{&a, &b, &c, &d} {
-		*item = modelClaim(t, f.curationFixture, conversation, *item)
-	}
-	group := curation.JudgeGroup{Name: curation.JudgeName{Release: "合成原文"}}
-	raw, err := json.Marshal(map[string][]any{"items": {
-		curation.JudgeAnswer{ItemID: a.ID, Decision: "judge", SelectedID: f.remote.ID, Groups: []curation.JudgeGroup{group}},
-		curation.JudgeAnswer{ItemID: b.ID, Decision: "judge", Groups: []curation.JudgeGroup{group}},
-		curation.JudgeAnswer{ItemID: c.ID, Decision: "undetermined", Reason: "当前证据无法定案"},
-		map[string]any{"item_id": d.ID, "decision": "judge", "groups": "无效形态"},
-	}})
-	requireCurationOK(t, err)
-	batch := []curation.PendingItem{a, b, c, d}
-	actions, err := selectionActions(string(raw), batch)
-	requireCurationOK(t, err)
-	if len(actions) != 3 || actions[0].ID != a.ID || actions[1].ID != b.ID || actions[2].ID != c.ID {
-		t.Fatalf("有效答复应逐项生成动作：%+v", actions)
-	}
-	for i, item := range batch[:2] {
-		var answer curation.JudgeAnswer
-		requireCurationOK(t, json.Unmarshal(actions[i].Arguments, &answer))
-		requireCurationOK(t, f.writer.SubmitJudge(t.Context(), item, answer))
-		modelWaitResolution(t, f, item.ID, "judge_submitted")
-		var stored struct{ Judge curation.JudgeAnswer }
-		requireCurationOK(t, json.Unmarshal(f.item(t, item.ID).Evidence, &stored))
-		if stored.Judge.SelectedID != answer.SelectedID || len(stored.Judge.Groups) != 1 || stored.Judge.Groups[0] != group {
-			t.Fatalf("选定候选与查证组应逐项持久化：%+v", stored.Judge)
-		}
-	}
-	requireCurationOK(t, f.writer.FinishUndetermined(t.Context(), c, conversation, "当前证据无法定案"))
-	modelWaitResolution(t, f, c.ID, "undetermined")
-	if got := f.item(t, d.ID); got.Status != "in_progress" || got.Resolution != nil {
-		t.Fatalf("格式错误的行不得结案：%+v", got)
-	}
-}
-
-func TestPostgreSQLJudgeClaimCannotWriteRetaggedAudiobook(t *testing.T) {
-	f := newSchedulerFixture(t)
-	f.configure(t, &f.admin)
-	item := modelRouteFixture(t, f, f.pending(t, f.a), "")
-	f.enable(t)
-	claimed := modelClaim(t, f.curationFixture, modelConversation(t, f.curationFixture), item)
-	mustExec(t, f.application, `UPDATE tracks SET scan_tags='{"audiobook":true}' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.a)
-
-	group := curation.JudgeGroup{Name: curation.JudgeName{Release: "合成有声节目"}}
-	answer := curation.JudgeAnswer{ItemID: item.ID, Decision: "judge", Groups: []curation.JudgeGroup{group}}
-	err := f.writer.SubmitJudge(t.Context(), claimed, answer)
-	curationCRequireProblem(t, err, http.StatusConflict, "item_stale")
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND result ? 'judge'`, f.a)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, f.a)
-	queued, err := f.writer.SelectionItems(t.Context(), f.clock.options().Now(), 10, nil)
-	requireCurationOK(t, err)
-	if len(queued) != 0 {
-		t.Fatalf("已重扫为有声书时不得继续领取：%+v", queued)
-	}
 }
 
 func judgeBatchItem(t *testing.T, f *schedulerFixture, release string) curation.PendingItem {
@@ -439,79 +373,6 @@ func TestPostgreSQLJudgeSameArtistMergeAndRevert(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLJudgeInvalidResponsesStopAfterThree(t *testing.T) {
-	f := newProgramFixture(t)
-	f.enable(t)
-	f.sourceEnabled(t, "lrclib", false)
-	f.sourceEnabled(t, "coverartarchive", false)
-	ctx := t.Context()
-	db := f.application.database
-	remote := uuid.New()
-	var lookups, other atomic.Int32
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/release/"+remote {
-			lookups.Add(1)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"缺少曲表"}`))
-			return
-		}
-		other.Add(1)
-		http.NotFound(w, r)
-	}))
-	t.Cleanup(upstream.Close)
-	client := curationMusicBrainz{musicbrainz.New(sources.Options{
-		BaseURL: upstream.URL, NewClient: b3HTTPClient(upstream), Limiter: sources.NewLimiter(0, nil, nil),
-	})}
-	f.gate = curation.NewSources(db, curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: client, Recordings: client}).WithScanCheck(f.scanCheck)
-	f.sourceEnabled(t, "musicbrainz", true)
-
-	local, err := f.writer.LoadCurationEvidence(ctx, []string{f.a})
-	requireCurationOK(t, err)
-	e := local[f.a]
-	checked := f.clock.options().Now().Add(-time.Hour)
-	requireCurationOK(t, curation.SaveReleaseMatchResult(ctx, db, f.a, curation.ReleaseMatchResult{
-		Source: "musicbrainz", Status: "unmatched", CheckedAt: &checked,
-	}))
-	state := curation.WorkState{Subject: "release", TargetID: f.a, Status: "unmatched", RuleVersion: program.MatchRuleVersion, MatchRuleVersion: program.MatchRuleVersion,
-		LocalRuleVersion: program.LocalRuleVersion, InputDigest: program.ReleaseDigest(e), IdentityDigest: program.IdentityDigest(e), GapDigest: program.GapDigest(e), FileDigest: e.FileDigest,
-		Generation: 1}
-	requireCurationOK(t, curation.SaveWorkState(ctx, db, state))
-	raw, err := json.Marshal([]program.Candidate{{ExternalID: remote, Method: "tag_id"}})
-	requireCurationOK(t, err)
-	requireCurationOK(t, curation.UpsertPendingItem(ctx, db, curation.PendingItem{
-		TargetID: f.a, Kind: "release_match", RuleVersion: program.StoredRuleVersion, MatchRuleVersion: program.MatchRuleVersion,
-		InputDigest: state.InputDigest, IdentityDigest: state.IdentityDigest, Evidence: []byte("{}"), Candidates: raw,
-	}))
-	item, err := f.writer.PendingItem(ctx, programString(t, f.application, `SELECT id FROM curation_pending_items WHERE target_id=$1 AND kind='release_match'`, f.a))
-	requireCurationOK(t, err)
-	item = modelClaim(t, f.curationFixture, modelConversation(t, f.curationFixture), item)
-	requireCurationOK(t, f.writer.SubmitJudge(ctx, item, curation.JudgeAnswer{ItemID: item.ID, Decision: "judge", SelectedID: remote}))
-
-	f.run(t)
-	for i, delay := range []time.Duration{5 * time.Second, 10 * time.Second} {
-		got := f.stateFor(t, "release", f.a)
-		if got.Status != "try_later" || got.RetryCount != i+1 || lookups.Load() != int32(i+1) ||
-			got.NextAttemptAt == nil || !got.NextAttemptAt.Equal(f.clock.options().Now().Add(delay)) {
-			t.Fatalf("第 %d 次无效响应，实际状态 %+v、详情请求 %d，期望等待 %v", i+1, got, lookups.Load(), delay)
-		}
-		f.clock.advance(t, delay)
-	}
-	stopped := f.stateFor(t, "release", f.a)
-	if stopped.Status != "query_error" || stopped.RetryCount != 3 || stopped.NextAttemptAt != nil || stopped.Generation != state.Generation {
-		t.Fatalf("第三次响应无效应在原代次停止：%+v", stopped)
-	}
-	f.assertCount(t, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND subject='release'
-		AND result->'retry'->>'step'='model_hints' AND result->'retry'->>'reason'='invalid_response'
-		AND result->'judge'->>'used'='3' AND result->'judge'->>'next'='-1'`, f.a)
-	f.clock.advance(t, 90*24*time.Hour)
-	if lookups.Load() != 3 || other.Load() != 0 {
-		t.Fatalf("三次无效详情应耗三发并停止，详情 %d 次、其它 %d 次", lookups.Load(), other.Load())
-	}
-	f.assertCount(t, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND status='unmatched' AND checked_at=$2`, f.a, checked)
-	f.assertCount(t, 1, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='release_match' AND resolution='judge_submitted'`, f.a)
-	f.assertCount(t, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, f.a)
-}
-
 func queueJudgeArtistPair(t *testing.T, f *schedulerFixture, target, digest, left, right, leftName, rightName, external string) string {
 	t.Helper()
 	tx, err := f.application.database.BeginTx(t.Context(), nil)
@@ -626,20 +487,18 @@ func TestPostgreSQLCurationStaleJudgeBatchRound2(t *testing.T) {
 	// 模型已领取旧依据。只更新本地标签，保留音频文件及其摘要。
 	mustExec(t, f.application, `UPDATE releases SET title='合成新标签' WHERE id=$1`, f.a)
 	refreshFixtureLayers(t, f.application, f.a)
-	answer := curation.JudgeAnswer{ItemID: stale.ID, Decision: "judge", SelectedID: f.remote.ID}
-	err := f.writer.SubmitJudge(t.Context(), claimed, answer)
-	curationCRequireProblem(t, err, http.StatusConflict, "item_stale")
-	raw, err := json.Marshal(answer)
+	raw, err := json.Marshal(map[string]string{"item_id": stale.ID})
 	requireCurationOK(t, err)
 	store := runtime.NewStore(f.application.database)
 	message, err := store.AppendMessage(t.Context(), f.admin.id, conversation, runtime.MessageInput{
 		Role: "assistant", Content: json.RawMessage(`{"role":"assistant"}`),
-		ToolCalls: []runtime.ToolCallInput{{Name: "submit_judge", Input: raw}},
+		ToolCalls: []runtime.ToolCallInput{{Name: "submit_verification", Input: raw}},
 	})
 	requireCurationOK(t, err)
 	code := "item_stale"
-	requireCurationOK(t, store.FinishToolCall(t.Context(), f.admin.id, conversation, message.ToolCalls[0].ID,
-		runtime.ToolCallResult{Status: "failed", ErrorCode: &code}))
+	_, err = store.FinishToolCallMessage(t.Context(), f.admin.id, conversation, message.ToolCalls[0].ID,
+		runtime.ToolCallResult{Status: "failed", ErrorCode: &code}, runtime.MessageInput{Role: "tool", Content: json.RawMessage(`{"role":"tool","content":[]}`)})
+	requireCurationOK(t, err)
 	remaining, err := f.writer.RefreshStaleSubmissions(t.Context(), conversation, []curation.PendingItem{claimed, omitted})
 	requireCurationOK(t, err)
 	if len(remaining) != 1 || remaining[0].ID != omitted.ID {
@@ -658,10 +517,9 @@ func TestPostgreSQLCurationStaleJudgeBatchRound2(t *testing.T) {
 		got.Attempts != claimed.Attempts || got.NextAttemptAt != nil {
 		t.Errorf("过期项应退出领取、立即重排且保留计数，领取时 %+v，收尾后 %+v", claimed, got)
 	}
-	if after.RequeryMatchVersion != program.MatchRuleVersion || after.NextAttemptAt == nil || after.FileDigest != before.FileDigest {
-		t.Errorf("过期项应登记程序重查并保留文件摘要，之前 %+v，之后 %+v", before, after)
+	if after.FileDigest != before.FileDigest {
+		t.Errorf("过期项不应改动发行的文件摘要，之前 %+v，之后 %+v", before, after)
 	}
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND needs_work`, f.a)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_model_state WHERE streak_items=ARRAY[$1::uuid] AND pause_kind IS NULL`, omitted.ID)
 }
 

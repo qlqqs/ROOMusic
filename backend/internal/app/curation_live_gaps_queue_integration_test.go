@@ -16,7 +16,7 @@ import (
 )
 
 // 只让指定版本的详情接口失败，以区分真实出站与冷却期间的本地等待。
-func judgeRetryFixture(t *testing.T, failures int32, retryAfter string) (*schedulerFixture, *programClock, string, string, *atomic.Int32) {
+func sourceRetryFixture(t *testing.T, failures int32, retryAfter string) (*schedulerFixture, *programClock, string, string, *atomic.Int32) {
 	t.Helper()
 	s := liveGapsEditions(5)
 	s.External.Releases = s.External.Releases[:1]
@@ -31,24 +31,23 @@ func judgeRetryFixture(t *testing.T, failures int32, retryAfter string) (*schedu
 		}
 		source.ServeHTTP(w, r)
 	})
-	f, clock := newJudgeProgramFixture(t, server)
-	target, _ := liveGapsLocal(t, f, s, s.Local.Album)
-	p := judgeFixtureItem(t, f, target, program.Candidate{ExternalID: remote, Method: "search"})
-	judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{SelectedID: remote})
+	f, clock := newClockedProgramFixture(t, server)
+	target, tracks := liveGapsLocal(t, f, s, s.Local.Album)
+	tagFixtureRelease(t, f, target, tracks, remote)
 	return f, clock, target, remote, &reads
 }
 
 func TestPostgreSQLLiveGapsSourceRetry(t *testing.T) {
 	for _, delay := range []time.Duration{20 * time.Minute, 8 * 24 * time.Hour} {
 		t.Run(delay.String(), func(t *testing.T) {
-			f, clock, target, remote, reads := judgeRetryFixture(t, 1, fmt.Sprint(int(delay.Seconds())))
+			f, clock, target, remote, reads := sourceRetryFixture(t, 1, fmt.Sprint(int(delay.Seconds())))
 			clock.advance(t, 0)
 			deadline := clock.options().Now().Add(delay)
 			before := b3WorkState(t, f.application, "release", target)
 			if before.Status != "try_later" || before.RetryCount != 0 || before.NextAttemptAt == nil || !before.NextAttemptAt.Equal(deadline) || reads.Load() != 1 {
 				t.Fatalf("暂缓至 %s，实际状态 %+v，出站 %d 次", deadline, before, reads.Load())
 			}
-			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND result->'retry'->>'source'='musicbrainz' AND result->'judge'->>'next'='-1'`, target)
+			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND result->'retry'->>'source'='musicbrainz'`, target)
 			clock.advance(t, delay-time.Second)
 			if reads.Load() != 1 {
 				t.Fatal("恢复前再次出站")
@@ -61,7 +60,7 @@ func TestPostgreSQLLiveGapsSourceRetry(t *testing.T) {
 }
 
 func TestPostgreSQLLiveGapsTransientSource(t *testing.T) {
-	f, clock, target, remote, reads := judgeRetryFixture(t, 1, "0")
+	f, clock, target, remote, reads := sourceRetryFixture(t, 1, "0")
 	clock.advance(t, 0)
 	if reads.Load() != 2 {
 		t.Fatalf("一次短重试后应成功，详情请求 %d 次", reads.Load())

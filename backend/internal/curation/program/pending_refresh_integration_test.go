@@ -277,11 +277,6 @@ func TestPostgreSQLCurationModelPlanAfterClaimRefresh(t *testing.T) {
 	if fresh.ID == claimed.ID || fresh.InputDigest != after[release].InputDigest || fresh.IdentityDigest != claimed.IdentityDigest {
 		t.Fatalf("新领取项应与当前发行依据一致：%+v", fresh)
 	}
-	plan, err := NewModelMatcher(f.db, f.writer, gate).Plan(ctx, fresh, remote.ID)
-	requirePendingRefreshOK(t, err)
-	if plan.Target != remote.Title || len(plan.Changes) == 0 {
-		t.Fatalf("新会话未生成发行 %q 的匹配预览，得到 %+v", remote.Title, plan)
-	}
 }
 
 func TestPostgreSQLCurationExternalRuleUpgradePending(t *testing.T) {

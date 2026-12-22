@@ -3,9 +3,6 @@ package ingest
 import (
 	"context"
 	"database/sql"
-
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
 )
 
 // 保存前收集沿用轨和来源身份持有者的旧展示发行、原始发行，以及规划发行和它的合并目标。
@@ -41,32 +38,4 @@ func previousTrackReleases(ctx context.Context, tx *sql.Tx, rootID string, candi
 		releases = append(releases, id)
 	}
 	return releases, rows.Err()
-}
-
-func refreshMissingProjections(ctx context.Context, tx *sql.Tx, ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT m.release_id::text FROM tracks t JOIN media m ON m.id=t.medium_id WHERE t.id=ANY($1::uuid[])`, ids)
-	if err != nil {
-		return err
-	}
-	releases := []string{}
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		releases = append(releases, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	if err := projections.Refresh(ctx, tx, projections.Changes{Releases: releases, ArtistReleases: releases}); err != nil {
-		return err
-	}
-	return searchindex.RefreshTrackVisibility(ctx, tx, ids)
 }

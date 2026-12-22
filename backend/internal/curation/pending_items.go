@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
@@ -99,18 +98,8 @@ func (w *Writer) ClaimModelKind(ctx context.Context, conversation string, now ti
 	return w.modelKindItems(ctx, conversation, now, n, targets, kind, releaseID, nil, excluded)
 }
 
-// SelectionItems 读取同类首批项，取得候选详情期间不持有行锁。
-func (w *Writer) SelectionItems(ctx context.Context, now time.Time, n int, excluded []string) ([]PendingItem, error) {
-	return w.PeekModelKind(ctx, now, n, "select", excluded)
-}
-
 func (w *Writer) PeekModelKind(ctx context.Context, now time.Time, n int, kind string, excluded []string) ([]PendingItem, error) {
 	return w.modelKindItems(ctx, "", now, n, []string{"release", "artist"}, kind, "", nil, excluded)
-}
-
-// ClaimPreparedSelection 只领取仍就绪且准备期间未变更的项，保留已补全的候选和依据。
-func (w *Writer) ClaimPreparedSelection(ctx context.Context, conversation string, now time.Time, prepared []PendingItem) ([]PendingItem, error) {
-	return w.ClaimPreparedKind(ctx, conversation, now, "select", prepared)
 }
 
 func (w *Writer) ClaimPreparedKind(ctx context.Context, conversation string, now time.Time, kind string, prepared []PendingItem) ([]PendingItem, error) {
@@ -247,26 +236,6 @@ func (w *Writer) ClearResolvedSourceFailures(ctx context.Context, itemID, conver
 	return err
 }
 
-func (w *Writer) InterruptedSourceItems(ctx context.Context) ([]PendingItem, error) {
-	return pendingRows(w.db.QueryContext(ctx, `SELECT `+pendingColumns(ctx)+` FROM curation_pending_items WHERE status='in_progress'
- AND (claim_source_recovery_at IS NOT NULL OR source_retry_count>0)`))
-}
-
-// DeferModelItem 保留该项的原路线和尝试次数，保留本档用量。触限后只在到期领取时重置。
-func (w *Writer) DeferModelItem(ctx context.Context, item PendingItem, conversation, route string, next time.Time, resetOnClaim bool) error {
-	r, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET status='waiting_route',route=$4,
- conversation_id=NULL,claimed_at=NULL,next_attempt_at=$5,review_retries=0,source_retry_count=source_retry_count+1,claim_source_recovery_at=NULL,reset_item_usage_on_claim=$8,updated_at=now()
- WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress'
- AND COALESCE(identity_digest,'')=$6 AND COALESCE(route,'')=$7`, item.ID, item.InputDigest, conversation, route, next, item.IdentityDigest, item.Route, resetOnClaim)
-	return requireChanged(r, err, "item_stale", i18n.T("待定项已变更。", "The pending item has changed."))
-}
-
-func (w *Writer) RetryClaimedReview(ctx context.Context, conversation string, next time.Time) error {
-	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET review_retries=review_retries+1,next_attempt_at=$2,updated_at=now()
- WHERE conversation_id=$1 AND status='in_progress' AND review_retries<3`, conversation, next)
-	return err
-}
-
 func (w *Writer) RecoverInProgress(ctx context.Context) error {
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET status=CASE WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,conversation_id=NULL,claimed_at=NULL,review_retries=0,next_attempt_at=NULL,updated_at=now() WHERE status='in_progress'`)
 	return err
@@ -318,60 +287,6 @@ func requireChanged(result sql.Result, err error, code string, message i18n.Text
 		return operations.Conflict(code, message)
 	}
 	return err
-}
-
-type RejectedSubmission struct {
-	ItemID, Tool, Code, Reason string
-}
-
-// RecordRejectedModelTool 只收录当前领取项的提交失败，供本项后续路线读取。
-func (w *Writer) RecordRejectedModelTool(ctx context.Context, item PendingItem, conversation, route string, submission RejectedSubmission) error {
-	_, err := w.db.ExecContext(ctx, `WITH rejection AS (SELECT jsonb_build_array(jsonb_build_object(
- 'from',$5::text,'tool',$6::text,'code',$7::text,'reason',$8::text)) AS entry)
- UPDATE curation_pending_items SET evidence=jsonb_set(evidence,'{route_history}',COALESCE(evidence->'route_history','[]'::jsonb) || entry),
- updated_at=now() FROM rejection WHERE id=$1 AND status='in_progress' AND conversation_id=$2 AND input_digest=$3
- AND COALESCE(identity_digest,'')=$4 AND NOT COALESCE(evidence->'route_history','[]'::jsonb) @> entry`,
-		item.ID, conversation, item.InputDigest, item.IdentityDigest, route, submission.Tool, submission.Code, submission.Reason)
-	return err
-}
-
-// AdvanceModelItem 同时释放本档领取、登记下一档并重置单项用量。
-func (w *Writer) AdvanceModelItem(ctx context.Context, item PendingItem, conversation, from, route, reason string) error {
-	if route != "lookup" && route != "web" {
-		return operations.Invalid("invalid_input", i18n.T("模型处理路线无效。", "The selected model processing option is invalid."))
-	}
-	tx, err := w.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	identity := item.IdentityDigest
-	if identity == "" && (item.Kind == "release_match" || item.Kind == "recording_match") {
-		// 老项仅保存完整指纹，升级路线前用当前依据核实并补全识别摘要。
-		rows, err := catalog.LoadCurationEvidence(ctx, tx, []string{item.TargetID}, w.ArtworkExists)
-		if err != nil {
-			return err
-		}
-		e, ok := rows[item.TargetID]
-		if !ok || ReleaseDigest(e) != item.InputDigest {
-			return operations.Conflict("item_stale", i18n.T("发行识别依据已变化。", "The evidence used to identify this release has changed."))
-		}
-		identity = ReleaseIdentityDigest(e)
-		_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET identity_digest=$3
- WHERE subject='release' AND target_id=$1 AND input_digest=$2 AND identity_digest IS NULL AND status='uncertain'`, item.TargetID, item.InputDigest, identity)
-		if err != nil {
-			return err
-		}
-	}
-	r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET route=$4,status='waiting_route',identity_digest=NULLIF($6,''),
- evidence=jsonb_set(evidence,'{route_history}',COALESCE(evidence->'route_history','[]'::jsonb) ||
- jsonb_build_object('from',$8::text,'to',$4::text,'reason',$9::text)),
- conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,attempts=0,review_retries=0,item_tool_calls=0,item_tokens=0,source_retry_count=0,claim_source_recovery_at=NULL,reset_item_usage_on_claim=false,updated_at=now()
- WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress' AND COALESCE(identity_digest,'')=$5 AND COALESCE(route,'')=$7`, item.ID, item.InputDigest, conversation, route, item.IdentityDigest, identity, item.Route, from, reason)
-	if err := requireChanged(r, err, "item_stale", i18n.T("待定项已变更。", "The pending item has changed.")); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 func (w *Writer) FinishModelItem(ctx context.Context, item PendingItem, conversation, resolution string) error {

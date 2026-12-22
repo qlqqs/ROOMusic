@@ -1,15 +1,12 @@
 package program
 
 import (
-	"database/sql"
 	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
-	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/sources"
-	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
 
 func sharedBarcodeEditions() (catalog.CurationEvidence, sources.Release, sources.Release) {
@@ -74,48 +71,5 @@ func TestSearchAlbumSharedBarcodeVerifiesEditionDetails(t *testing.T) {
 	wantSoftAlbumMatch(t, got, "release", cd.ID)
 	if len(got.Pairs) != len(e.Tracks) {
 		t.Fatalf("搜索摘要应继续核对完整录音曲表，实际配对 %v", got.Pairs)
-	}
-}
-
-func TestCheckModelEditionsSharedBarcode(t *testing.T) {
-	for _, unique := range []bool{true, false} {
-		name := "同号同介质仍认组"
-		if unique {
-			name = "目录号唯一保留点名版"
-		}
-		t.Run(name, func(t *testing.T) {
-			e, selected, other := sharedBarcodeEditions()
-			e.MediaType, e.CatalogNumber = "CD", selected.Labels[0].CatalogNumber
-			e.Authenticity = map[string]metadata.Authenticity{"catalog_number": metadata.Real}
-			if unique {
-				other.Labels = nil
-			}
-			finder := &b3MatchFinder{releases: map[string]sources.Release{selected.ID: selected, other.ID: other}}
-			db := sql.OpenDB(selectedSourceSettings{})
-			t.Cleanup(func() {
-				if err := db.Close(); err != nil {
-					t.Error(err)
-				}
-			})
-			gate := curation.NewSources(db, curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: finder})
-			matcher := NewModelMatcher(db, nil, gate)
-			ctx := curation.WithManualSourceActor(t.Context(), "admin")
-			match := DecideAlbum(e, "model", []sources.Release{selected})
-			wantSoftAlbumMatch(t, match, "release", selected.ID)
-			match.Verification = match.Candidates[0].Verification
-
-			got, err := matcher.checkModelEditions(ctx, e, curation.PendingItem{}, match)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if unique {
-				wantSoftAlbumMatch(t, got, "release", selected.ID)
-			} else {
-				wantSoftAlbumMatch(t, got, "release_group", selected.Group.ID)
-				if !got.MultipleEditions {
-					t.Fatal("复核后仍有两版应保留多版标记")
-				}
-			}
-		})
 	}
 }

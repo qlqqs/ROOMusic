@@ -117,37 +117,23 @@ func TestPostgreSQLCurationReleaseMergeProposed(t *testing.T) {
 		}
 	})
 
-	for _, method := range []string{"program", "model"} {
-		t.Run(method, func(t *testing.T) {
-			f := newProgramFixture(t)
-			f.enable(t)
-			mustExec(t, f.application, `UPDATE curation_settings SET model='synthetic' WHERE id=1`)
-			mustExec(t, f.application, `UPDATE tracks SET source_status='present',disc_number=2 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.b)
-			remote := programAlbum("Album A", "Artist A")
-			f.source.releases[remote.ID] = remote
-			track, _ := externalTrack(t, f.application, f.a)
-			mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
-			refreshFixtureLayers(t, f.application, f.a, f.b)
-			seedReleaseMergeLink(t, f.curationFixture, f.b, remote.ID, uuid.New(), 2, 2)
-			if method == "program" {
-				programTag(t, f.application, track, "mb_release", remote.ID)
-				f.run(t)
-				f.assertRelease(t, f.a, "matched", "tag_id")
-			} else {
-				conversation := modelConversation(t, f.curationFixture)
-				item := modelClaim(t, f.curationFixture, conversation, modelPending(t, f.curationFixture, f.a, "release_match", modelDigest(t, f)))
-				matcher := program.NewModelMatcher(f.application.database, f.writer, f.gate)
-				plan, err := matcher.Plan(t.Context(), item, remote.ID)
-				requireCurationOK(t, err)
-				_, err = matcher.Apply(t.Context(), plan, program.ApplyOptions{Key: uuid.New(), Batch: f.batch(t, "model"), PendingItemID: item.ID, ApprovedReviewID: uuid.New(),
-					Source: curation.Source{Kind: "model", Provider: "test-model", Basis: "合成匹配依据"}})
-				requireCurationOK(t, err)
-				f.assertRelease(t, f.a, "matched", "model")
-			}
-			f.assertCount(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND result->>'release_merge'='done'`, f.a)
-			requireReleaseMergeItem(t, f.curationFixture, f.a, f.b, remote.ID, false)
-		})
-	}
+	t.Run("program", func(t *testing.T) {
+		f := newProgramFixture(t)
+		f.enable(t)
+		mustExec(t, f.application, `UPDATE curation_settings SET model='synthetic' WHERE id=1`)
+		mustExec(t, f.application, `UPDATE tracks SET source_status='present',disc_number=2 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.b)
+		remote := programAlbum("Album A", "Artist A")
+		f.source.releases[remote.ID] = remote
+		track, _ := externalTrack(t, f.application, f.a)
+		mustExec(t, f.application, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
+		refreshFixtureLayers(t, f.application, f.a, f.b)
+		seedReleaseMergeLink(t, f.curationFixture, f.b, remote.ID, uuid.New(), 2, 2)
+		programTag(t, f.application, track, "mb_release", remote.ID)
+		f.run(t)
+		f.assertRelease(t, f.a, "matched", "tag_id")
+		f.assertCount(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND result->>'release_merge'='done'`, f.a)
+		requireReleaseMergeItem(t, f.curationFixture, f.a, f.b, remote.ID, false)
+	})
 
 	t.Run("存量回填", func(t *testing.T) {
 		f := newProgramFixture(t)

@@ -28,8 +28,6 @@ func taskKind(p curation.PendingItem) TaskKind {
 		return DescriptionModel
 	case p.ArtistWebGeneration != nil:
 		return ArtistWeb
-	case p.Kind == "release_match" || p.Kind == "recording_match":
-		return SelectCandidate
 	default:
 		return VerifyEvidence
 	}

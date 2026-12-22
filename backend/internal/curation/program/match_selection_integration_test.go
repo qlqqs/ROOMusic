@@ -68,7 +68,7 @@ func TestPostgreSQLSelectedCatalogNumberAlbumAndRestoreConflict(t *testing.T) {
 				t.Fatalf("后台应保留目录号候选的名字冲突，实际 %+v", background)
 			}
 			hint := background.Candidates[0]
-			checked, err := checkHintCandidate(ctx, e, "album", &hint, "catalog_number", curation.JudgeGroup{}, MatchSnapshot{}, finder, nil, false)
+			checked, err := checkGroupCandidate(ctx, e, &hint, "", MatchSnapshot{}, finder)
 			requirePendingRefreshOK(t, err)
 			wantMatch(t, checked, "uncertain", "title_artist_mismatch")
 

@@ -99,9 +99,9 @@ func reviewTargetInput(ctx context.Context, db *sql.DB, item runtime.PlanItem) (
 			}
 		}
 		return json.Marshal(map[string]string{"release_id": in.TargetID, "merge_source_release_id": in.SourceID})
-	case "resolve_artist_identity", "submit_artist_media":
+	case "resolve_artist_identity":
 		return reviewArtistIdentityInput(ctx, db, item.Input)
-	case "resolve_release_match", "submit_verification":
+	case "submit_verification":
 		var input struct {
 			ItemID string `json:"item_id"`
 		}

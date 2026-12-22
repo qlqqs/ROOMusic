@@ -97,53 +97,6 @@ func TestPostgreSQL整理迁移旧待办为可采纳建议(t *testing.T) {
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM release_effective WHERE id=$1 AND edition='旧建议的版本'`, f.a)
 }
 
-func TestPostgreSQL整理第二档查到候选外编号直接写入(t *testing.T) {
-	s := liveGapsEditions(5)
-	s.External.Releases = s.External.Releases[:1]
-	correct := s.External.Releases[0].ID
-	f, clock := newJudgeProgramFixture(t, liveGapsSource(t, s))
-	target, tracks := liveGapsLocal(t, f, s, s.Local.Album)
-	refreshFixtureLayers(t, f.application, target)
-	wrong := uuid.New()
-	p := judgeFixtureItem(t, f, target, program.Candidate{ExternalID: wrong, Method: "search"})
-	judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{Groups: []curation.JudgeGroup{{Name: curation.JudgeName{Release: s.Local.Album, Artist: s.Local.Artist}}}})
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE object_id=$1`, target)
-	clock.advance(t, 0)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`, target, correct)
-	b3RequireCount(t, f.application, len(tracks), `SELECT count(*) FROM external_links WHERE object_type='track' AND object_id=ANY($1::uuid[])`, tracks)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_reviews`)
-}
-
-func TestPostgreSQL整理相同曲数的时长反证不能写入(t *testing.T) {
-	for _, reason := range []string{"duration_mismatch", "tag_text_mismatch"} {
-		t.Run(reason, func(t *testing.T) {
-			s := liveGapsEditions(5)
-			s.External.Releases = s.External.Releases[:1]
-			f, clock := newJudgeProgramFixture(t, liveGapsSource(t, s))
-			target, tracks := liveGapsLocal(t, f, s, s.Local.Album)
-			if reason == "duration_mismatch" {
-				mustExec(t, f.application, `UPDATE tracks SET duration_seconds=85 WHERE id=ANY($1::uuid[])`, tracks)
-			} else {
-				mustExec(t, f.application, `UPDATE releases SET title='另一个专辑',artist='另一个艺人',album_artist='另一个艺人' WHERE id=$1`, target)
-				mustExec(t, f.application, `UPDATE tracks SET artist='另一个艺人',title='其他曲目 '||position WHERE id=ANY($1::uuid[])`, tracks)
-			}
-			remote := s.External.Releases[0].ID
-			method := "search"
-			if reason == "tag_text_mismatch" {
-				method = "tag_id"
-				programTag(t, f.application, tracks[0], "mb_release", remote)
-			}
-			refreshFixtureLayers(t, f.application, target)
-			p := judgeFixtureItem(t, f, target, program.Candidate{ExternalID: remote, Method: method})
-			judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{SelectedID: remote})
-			clock.advance(t, 0)
-			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE object_id=$1 OR object_id=ANY($2::uuid[])`, target, tracks)
-			b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions WHERE pending_item_id=$1`, p.ID)
-			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND status='conflict' AND NOT result ? 'judge'`, target)
-		})
-	}
-}
-
 func queueModelVerification(t *testing.T, f *schedulerFixture, kind string, v curation.VerificationCandidate) string {
 	t.Helper()
 	ctx := t.Context()

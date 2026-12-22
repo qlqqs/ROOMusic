@@ -46,18 +46,6 @@ type BackgroundParams struct {
 	Escalate         func(context.Context, runtime.PlanItem, runtime.Review, runtime.ReviewItem) (string, error)
 }
 
-func (h *Handlers) backgroundConfig(ctx context.Context, userID string) (identity.User, runtime.UserSettings, string, error) {
-	user, err := h.guard.EnabledUser(ctx, userID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && user.Role != "admin") {
-		return user, runtime.UserSettings{}, "", &ModelUnavailable{Reason: "enabler_unavailable"}
-	}
-	if err != nil {
-		return user, runtime.UserSettings{}, "", err
-	}
-	settings, key, err := h.resolveModelConfig(ctx, userID)
-	return user, settings, key, err
-}
-
 func (h *Handlers) BackgroundContextWindow(ctx context.Context, actor, override string) (int64, error) {
 	raw, err := h.store.GetModelSettings(ctx, actor)
 	if err != nil {
@@ -176,16 +164,6 @@ func (h *Handlers) EstimateCuration(ctx context.Context, r *runtime.Runner, p Ba
 		ReasoningEffort: settings.ReasoningEffort, EffortUnsupportedModel: settings.EffortUnsupportedModel,
 		Model: settings.Model, Protocol: provider.Protocol(settings.Protocol), Endpoint: settings.Endpoint, DisplayName: settings.DisplayName,
 		ConversationID: p.ConversationID, Selection: p.Selection, SystemSuffix: p.SystemSuffix, RequestBudget: p.RequestBudget, Text: p.Text})
-}
-
-// BackgroundAvailability 检查开启者与有效模型配置，不发起模型请求。
-func (h *Handlers) BackgroundAvailability(ctx context.Context, userID string) (model, reason string, err error) {
-	_, settings, _, err := h.backgroundConfig(ctx, userID)
-	var unavailable *ModelUnavailable
-	if errors.As(err, &unavailable) {
-		return settings.Model, unavailable.Reason, nil
-	}
-	return settings.Model, "", err
 }
 
 // BackgroundSearchReadiness 与运行入口使用相同的配置、密钥和搜索能力判定。

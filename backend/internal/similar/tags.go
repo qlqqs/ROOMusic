@@ -106,20 +106,3 @@ func (s *Service) TagCounts(ctx context.Context, threshold float64) (map[string]
 	}
 	return result, nil
 }
-
-// TrackTags 返回曲目全部标签的量化分数。曲目未入索引或尚无当前版本标签时返回空 map。
-func (s *Service) TrackTags(ctx context.Context, id string) (map[string]float64, error) {
-	idx, err := s.snapshot(ctx)
-	if err != nil {
-		return nil, err
-	}
-	t := idx.byID[id]
-	if t == nil || t.tags == nil {
-		return nil, nil
-	}
-	result := make(map[string]float64, sonic.TagCount)
-	for i, v := range t.tags {
-		result[tagKeys[i]] = probability(v)
-	}
-	return result, nil
-}

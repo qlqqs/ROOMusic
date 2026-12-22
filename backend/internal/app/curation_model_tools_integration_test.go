@@ -50,8 +50,6 @@ func TestPostgreSQLCurationToolsPending(t *testing.T) {
 		switch toolName {
 		case "read_pending_items":
 			return modelToolInput(t, map[string]any{"item_ids": []string{itemID}})
-		case "submit_judge":
-			return modelToolInput(t, map[string]any{"item_id": itemID, "decision": "judge", "selected_id": uuid.New()})
 		case "shelve_pending_item":
 			return modelToolInput(t, map[string]any{"item_id": itemID, "reason": "候选无法区分"})
 		default:
@@ -63,12 +61,12 @@ func TestPostgreSQLCurationToolsPending(t *testing.T) {
 	for _, definition := range stewardtools.StewardTools(f.writer, nil) {
 		definitions[definition.Name] = definition
 	}
-	for _, name := range []string{"read_pending_items", "resolve_release_match"} {
+	for _, name := range []string{"read_pending_items", "resolve_release_match", "submit_judge"} {
 		if _, ok := definitions[name]; ok {
 			t.Fatalf("旧整理工具仍在注册表中 %s", name)
 		}
 	}
-	for _, name := range []string{"submit_judge", "shelve_pending_item"} {
+	for _, name := range []string{"shelve_pending_item"} {
 		definition, ok := definitions[name]
 		if !ok {
 			t.Fatalf("缺少工具 %s", name)

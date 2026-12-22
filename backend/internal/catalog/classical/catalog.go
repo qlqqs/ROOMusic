@@ -307,19 +307,3 @@ func romanValue(c rune) int {
 func asciiDigit(c rune) bool  { return c >= '0' && c <= '9' }
 func asciiLetter(c rune) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
 func asciiAlnum(c rune) bool  { return asciiDigit(c) || asciiLetter(c) }
-
-// CatalogSortKey 仅替换冒号、斜线与连字符并折叠 ASCII 空格，不裁剪两端。
-func CatalogSortKey(text string) string {
-	var out strings.Builder
-	space := false
-	for _, c := range text {
-		if c == ':' || c == '/' || c == '-' {
-			c = ' '
-		}
-		if c != ' ' || !space {
-			out.WriteRune(c)
-		}
-		space = c == ' '
-	}
-	return out.String()
-}
