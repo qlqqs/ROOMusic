@@ -46,7 +46,7 @@ func TestPostgreSQLCurationModelReviewUnavailableBackoff(t *testing.T) {
 	f.next(t, false).keepName(t, item.ID, "保留原名")
 	modelWaitResolution(t, f, item.ID, "kept")
 	got := f.item(t, item.ID)
-	if got.NextAttemptAt != nil || got.ReviewRetries != 0 {
+	if got.NextAttemptAt != nil {
 		t.Fatalf("识别提交后产生了重审退避 %+v", got)
 	}
 	requireCurationRuleRequestCount(t, f, 1)
@@ -62,7 +62,7 @@ func TestPostgreSQLCurationModelReviewProviderCooldown(t *testing.T) {
 	request.fail <- schedulerHTTPFailure{status: 503, retryAfter: "90"}
 	schedulerWait(t, "主模型冷却时释放领取", func() bool { return f.item(t, item.ID).Status == "waiting_model" })
 	got := f.item(t, item.ID)
-	if got.Attempts != 0 || got.ReviewRetries != 0 || got.NextAttemptAt != nil {
+	if got.Attempts != 0 || got.NextAttemptAt != nil {
 		t.Fatalf("主模型 503 后的待定项 %+v", got)
 	}
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_plans WHERE conversation_id=$1`, conversation)

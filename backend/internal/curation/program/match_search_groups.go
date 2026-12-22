@@ -218,26 +218,12 @@ func confirmGroupShape(ctx context.Context, e catalog.CurationEvidence, rows []C
 	return false, nil
 }
 
-// checkGroupCandidate 读全组内候选后按本地证据核对，指定艺人时只认署名含该艺人的版本。
-func checkGroupCandidate(ctx context.Context, e catalog.CurationEvidence, c *Candidate, artistID string, snap MatchSnapshot, f sources.ReleaseFinder) (MatchResult, error) {
-	r := c.Release
-	if !completeRelease(r, c.ExternalID) || !r.Complete {
-		detail, err := queryResult(f.ReleaseByID(ctx, c.ExternalID))
-		if err != nil {
-			return MatchResult{}, err
-		}
-		if detail.ID != c.ExternalID {
-			c.Release = &detail
-			return uncertain(MatchResult{}, "external_id_mismatch"), nil
-		}
-		r = &detail
-	}
+// checkGroupCandidate 按本地证据核对已读全的组内版本，指定艺人时只认署名含该艺人的版本。
+func checkGroupCandidate(e catalog.CurationEvidence, r *sources.Release, artistID string, snap MatchSnapshot) MatchResult {
 	if artistID != "" && !creditID(r.Artists, artistID) {
-		return MatchResult{}, nil
+		return MatchResult{}
 	}
-	checked := checkAlbumCandidates(e, "search", []sources.Release{*r}, snap)
-	c.Release = r
-	return checked, nil
+	return checkAlbumCandidates(e, "search", []sources.Release{*r}, snap)
 }
 
 // 组内读到两个通过的版本即可认组，只有穷尽候选后才可能认到确切版本。
@@ -257,11 +243,7 @@ func checkGroupCandidates(ctx context.Context, e catalog.CurationEvidence, rows 
 		if wrong, _ := groupEditionShape(counts, len(e.Tracks), releaseCandidate("search", *r)); wrong {
 			continue
 		}
-		c.Release = r
-		checked, err := checkGroupCandidate(ctx, e, &c, artistID, snap, f)
-		if err != nil {
-			return result, err
-		}
+		checked := checkGroupCandidate(e, r, artistID, snap)
 		if checked.Status != "matched" {
 			continue
 		}

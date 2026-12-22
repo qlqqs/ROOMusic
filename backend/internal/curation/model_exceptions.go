@@ -123,25 +123,6 @@ func (w *Writer) RecordSuggestion(ctx context.Context, e ModelException) (string
 	if e.Reasons == nil {
 		e.Reasons = []string{}
 	}
-	if e.Tool == "submit_verification" && e.Review.ID == "" {
-		// 即使未获佐证，保留原主张的前后值，管理员可以看到并显式采纳。
-		var v VerificationCandidate
-		if item.Kind == "verify_artist_credit" {
-			var p ArtistCreditProposal
-			if err = json.Unmarshal(item.Evidence, &p); err != nil {
-				return "", err
-			}
-			v.Field, v.Before, v.After = "artist_link", p.Local.Name, p.External.CreditName
-		} else if err = json.Unmarshal(item.Evidence, &v); err != nil {
-			return "", err
-		}
-		if v.Field != "" && v.After != "" {
-			e.Preview, err = json.Marshal(map[string]any{"changes": []map[string]any{{"field": v.Field, "before": v.Before, "after": v.After}}})
-			if err != nil {
-				return "", err
-			}
-		}
-	}
 	if len(e.Evidence) == 0 {
 		e.Evidence = item.Evidence
 	}

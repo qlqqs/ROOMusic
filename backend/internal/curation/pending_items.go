@@ -18,12 +18,12 @@ func pendingColumns(ctx context.Context) string {
 		reason = "coalesce(shelved_reason_en,shelved_reason)"
 	}
 	return `id,target_type,coalesce(target_id::text,''),coalesce(artist_id::text,''),kind,status,rule_version,input_digest,evidence,candidates,conflicts,
- resolution,created_at,updated_at,resolved_at,coalesce(conversation_id::text,''),claimed_at,next_attempt_at,attempts,review_retries,` + reason + `,COALESCE(match_rule_version,0),COALESCE(identity_digest,''),COALESCE(route,''),item_tool_calls,item_tokens,source_retry_count,claim_source_recovery_at,empty_count,single_request,artist_web_generation`
+ resolution,created_at,updated_at,resolved_at,coalesce(conversation_id::text,''),claimed_at,next_attempt_at,attempts,` + reason + `,COALESCE(match_rule_version,0),COALESCE(identity_digest,''),COALESCE(route,''),item_tool_calls,item_tokens,source_retry_count,claim_source_recovery_at,empty_count,single_request,artist_web_generation`
 }
 
 func scanPending(row interface{ Scan(...any) error }) (PendingItem, error) {
 	var p PendingItem
-	err := row.Scan(&p.ID, &p.TargetType, &p.TargetID, &p.ArtistID, &p.Kind, &p.Status, &p.RuleVersion, &p.InputDigest, &p.Evidence, &p.Candidates, &p.Conflicts, &p.Resolution, &p.CreatedAt, &p.UpdatedAt, &p.ResolvedAt, &p.ConversationID, &p.ClaimedAt, &p.NextAttemptAt, &p.Attempts, &p.ReviewRetries, &p.ShelvedReason, &p.MatchRuleVersion, &p.IdentityDigest, &p.Route, &p.ItemToolCalls, &p.ItemTokens, &p.SourceRetryCount, &p.ClaimSourceRecoveryAt, &p.EmptyCount, &p.SingleRequest, &p.ArtistWebGeneration)
+	err := row.Scan(&p.ID, &p.TargetType, &p.TargetID, &p.ArtistID, &p.Kind, &p.Status, &p.RuleVersion, &p.InputDigest, &p.Evidence, &p.Candidates, &p.Conflicts, &p.Resolution, &p.CreatedAt, &p.UpdatedAt, &p.ResolvedAt, &p.ConversationID, &p.ClaimedAt, &p.NextAttemptAt, &p.Attempts, &p.ShelvedReason, &p.MatchRuleVersion, &p.IdentityDigest, &p.Route, &p.ItemToolCalls, &p.ItemTokens, &p.SourceRetryCount, &p.ClaimSourceRecoveryAt, &p.EmptyCount, &p.SingleRequest, &p.ArtistWebGeneration)
 	return p, err
 }
 func pendingRows(rows *sql.Rows, err error) ([]PendingItem, error) {
@@ -136,7 +136,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
  CASE WHEN $4='artist_web' THEN p.artist_web_priority
  WHEN $4='description_model' THEN (p.kind='artist_description')::int WHEN p.has_redo THEN 5 WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
  AND p.target_type=ANY($3::text[]) AND (p.next_attempt_at IS NULL OR p.next_attempt_at<=$1)
- AND ($4='' OR ` + modelKindSQL + `=$4 OR ($4='unavailable_web' AND p.route='web'))
+ AND ($4='' OR ` + modelKindSQL + `=$4)
  AND NOT (p.id=ANY(COALESCE($6::uuid[], '{}')))`
 	args := []any{now, n, targets, kind, releaseID, excluded}
 	if kind == "local" {
@@ -183,7 +183,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
  ORDER BY priority,CASE WHEN $4='artist_web' THEN artist_id END,created_at,id LIMIT 1
  ), picked AS (
  SELECT p.id,e.priority FROM eligible e JOIN curation_pending_items p ON p.id=e.id
- WHERE ($4='' OR e.pack=(SELECT pack FROM seed)) AND ($4 NOT IN ('select','verify') OR e.priority=(SELECT priority FROM seed)) AND ($4<>'verify' OR e.kind=(SELECT kind FROM seed)) AND (e.pair_low IS NULL OR NOT EXISTS(SELECT FROM eligible same_pair WHERE same_pair.pair_low=e.pair_low AND same_pair.pair_high=e.pair_high AND (same_pair.created_at,same_pair.id)<(e.created_at,e.id))) AND p.status IN ('waiting_model','waiting_route')`
+ WHERE ($4='' OR e.pack=(SELECT pack FROM seed)) AND ($4<>'verify' OR e.priority=(SELECT priority FROM seed)) AND ($4<>'verify' OR e.kind=(SELECT kind FROM seed)) AND (e.pair_low IS NULL OR NOT EXISTS(SELECT FROM eligible same_pair WHERE same_pair.pair_low=e.pair_low AND same_pair.pair_high=e.pair_high AND (same_pair.created_at,same_pair.id)<(e.created_at,e.id))) AND p.status IN ('waiting_model','waiting_route')`
 	query += ` ORDER BY (e.target_id=NULLIF($5,'')::uuid) DESC NULLS LAST,e.priority,CASE WHEN $4='artist_web' THEN e.artist_id END,e.created_at,e.id LIMIT CASE WHEN $4='local' THEN NULL ELSE $2::int END`
 	rows := "curation_pending_items"
 	if conversation != "" {
@@ -192,7 +192,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
  claim_source_recovery_at=CASE WHEN next_attempt_at IS NOT NULL THEN NULL ELSE claim_source_recovery_at END,
  item_tool_calls=CASE WHEN reset_item_usage_on_claim THEN 0 ELSE item_tool_calls END,
  item_tokens=CASE WHEN reset_item_usage_on_claim THEN 0 ELSE item_tokens END,
- source_retry_count=CASE WHEN reset_item_usage_on_claim OR $4='select' THEN 0 ELSE source_retry_count END,reset_item_usage_on_claim=false
+ source_retry_count=CASE WHEN reset_item_usage_on_claim THEN 0 ELSE source_retry_count END,reset_item_usage_on_claim=false
  WHERE id IN (SELECT id FROM picked) RETURNING *)`
 		rows = "claimed"
 	} else {

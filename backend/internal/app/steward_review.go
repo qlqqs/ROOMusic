@@ -139,7 +139,7 @@ func reviewArtistIdentityInput(ctx context.Context, db *sql.DB, input json.RawMe
 	var artistID string
 	var evidence json.RawMessage
 	err := db.QueryRowContext(ctx, `SELECT COALESCE(o.redirect_artist_id,p.artist_id)::text,
-   jsonb_build_object('names',p.evidence->'names','albums',p.evidence->'albums','tracks',p.evidence->'tracks','gaps',p.evidence->'gaps')
+   jsonb_build_object('names',p.evidence->'names','albums',p.evidence->'albums','tracks',p.evidence->'tracks')
    FROM curation_pending_items p LEFT JOIN artist_overrides o ON o.artist_id=p.artist_id
    WHERE p.id=$1 AND p.kind='artist_identity'`, in.ItemID).Scan(&artistID, &evidence)
 	if errors.Is(err, sql.ErrNoRows) {

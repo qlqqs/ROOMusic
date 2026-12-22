@@ -77,9 +77,6 @@ func (r *ExceptionResolver) Accept(ctx context.Context, id, actor, requestID str
 	}
 	defer r.accepting.Delete(e.ID)
 	if !e.CanAccept {
-		if e.Status == "open" {
-			return e, operations.Conflict("nothing_to_apply", i18n.T("此建议没有可采纳的修改。", "This suggestion has no changes to adopt."))
-		}
 		return e, decidedException()
 	}
 	ctx = curation.WithSuggestionDecision(ctx, id, actor, false)

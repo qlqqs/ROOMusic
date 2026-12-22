@@ -272,10 +272,10 @@ func (m *scaleMeasurement) runRound(f scaleFixture, localBatchPeers int) {
 		}
 		return fmt.Sprint(k), e
 	})
-	for _, kind := range []string{"local", "select", "verify", "rejudge", "artist_web"} {
+	for _, kind := range []string{"local", "verify", "rejudge", "artist_web"} {
 		measure("PeekModelKind/"+kind, func(ctx context.Context) (string, error) {
 			p, e := w.PeekModelKind(curation.WithArtistWebActor(ctx, f.adminID), now, 4, kind, []string{})
-			if e == nil && kind != "select" && len(p) == 0 {
+			if e == nil && len(p) == 0 {
 				t.Fatalf("夹具没有可预览的 %s 项", kind)
 			}
 			return fmt.Sprintf("%d 项", len(p)), e
