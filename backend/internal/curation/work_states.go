@@ -157,7 +157,7 @@ type PendingItem struct {
 	ClaimSourceRecoveryAt                                   *time.Time `json:"-"`
 	ItemToolCalls                                           int
 	ItemTokens                                              int64
-	Attempts, ReviewRetries                                 int
+	Attempts                                                int
 	SourceRetryCount                                        int `json:"-"`
 	ShelvedReason                                           *string
 	ID, TargetType, TargetID, ArtistID, Kind, Status, Route string

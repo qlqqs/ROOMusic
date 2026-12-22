@@ -180,7 +180,7 @@ func matchConflict(code string) error {
 	return operations.Conflict(code, i18n.T("所选外部信息与本地曲目或已有对应冲突。", "The selected external information conflicts with local tracks or existing matches."))
 }
 
-func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.CurationEvidence, id string, snapshot MatchSnapshot) (MatchResult, error) {
+func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.CurationEvidence, id string) (MatchResult, error) {
 	e.Compilation = curation.CompilationEvidence(e)
 	switch kind {
 	case "recording_match":
@@ -219,7 +219,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		if release.ID != id {
 			return r, matchConflict("external_id_mismatch")
 		}
-		c := modelAlbumComparison(e, release, snapshot)
+		c := modelAlbumComparison(e, release, MatchSnapshot{})
 		if slices.Contains(c.conflicts, "position_conflict") || slices.ContainsFunc(c.pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
 			return r, matchConflict("position_conflict")
 		}
@@ -241,7 +241,6 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		if !c.countEqual || len(c.pairs) == 0 {
 			return r, matchConflict("track_count")
 		}
-		r.Snapshot = snapshot
 		r.Verification, err = m.verifyAlbum(ctx, e, release, c)
 		if err != nil {
 			return r, err

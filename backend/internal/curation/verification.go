@@ -447,7 +447,7 @@ type verificationWrite struct {
 func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
 	manual := v.actor != ""
 	if v.decisionFingerprint == "" {
-		if err := CheckMatchItem(ctx, tx, v.item, v.item.ConversationID, manual); err != nil {
+		if err := CheckMatchItem(ctx, tx, v.item, v.item.ConversationID, false); err != nil {
 			return err
 		}
 	}

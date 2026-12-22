@@ -466,7 +466,7 @@ func TestPostgreSQL整理观察建议的改动字段保持数组(t *testing.T) {
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_model_exceptions`)
 }
 
-func TestPostgreSQL整理第二档按本地艺人打包(t *testing.T) {
+func TestPostgreSQL整理领取不含旧识别项(t *testing.T) {
 	f := newSchedulerFixture(t)
 	releaseIDs := []string{f.a}
 	for _, spec := range []groupedRelease{
@@ -481,7 +481,7 @@ func TestPostgreSQL整理第二档按本地艺人打包(t *testing.T) {
 		modelRouteFixture(t, f, f.pending(t, id), "")
 	}
 	conversation := modelConversation(t, f.curationFixture)
-	items, err := f.writer.ClaimModelKind(t.Context(), conversation, f.clock.options().Now(), 5, []string{"release"}, "select", "")
+	items, err := f.writer.ClaimModelKind(t.Context(), conversation, f.clock.options().Now(), 5, []string{"release"}, "", "")
 	requireCurationOK(t, err)
 	if len(items) != 0 {
 		t.Fatalf("规则 111 不再领取历史识别批次：%+v", items)

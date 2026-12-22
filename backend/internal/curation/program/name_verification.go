@@ -238,7 +238,7 @@ func (m *ModelMatcher) currentNameCandidate(ctx context.Context, e catalog.Curat
 		kind, id = "recording_match", e.Tracks[0].ExternalID
 	}
 	if id != "" {
-		match, err := m.readMatch(ctx, kind, e, id, MatchSnapshot{})
+		match, err := m.readMatch(ctx, kind, e, id)
 		if err != nil {
 			if slices.Contains([]string{"track_count", "position_conflict", "media_count_mismatch"}, failureCode(err)) || errors.Is(err, sources.ErrNotFound) {
 				return nil, nil
@@ -389,9 +389,9 @@ func (m *ModelMatcher) RefreshMatchNames(ctx context.Context, id string) error {
 	}
 	var match MatchResult
 	if e.ExternalID != "" {
-		match, err = m.readMatch(ctx, "release_match", e, e.ExternalID, MatchSnapshot{})
+		match, err = m.readMatch(ctx, "release_match", e, e.ExternalID)
 	} else if len(e.Tracks) == 1 && e.Tracks[0].ExternalID != "" {
-		match, err = m.readMatch(ctx, "recording_match", e, e.Tracks[0].ExternalID, MatchSnapshot{})
+		match, err = m.readMatch(ctx, "recording_match", e, e.Tracks[0].ExternalID)
 	} else if e.ReleaseGroupMatchID != "" {
 		g, readErr := m.sources.ReleaseGroupDetails(ctx, "musicbrainz", e.ReleaseGroupMatchID)
 		err = readErr

@@ -103,7 +103,7 @@ func (a adapter) previewIdentity(ctx context.Context, c tool.Caller, raw json.Ra
 	for _, change := range plan.Changes {
 		p.Changes = append(p.Changes, tool.Change{Field: change.Field, Before: change.Before, After: change.After})
 	}
-	_, proof, err := artistPageEvidence(ctx, run, item, in.Basis.Citations)
+	proof, err := artistPageEvidence(ctx, run, item, in.Basis.Citations)
 	if err != nil {
 		if !missingPageEvidence(err) {
 			return p, toolError(err)
@@ -138,7 +138,7 @@ func (a adapter) resolveIdentity(ctx context.Context, c tool.Caller, raw json.Ra
 		return nil, toolError(err)
 	}
 	if item.ArtistWebGeneration != nil {
-		_, proof, err := artistPageEvidence(ctx, run, item, in.Basis.Citations)
+		proof, err := artistPageEvidence(ctx, run, item, in.Basis.Citations)
 		if err != nil {
 			return nil, toolError(err)
 		}

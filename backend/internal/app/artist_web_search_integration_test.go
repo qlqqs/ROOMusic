@@ -172,7 +172,7 @@ func (f *artistWebSearchFixture) pendingArtist(t *testing.T, artist, name string
 		f.markArtistReleasesRecognized(t, artist)
 	}
 	evidence, err := json.Marshal(map[string]any{
-		"names": []string{name}, "albums": []any{}, "tracks": []string{}, "gaps": map[string]bool{"image": true, "bio": true},
+		"names": []string{name}, "albums": []any{}, "tracks": []string{},
 	})
 	requireCurationOK(t, err)
 	requireCurationOK(t, curation.UpsertPendingItem(t.Context(), f.application.database, curation.PendingItem{

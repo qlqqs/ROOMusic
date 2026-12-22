@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"html"
 	"maps"
 	"os"
 	"slices"
@@ -86,12 +85,12 @@ type wireMessage struct {
 	Content            json.RawMessage
 }
 type turn struct {
-	model, user, result    string
-	system                 string
-	pendingResult, baseURL string
-	curation               string
-	tools                  []string
-	nativeSearch           bool
+	model, user, result string
+	system              string
+	baseURL             string
+	curation            string
+	tools               []string
+	nativeSearch        bool
 }
 
 func (input modelInput) turn() turn {
@@ -141,9 +140,6 @@ func (input modelInput) turn() turn {
 		}
 		if _, body, found := strings.Cut(t.user, `<roomusic-source type="curation_pending" trust="untrusted">`); found {
 			t.curation, _, _ = strings.Cut(body, "</roomusic-source>")
-		}
-		if strings.HasPrefix(strings.TrimSpace(t.result), `<roomusic-source kind="tool" name="read_pending_items">`) {
-			t.pendingResult = t.result
 		}
 	}
 	return t
@@ -205,15 +201,6 @@ func (s script) reply(t turn) reply {
 		}
 		if response := s.curationReply(t); response.Text != "" || len(response.Calls) > 0 {
 			return response
-		}
-	}
-
-	if slices.Contains(t.tools, "read_pending_items") && strings.Contains(t.user, "read_pending_items") && t.result == "" {
-		return reply{Calls: []call{{"read_pending_items", object{}}}}
-	}
-	if slices.Contains(t.tools, "resolve_release_match") && t.result != "" {
-		if calls := s.pendingCalls(t); len(calls) > 0 {
-			return reply{Calls: calls}
 		}
 	}
 	return reply{Text: "这是 ROOMusic 外部接口 mock 的合成回复。"}
@@ -317,36 +304,16 @@ func localReply(t turn) reply {
 type pendingItem struct {
 	ID       string `json:"item_id"`
 	Kind     string `json:"kind"`
-	Evidence struct {
-		Names         []string
-		Title, Artist string
-		Gaps          struct{ Image, Bio bool }
-		Tracks        json.RawMessage
-	}
-	Candidates []struct {
-		ID string `json:"external_id"`
-	}
+	Evidence struct{ Names []string }
 }
 
+// 联网认艺人依次搜索、读页、提交；其余带工具的整理没有合成资料，直接搁置。
 func (s script) curationReply(t turn) reply {
 	var items []pendingItem
 	if json.Unmarshal([]byte(t.curation), &items) != nil || len(items) == 0 {
 		return reply{}
 	}
-	if len(t.tools) == 0 {
-		decisions := make([]object, 0, len(items))
-		for _, item := range items {
-			d := object{"item_id": item.ID, "decision": "upgrade"}
-			if len(item.Candidates) > 0 && item.Candidates[0].ID != "" {
-				d["decision"], d["external_id"] = "select", item.Candidates[0].ID
-			}
-			decisions = append(decisions, d)
-		}
-		raw, _ := json.Marshal(object{"items": decisions})
-		return reply{Text: string(raw)}
-	}
 	item := items[0]
-	abandon := reply{Calls: []call{{"shelve_pending_item", object{"item_id": item.ID, "reason": "合成样例没有可核实的资料。"}}}}
 	if slices.Contains(t.tools, "web_search") && item.Kind == "artist_identity" && len(item.Evidence.Names) > 0 {
 		switch {
 		case t.result == "":
@@ -354,80 +321,13 @@ func (s script) curationReply(t turn) reply {
 		case strings.Contains(t.result, `name="web_search"`):
 			return reply{Calls: []call{{"fetch_page", object{"url": t.baseURL + "/searxng/artists/coast"}}}}
 		case strings.Contains(t.result, `name="fetch_page"`):
-			return reply{Calls: s.artistCalls(t.baseURL, item.ID, item.Evidence.Gaps.Image, item.Evidence.Gaps.Bio)}
-		}
-	}
-	if slices.Contains(t.tools, "search_music_metadata") {
-		entity, title := "release", item.Evidence.Title
-		if item.Kind == "recording_match" {
-			entity = "recording"
-			var tracks []struct{ Title string }
-			if json.Unmarshal(item.Evidence.Tracks, &tracks) == nil && len(tracks) > 0 {
-				title = tracks[0].Title
-			}
-		}
-		switch {
-		case t.result == "" && title != "":
-			return reply{Calls: []call{{"search_music_metadata", object{"entity": entity, "query": title}}}}
-		case strings.Contains(t.result, `name="search_music_metadata"`):
-			_, body, _ := strings.Cut(t.result, ">")
-			var data struct{ Results []struct{ MBID string } }
-			if json.Unmarshal([]byte(html.UnescapeString(strings.TrimSuffix(body, "</roomusic-source>"))), &data) == nil && len(data.Results) > 0 {
-				return reply{Calls: []call{{"get_music_metadata", object{"entity": entity, "mbid": data.Results[0].MBID}}}}
-			}
-		case strings.Contains(t.result, `name="get_music_metadata"`):
-			_, body, _ := strings.Cut(t.result, ">")
-			var data struct{ Metadata struct{ MBID string } }
-			if json.Unmarshal([]byte(html.UnescapeString(strings.TrimSuffix(body, "</roomusic-source>"))), &data) == nil && data.Metadata.MBID != "" {
-				return reply{Calls: []call{{"resolve_release_match", object{"item_id": item.ID, "external_id": data.Metadata.MBID, "basis": object{"note": "已读取合成外部资料。"}}}}}
-			}
+			return reply{Calls: s.artistCalls(t.baseURL, item.ID)}
 		}
 	}
 	if t.result != "" {
 		return reply{Text: "处理完成。"}
 	}
-	if slices.Contains(t.tools, "submit_verification") && strings.HasPrefix(item.Kind, "verify_") {
-		return reply{Calls: []call{{"submit_verification", object{"item_id": item.ID, "verdict": "uncertain", "reason": "合成样例没有指定核对结论。"}}}}
-	}
-	return abandon
-}
-
-func (s script) pendingCalls(t turn) []call {
-	result := strings.TrimSpace(t.result)
-	searched := strings.HasPrefix(result, `<roomusic-source kind="tool" name="web_search">`)
-	if searched {
-		result = strings.TrimSpace(t.pendingResult)
-	}
-	// 管家把不可信的工具结果包在来源标签内，并转义标签中的文本。
-	if strings.HasPrefix(result, `<roomusic-source kind="tool" name="read_pending_items">`) {
-		_, body, _ := strings.Cut(result, ">")
-		result = html.UnescapeString(strings.TrimSuffix(body, "</roomusic-source>"))
-	}
-	var items []pendingItem
-	if json.Unmarshal([]byte(result), &items) != nil {
-		return nil
-	}
-	var calls []call
-	for _, item := range items {
-		if item.ID == "" {
-			continue
-		}
-		if item.Kind == "artist_identity" {
-			if !searched && slices.Contains(t.tools, "web_search") && len(item.Evidence.Names) > 0 {
-				return []call{{"web_search", object{"q": strings.Join(item.Evidence.Names, " ")}}}
-			}
-			if slices.Contains(t.tools, "resolve_artist_identity") {
-				calls = append(calls, s.artistCalls(t.baseURL, item.ID, item.Evidence.Gaps.Image, item.Evidence.Gaps.Bio)...)
-			}
-			continue
-		}
-		if len(item.Candidates) > 0 && item.Candidates[0].ID != "" {
-			calls = append(calls, call{"resolve_release_match", object{"item_id": item.ID, "external_id": item.Candidates[0].ID, "basis": object{"note": "使用合成候选核对发行。"}}})
-		} else if slices.Contains(t.tools, "shelve_pending_item") {
-			calls = append(calls, call{"shelve_pending_item", object{"item_id": item.ID, "reason": "合成样例没有发行候选。"}})
-		}
-	}
-	return calls
+	return reply{Calls: []call{{"shelve_pending_item", object{"item_id": item.ID, "reason": "合成样例没有可核实的资料。"}}}}
 }
 
 func (s script) judgeReply(t turn) reply {

@@ -24,21 +24,22 @@ func missingPageEvidence(err error) bool {
 	return false
 }
 
-func artistPageEvidence(ctx context.Context, run *curation.ModelRun, item curation.PendingItem, urls []string) ([]string, []curation.VerificationCitation, error) {
+// artistPageEvidence 从本项读过的出处页摘出提及本地艺人名的片段。
+func artistPageEvidence(ctx context.Context, run *curation.ModelRun, item curation.PendingItem, urls []string) ([]curation.VerificationCitation, error) {
 	if run.EvidencePage == nil {
-		return nil, nil, operations.Conflict("no_evidence", i18n.T("需要本项读取的出处页", "Provide a source page read for this item"))
+		return nil, operations.Conflict("no_evidence", i18n.T("需要本项读取的出处页", "Provide a source page read for this item"))
 	}
 	var local struct {
 		Names []string `json:"names"`
 	}
 	if err := json.Unmarshal(item.Evidence, &local); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	proof := make([]curation.VerificationCitation, 0, len(urls))
 	for _, ref := range urls {
 		content, _, err := run.EvidencePage(ctx, item.ID, ref)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		text := []rune(content)
 		lower := strings.ToLower(content)
@@ -51,10 +52,9 @@ func artistPageEvidence(ctx context.Context, run *curation.ModelRun, item curati
 			}
 		}
 		if start < 0 {
-			return nil, nil, operations.Conflict("no_evidence", i18n.T("出处未提及该艺人", "The source does not mention this artist"))
+			return nil, operations.Conflict("no_evidence", i18n.T("出处未提及该艺人", "The source does not mention this artist"))
 		}
 		proof = append(proof, curation.VerificationCitation{URL: ref, Quote: string(text[max(0, start-500):min(len(text), start+1500)])})
 	}
-
-	return local.Names, proof, nil
+	return proof, nil
 }

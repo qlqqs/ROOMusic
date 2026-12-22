@@ -348,14 +348,27 @@ func TestPostgreSQLSampledModelMatchJointCredit(t *testing.T) {
 	}
 }
 
-// legacyModelPlan 按旧版模型提交的计划写法生成匹配计划，用来造出库里已有的模型对应。
+// legacyModelPlan 按旧版模型提交带录音抽样快照的写法生成发行组计划，用来造出库里已有的模型对应。
 func legacyModelPlan(t *testing.T, m *ModelMatcher, item curation.PendingItem, externalID string, snapshot MatchSnapshot) MatchPlan {
 	t.Helper()
 	ctx := t.Context()
 	e, err := m.evidence(ctx, m.db, item.TargetID)
 	requirePendingRefreshOK(t, err)
-	match, err := m.readMatch(ctx, item.Kind, e, externalID, snapshot)
+	e.Compilation = curation.CompilationEvidence(e)
+	finder, _ := m.sources.ReleaseFinder("musicbrainz")
+	release, err := finder.ReleaseByID(ctx, externalID)
 	requirePendingRefreshOK(t, err)
+	c := modelAlbumComparison(e, release, snapshot)
+	match := newMatch("album", "model")
+	match.FoundViaHint, match.Snapshot = true, snapshot
+	match.Verification, err = m.verifyAlbum(ctx, e, release, c)
+	requirePendingRefreshOK(t, err)
+	match.AcceptedDifferences = match.Verification.AcceptedDifferences
+	c.accepted = match.AcceptedDifferences
+	if !c.groupOnly() {
+		t.Fatalf("旧版模型计划只造发行组对应，实际比对 %+v", c)
+	}
+	match = groupMatch(match, []sources.Release{release}, "structure")
 	requirePendingRefreshOK(t, supplementGroup(ctx, m.sources, "musicbrainz", &match))
 	p, err := planMatch(ctx, m.db, e, match)
 	requirePendingRefreshOK(t, err)
