@@ -435,7 +435,14 @@ var apiEnums = map[string]enumEntry{
 		sources: []enumSource{enumAssigned{pkg: "catalog/internal/artistgraph", field: "Role"}, enumCheck{"track_credits", "role"}},
 		covered: map[string]string{"catalog/internal/artistgraph.trackRoleSources: c.Role": "曲目署名角色，由迁移约束 track_credits.role 补上"},
 	},
-	"search_match_role": {sources: []enumSource{enumCase{pkg: "catalog/internal/searchindex", function: "appendCredit", tag: "role"}}},
+	"search_match_role": {
+		sources: []enumSource{
+			enumCase{pkg: "catalog/internal/searchindex", function: "appendCredit", tag: "role"},
+			// 命中艺人时角色就是字段名，两种查询各写一处。
+			enumSQL{pkg: "catalog", function: "pageSQL", column: "b.field"},
+			enumSQL{pkg: "catalog", function: "normalizedPageSQL", column: "d.field"},
+		},
+	},
 
 	// ---- 外部资料来源 ----
 	"artist_image_source": {
