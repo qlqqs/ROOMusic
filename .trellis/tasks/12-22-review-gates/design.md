@@ -7,7 +7,8 @@
 **后端导出**：`backend/internal/app/api_enums_test.go` 的 `TestAPIEnums`，不连数据库。来源的种类、源码索引与收集器单测分别在 `api_enums_sources_test.go`、`api_enums_text_test.go`、`api_enums_index_test.go`、`api_enums_collect_test.go`，平时只改名称表。
 
 - 一张表：对外名称 → 取值来源。来源的优先顺序：现有的取值函数（多在 `apicontract`）→ 按类型名或前缀从源码读常量 → 用语法树收集字面量（含 SQL 文本里的 `THEN '…'`、`ELSE '…'`）→ 最后才补常量。新增取值自动进清单，不靠人记得。
-- 来源写错、收到 0 个值、遇到看不懂的写法都失败，免得清单悄悄变短。
+- 来源写错、收到 0 个值、遇到看不懂的写法都失败，免得清单悄悄变短。多出来的取值写明来自哪个文件或哪张表。
+- 迁移约束只认单独限定一列取值的写法；同一条约束还带别的条件时不当作取值清单，否则后加的组合约束会让清单误报缺值。
 - 结果与 `internal/app/testdata/api-enums.json` 比对，更新用 `ROOMUSIC_UPDATE_API_SAMPLES=1`。文件放在 `api-samples/` 外面：那里的每个文件都要对应一个响应样本。
 
 **前端核对**：`frontend/src/test/api-enums.test.ts`
@@ -49,7 +50,7 @@
 - 读迁移得到现存的表，用语法树读非测试 Go 源码里的字符串（含拼接），找 `INSERT INTO`、`UPDATE … SET`、`DELETE FROM`、`MERGE INTO`、`TRUNCATE`。
 - 归属按顶层能力包划分，`catalog/ingest`、`catalog/governance` 这类子能力单列。
 - `sharedTables`：由一个以上能力写的表，写明负责方，其余写入方各一句理由，共 47 张。多一个、少一个写入方都失败。
-- `dynamicTableWrites`：表名靠拼接得到的写语句，按“包.函数”登记，共 16 处。同类新增也失败。
+- `dynamicTableWrites`：表名靠拼接得到的写语句，按“包.函数”登记写到哪些表和理由，共 16 处，这些表与其他写语句一起核对归属。同类新增也失败。
 
 ## 三、前端边界
 

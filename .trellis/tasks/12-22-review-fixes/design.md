@@ -24,11 +24,20 @@
 - `apply` 在 `z.Stream == nil` 时 `Stop` 被拒：当作已停。
 - 轮询（`output_poll.go`）不改。
 
+- `push` 推的是下一条流时，被拒后按它的 `seq` 报 `stream_lost`，再让会话退回播完的当前流：`seq`、`path`、播放位置还原，`ended` 为真，被拒的 `seq` 记进 `invalidNextSeq`、地址记进 `retiredPaths`。播放区换来新的下一条流后走 `ended` 分支，只推它。否则下一轮会发现 `seq` 对不上，把播完的当前流重推一遍。末尾“晋升没成功”那一段的退回写法与此相同，合成一处。
+- `push` 被拒后设 `o.retry = time.After(1 秒)`。到点前 `push` 直接返回、`step` 不轮询（Sonos 轮询会把设备上还没换掉的地址当成外部控制）；`run` 照 `fileReady` 加一个分支，到点后清空并 `step(false)`。不隔开的话，4 次推流挤在一瞬间，设备刚停下或刚唤醒的短暂拒绝就会让播放停掉。
+- `apply` 里恢复播放（`Play`）被拒不等 1 秒，立即重新推流。
+
 **Sonos（`output_sonos.go`）**：`syncVolume` 里 `SetVolume` 被拒记日志并把 `n.volume` 记成这个值，`GetVolume` 被拒跳过本次读回；主房间与成员一致。推流走 UPnP 的 `push`，不另写。
 
-**Cast（`cast/output.go`）**：`setVolume`、`control("PAUSE")` 被拒只记日志；`control("PLAY")`、`LAUNCH`、`LOAD` 被拒时设好 `s.path`、`s.seq` 后报 `stream_lost`。`IDLE/ERROR` 的现有处理不变。
+**Cast（`cast/output.go`）**
 
-**AirPlay（`output_airplay.go`、`airplay_group_members.go`、`airplay/metadata.go`）**：音量被拒记日志并记下已试的值；曲目信息对所有拒绝状态放行，不再只列 405、415、451、501。组成员的音量走同一判断。
+- `setVolume` 被拒只记日志；`control("PLAY")`、`LAUNCH`、`LOAD` 被拒时设好 `s.path`、`s.seq` 后报 `stream_lost`。
+- `PAUSE` 被拒：回报暂停，改发 `STOP` 并清掉会话里的媒体，继续时重新加载。只记日志的话界面显示已暂停、设备一直出声，而且每 5 秒重发一次。清媒体与 `z.Stream == nil` 时的写法合成一处。
+- 断的是还没接上的下一条流时（`LAUNCH`、`LOAD` 被拒，或加载后 `IDLE/ERROR`），报完退回播完的当前流：`seq` 与播放位置还原，状态 `FINISHED`，下一轮只加载新的下一条流。退回写在 `streamLost` 一处，`IDLE/ERROR` 也改用它。
+- `LAUNCH`、`LOAD` 被拒后同样隔 1 秒再加载，写法同 UPnP 的 `retry`。
+
+**AirPlay（`output_airplay.go`、`airplay_group_members.go`、`airplay/metadata.go`）**：音量被拒记日志并记下已试的值；曲目信息对所有拒绝状态放行，不再只列 405、415、451、501。组成员的音量走同一判断。重建会话时恢复音量与曲目信息的两处（`sender.go` 的 `restoreControls`、`clock.go` 的 `installNTP`）合成一个函数，音量被拒记日志后继续。曲目信息被拒不记日志：每首都发，不支持的接收端会一直拒。
 
 播放区侧不改：连续 3 次续流失败后变成“暂时无法播放”的逻辑已有（`zones/render_events.go` 的 `resumeStream`）。
 
@@ -41,7 +50,7 @@
 `discovery.refresh`：
 
 - 单张网卡 `open` 失败：记警告并继续；同一张网卡在恢复或消失之前只记一次。
-- 循环结束后如果有网卡、但一个单播套接字都没有，返回第一个错误。
+- 循环结束后如果有网卡、但一个单播套接字都没有，返回第一个错误。有局域网网卡时，只绑上回环地址不算绑上。
 - 广播套接字绑不上仍返回错误。没有它收不到播放器的发现请求。
 
 `registry.serve` 与 `Start` 的错误处理不变，端口占用的状态仍由返回的错误决定。

@@ -83,6 +83,13 @@
   - `library`：`candidateSignature`、`persistStagedCandidates`，`parser` 的 `parseCue`、`ParseCueDocument`、`AudioDuration`、`oggAudioFingerprint`、`parseM4AAtoms`；
   - `dspsettings/irload` 的 `ParseZIP`。
 
+独立审查后补清的残留：
+
+- `curation/pending_items.go` 领取语句里 `select` 的条件；`curation/program` 的 `checkGroupCandidate` 走不到的读取分支、`readMatch` 恒为空的 `snapshot` 参数。
+- `curation/model/exceptions.go` 采纳时走不到的 `open` 分支；`curation/model_exceptions.go` 的 `submit_verification` 分支；`curation/verification.go` 恒为假的 `manual`；`PendingItem.ReviewRetries`。
+- `curation/stewardtools/media_evidence.go` 只剩艺人身份在用，改名并去掉没人用的返回值；假上游里已删除的 `submit_artist_media` 场景。
+- 前端：`RecoveryAction` 的“重新查询”分支、插件停用原因的重复写法、几条没人用的文案。
+
 后续候选（本轮不做，都要先确认旧数据或改评分口径）：
 
 - `modelKindSQL` 的 `select` 分类：旧识别项仍计入“识别”数目，删掉会改队列计数接口。
