@@ -538,8 +538,7 @@
     "source_unavailable",
     "waiting_for_fingerprint",
     "waiting_for_scan",
-    "waiting_for_stability",
-    "waiting_retry"
+    "waiting_for_stability"
   ],
   "program_queue_state": [
     "disabled",
