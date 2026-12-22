@@ -389,6 +389,20 @@ describe("播放栏、全屏、队列与信号路径", () => {
       expect(seeks()).toHaveLength(2);
     });
 
+    it("按住方向键时失去焦点（切到别的窗口）收不到松键：按预览位置定位一次", async () => {
+      const range = await seekSlider();
+      range.focus();
+      fireEvent.keyDown(range, { key: "ArrowRight" });
+      fireEvent.keyDown(range, { key: "ArrowRight", repeat: true });
+      expect(range.value).toBe("10");
+      fireEvent.blur(range);
+      await waitFor(() => expect(seeks()).toEqual([{ command: "seek", position_seconds: 10 }]));
+      fireEvent.focus(range);
+      fireEvent.blur(range);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(seeks()).toHaveLength(1);
+    });
+
     it("Home、End 等其余改值立即定位，不等松键", async () => {
       const range = await seekSlider();
       fireEvent.keyDown(range, { key: "End" });

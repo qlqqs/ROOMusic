@@ -217,9 +217,10 @@ export class ZoneStore {
       this.announced.set(zone.zoneId, event.seq);
       this.deps.onZoneEvent?.(zone);
     }
-    // 状态里的 queue_revision 比手里的新，而增量没有到（或解不了）：重读。增量先于状态到达，所以这里只补漏。
+    // 手里没有队列（首次读取失败），或状态里的 queue_revision 比手里的新而增量没有到（或解不了）：重读。增量先于状态到达，所以这里只补漏。
+    if (!this.watched.has(zone.zoneId)) return;
     const held = this.state.queues.get(zone.zoneId);
-    if (this.watched.has(zone.zoneId) && held !== undefined && held.queueRevision < zone.queueRevision) this.reloadQueue(zone.zoneId);
+    if (held === undefined ? !this.reloading.has(zone.zoneId) : held.queueRevision < zone.queueRevision) this.reloadQueue(zone.zoneId);
   }
 
   private setQueue(queue: ZoneQueue): void {
@@ -247,7 +248,7 @@ export class ZoneStore {
         if (marker.again || (zone !== undefined && zone.queueRevision > queue.queueRevision)) this.reloadQueue(zoneId);
       },
       () => {
-        // 读不到就留着旧的：下一次状态变化或重连的快照会再触发。
+        // 读不到就留着旧的（没有旧的就先空着）：下一次状态变化或重连的快照会再触发。
         this.reloading.delete(zoneId);
       },
     );

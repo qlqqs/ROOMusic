@@ -69,8 +69,9 @@
 ```
 
 - 图片、简介的撤销记录里 `from`、`to` 已对调，同一写法读起来就是恢复；对应记录撤销时 `links` 仍是原操作加的，要按“去掉”写（与 `external_link` 相同）。
-- `type` 解码成任意文字（有长度上限），已知类型仍用 `OPERATION_TYPES` 做名称表；不认识的显示“其他操作”。
-- 不认识的 `changes.kind` 解码成 `null`，沿用现有的“无法显示详情”。
+- 新增解码原语 `oneOfOrOther`：不认识的取值写成 `other`。`type` 用它解码，不认识的显示“其他操作”；名称表仍由类型检查保证齐全。
+- `changes` 按 `kind` 查解码器表；不认识的 `kind` 解码成 `null`，沿用现有的“无法显示修改内容”。
+- 撤销记录的名称改成按 `kind` 的完整表；撤销记录带原操作内容的种类集中在一处（`undoneContentKinds`）。
 - 撤销确认框的 `titles` 补三种；缺的仍退到 `rtDefault`。
 
 ### R3 没有标签页锁时的接替
@@ -102,7 +103,7 @@
 
 ### R8 结束原因
 
-`reason` 解码成任意文字；`endReasons` 保留为已知清单，加 `item_limit`。显示：`item_limit` 用“已达到单项用量上限”；没有 `reason` 仍是保存失败；其他不认识的不显示说明。
+`reason` 用 `oneOfOrOther` 解码；`endReasons` 保留为已知清单，加 `item_limit`。显示：`item_limit` 用“已达到单项用量上限”；没有 `reason` 仍是保存失败；其他不认识的不显示说明。
 
 ### R10 进度条
 

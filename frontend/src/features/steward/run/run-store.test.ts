@@ -101,6 +101,20 @@ describe("进行中的运行", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["单项用量用完", "item_limit", "item_limit"],
+    ["前端不认识的原因", "future_reason", "other"],
+  ])("以%s结束也是正常收到 done：不重新接回", async (_name, sent, reason) => {
+    const { steward, refresh, options } = setup();
+    steward.eventLogs.add(id);
+    await startRun({ conversationId: id, text: "你好", baseSequence: 0, ...options });
+    steward.runs[0]?.stream.send("done", { type: "done", seq: 3, step: 1, end: { reason: sent } });
+    steward.runs[0]?.stream.close();
+    await waitFor(() => expect(getRunSnapshot().ends.get(id)).toEqual({ kind: "done", end: { reason } }));
+    expect(steward.attaches).toHaveLength(0);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
   it("接回得到 204（服务端没有这次运行的事件）：以重读的落库内容为准，不记结束信息", async () => {
     const { steward, refresh, options } = setup();
     await startRun({ conversationId: id, text: "你好", baseSequence: 0, ...options });
