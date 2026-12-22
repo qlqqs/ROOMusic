@@ -246,7 +246,8 @@ func (o *outputSession) apply() error {
 		if volume, ok := o.Zones.ManagedOutputVolume(o.UserID, o.SessionID); ok {
 			desired := int(math.Round(volume * 100))
 			if desired != o.volume {
-				if err := o.Device.SetVolume(o.ctx, desired); err != nil {
+				// 被拒的值也记成已发送，同一个值不再重试。
+				if err := o.Device.SetVolume(o.ctx, desired); err != nil && !o.refused("SetVolume", err) {
 					return err
 				}
 				o.volume = desired
@@ -257,7 +258,7 @@ func (o *outputSession) apply() error {
 	if z.Stream == nil {
 		if o.path != "" {
 			if o.state != "STOPPED" {
-				if err := o.Device.Stop(o.ctx); err != nil {
+				if err := o.stop(); err != nil {
 					return err
 				}
 			}
@@ -287,21 +288,24 @@ func (o *outputSession) apply() error {
 			return o.report("ended", "paused", nil)
 		}
 		if o.needsStream {
-			fault := "stream_lost"
-			return o.report("fault", "paused", &fault)
+			return o.streamLost()
 		}
 		if o.state != "PLAYING" {
 			if err := o.Device.Play(o.ctx); err != nil {
-				return err
+				if !o.refused("Play", err) {
+					return err
+				}
+				return o.streamLost()
 			}
 			o.setState("PLAYING")
 			return o.report("status", "playing", nil)
 		}
 	} else if o.state == "PLAYING" {
-		if err := o.Device.Pause(o.ctx); err != nil {
+		paused, err := o.pause()
+		if err != nil {
 			return err
 		}
-		if o.Device.Capabilities.Pause {
+		if paused {
 			o.setState("PAUSED_PLAYBACK")
 		} else {
 			o.setState("STOPPED")
@@ -331,18 +335,21 @@ func (o *outputSession) push(stream *zones.Stream) error {
 		}
 		return nil
 	}
+	// 查询被拒当作没在播放；停止被拒照常推流。
 	state, err := o.Device.GetTransportInfo(o.ctx)
-	if err != nil {
+	if err != nil && !o.refused("GetTransportInfo", err) {
 		return err
 	}
 	if state == "PLAYING" || state == "TRANSITIONING" {
-		if err := o.Device.Stop(o.ctx); err != nil {
+		if err := o.stop(); err != nil {
 			return err
 		}
 	}
 	uri, metadata := o.resource(stream, info.Path)
-	if err := o.Device.SetAVTransportURI(o.ctx, uri, metadata); err != nil {
-		return err
+	setErr := o.Device.SetAVTransportURI(o.ctx, uri, metadata)
+	// 通信失败时不能记下这条流，否则下一轮不会重新推流。
+	if setErr != nil && !o.refused("SetAVTransportURI", setErr) {
+		return setErr
 	}
 	previousSeq, previousPath := o.seq, o.path
 	wasNext := o.zone.NextStream != nil && o.zone.NextStream.Seq == stream.Seq
@@ -354,8 +361,15 @@ func (o *outputSession) push(stream *zones.Stream) error {
 	o.seconds, o.lastRel = 0, 0
 	o.started = time.Time{}
 	o.useClock, o.needsStream = false, false
+	// 被拒时先记下这条流再报流中断：回报按 seq 匹配，不先记会被当成旧流的回报丢掉。
+	if setErr != nil {
+		return o.streamLost()
+	}
 	if err := o.Device.Play(o.ctx); err != nil {
-		return err
+		if !o.refused("Play", err) {
+			return err
+		}
+		return o.streamLost()
 	}
 	o.setState("PLAYING")
 	if err := o.report("status", "playing", nil); err != nil {
@@ -364,7 +378,7 @@ func (o *outputSession) push(stream *zones.Stream) error {
 	if o.SonosRooms != nil && (o.zone.Stream == nil || o.zone.Stream.Seq != stream.Seq) {
 		o.retiredPaths = map[string]bool{uri: true}
 		o.invalidNextSeq = stream.Seq
-		if err := o.Device.Stop(o.ctx); err != nil {
+		if err := o.stop(); err != nil {
 			return err
 		}
 		o.setState("STOPPED")
@@ -405,6 +419,47 @@ func (o *outputSession) report(kind, status string, fault *string) error {
 		o.zone = r.Zone
 	}
 	return err
+}
+
+// stop 在会话内停止渲染器；被拒当作已经停下，轮询读到仍在播放会改回来。
+func (o *outputSession) stop() error {
+	if err := o.Device.Stop(o.ctx); err != nil && !o.refused("Stop", err) {
+		return err
+	}
+	return nil
+}
+
+// pause 返回 true 表示设备已暂停、托管流保留；没有暂停能力或暂停被拒时改用停止并返回 false，继续时重新推流。
+func (o *outputSession) pause() (bool, error) {
+	if !o.Device.Capabilities.Pause {
+		return false, o.stop()
+	}
+	err := o.Device.Pause(o.ctx)
+	if err == nil {
+		return true, nil
+	}
+	if !o.refused("Pause", err) {
+		return false, err
+	}
+	return false, o.stop()
+}
+
+func (o *outputSession) streamLost() error {
+	fault := "stream_lost"
+	return o.report("fault", "paused", &fault)
+}
+
+// refused 在设备明确拒绝时记一条警告并返回 true，调用方按已执行或流中断继续；其他错误返回 false。
+func (o *outputSession) refused(action string, err error) bool {
+	if !Rejected(err) {
+		return false
+	}
+	module := "upnp"
+	if o.SonosRooms != nil {
+		module = "sonos"
+	}
+	o.Logger.Warn("设备拒绝了命令", "event", "devices.output.rejected", "module", module, "udn", o.Device.UDN, "action", action, "error", err)
+	return true
 }
 
 func (o *outputSession) streamInfo(seq int64) (zones.UPnPStreamInfo, error) {
@@ -451,12 +506,11 @@ func (o *outputSession) prepareNext() error {
 			if o.retiredPaths[current] {
 				return o.skipRetired()
 			}
-			if err := o.Device.Stop(o.ctx); err != nil {
+			if err := o.stop(); err != nil {
 				return err
 			}
 			o.setState("STOPPED")
-			lost := "stream_lost"
-			return o.report("fault", "paused", &lost)
+			return o.streamLost()
 		}
 	}
 	if next == nil || o.nextUnsupported || next.Seq == o.nextSeq || next.Seq == o.rejectedNextSeq {

@@ -3,6 +3,7 @@ package devices
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,7 @@ import (
 // 所有成员状态和时间线只由输出事件循环修改。每次握手有自己的发送队列，重连不重放旧包。
 type airplayGroup struct {
 	sonosReceiver     func(context.Context, Device) (airplay.Device, error)
+	logger            *slog.Logger
 	leader            airplayGroupSender
 	leaderID          string
 	config            airplay.SenderConfig
@@ -95,7 +97,7 @@ const airplayStartWindow = 3 * time.Second
 func newAirPlayGroup(p *airplayOutput, rate, bits int) *airplayGroup {
 	ctx, cancel := context.WithCancel(p.runContext())
 	g := &airplayGroup{
-		ctx: ctx, stop: cancel, leaderID: p.deviceID, config: p.senderConfig(rate, bits),
+		ctx: ctx, stop: cancel, leaderID: p.deviceID, config: p.senderConfig(rate, bits), logger: p.manager.logger,
 		borrow: p.borrow, sonosReceiver: p.sonosReceiver, publish: make(chan airplayState),
 		members: make(map[string]*airplayPeer), events: make(chan airplayMemberEvent, 8),
 		silence: make([]byte, rtp.FramesPerPacket*bits/4),

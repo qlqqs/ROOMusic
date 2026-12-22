@@ -29,6 +29,12 @@ func (e *ActionFault) Error() string {
 	return fmt.Sprintf("设备拒绝 %s（UPnP %s）", e.Action, e.Code)
 }
 
+// Rejected 判断设备是否明确回复不执行动作；断线、超时和不成形的回复都不算。
+func Rejected(err error) bool {
+	var fault *ActionFault
+	return errors.As(err, &fault)
+}
+
 type soapArgument struct {
 	XMLName xml.Name
 	Value   string `xml:",chardata"`

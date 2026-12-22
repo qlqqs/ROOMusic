@@ -1,0 +1,133 @@
+{
+  "body": {
+    "items": [
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "artist-curator"
+        },
+        "album": null,
+        "artist": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "邓丽君",
+          "redirect_artist_id": null,
+          "visible": true
+        },
+        "changes": {
+          "from": {
+            "height": 64,
+            "mime": "image/png",
+            "resource_id": "28e84b8f75db28325ebb4f49a70b634ae7900e53d717a46f1271dc5d8bfd8a8b.png",
+            "width": 64
+          },
+          "kind": "artist_manual_image",
+          "to": null
+        },
+        "created_at": "2026-01-01T00:00:03Z",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "origin": null,
+        "release": null,
+        "reverted_by": null,
+        "revertible": true,
+        "reverts": null,
+        "type": "artist_manual_image"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "artist-curator"
+        },
+        "album": null,
+        "artist": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "邓丽君",
+          "redirect_artist_id": null,
+          "visible": true
+        },
+        "changes": {
+          "from": null,
+          "kind": "artist_manual_bio",
+          "to": {
+            "lang": "zh",
+            "length": 11
+          }
+        },
+        "created_at": "2026-01-01T00:00:02Z",
+        "id": "00000000-0000-4000-8000-000000000004",
+        "origin": null,
+        "release": null,
+        "reverted_by": null,
+        "revertible": true,
+        "reverts": null,
+        "type": "artist_manual_bio"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "artist-curator"
+        },
+        "album": null,
+        "artist": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "邓丽君",
+          "redirect_artist_id": null,
+          "visible": true
+        },
+        "changes": {
+          "from": null,
+          "kind": "artist_manual_image",
+          "to": {
+            "height": 64,
+            "mime": "image/png",
+            "resource_id": "28e84b8f75db28325ebb4f49a70b634ae7900e53d717a46f1271dc5d8bfd8a8b.png",
+            "width": 64
+          }
+        },
+        "created_at": "2026-01-01T00:00:01Z",
+        "id": "00000000-0000-4000-8000-000000000005",
+        "origin": null,
+        "release": null,
+        "reverted_by": null,
+        "revertible": false,
+        "reverts": null,
+        "type": "artist_manual_image"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "artist-curator"
+        },
+        "album": null,
+        "artist": {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "name": "邓丽君",
+          "redirect_artist_id": null,
+          "visible": true
+        },
+        "changes": {
+          "kind": "artist_link",
+          "links": {
+            "musicbrainz": "00000000-0000-4000-8000-000000000006",
+            "wikidata": "Q900001"
+          },
+          "removed_bios": 1,
+          "removed_images": 1
+        },
+        "created_at": "2026-01-01T00:00:00Z",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "origin": null,
+        "release": null,
+        "reverted_by": null,
+        "revertible": true,
+        "reverts": null,
+        "type": "artist_link"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 4,
+      "total": 15
+    }
+  },
+  "status": 200
+}

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -283,7 +284,8 @@ func TestPostgreSQLCurationUnidentifiedConflict(t *testing.T) {
  AND object_id=$1 AND source='musicbrainz' AND external_id=$2`, f.a, choice.ExternalID)
 }
 
-func recordMatchDismissalSamples(t *testing.T, samples *apiSampleRecorder, f *programFixture, choice curation.MatchChoice) {
+// other 是另一张有冲突结论的发行，用来录整张发行的确认不匹配。
+func recordMatchDismissalSamples(t *testing.T, samples *apiSampleRecorder, f *programFixture, choice curation.MatchChoice, other string) {
 	t.Helper()
 	app := f.application
 	mustExec(t, app, `UPDATE users SET username='合成管理员' WHERE id=$1`, f.admin.id)
@@ -317,7 +319,33 @@ func recordMatchDismissalSamples(t *testing.T, samples *apiSampleRecorder, f *pr
 	requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &saved))
 	samples.record("curation/conflicts-dismissed", app.request(t, http.MethodGet, conflicts+"?state=dismissed", nil, &f.admin, nil), http.StatusOK)
 	samples.record("curation/match-results-dismissed", app.request(t, http.MethodGet, curationBase+"/releases/"+f.a+"/match-results", nil, &f.admin, nil), http.StatusOK)
+
+	// 操作记录：针对一个来源与针对整张发行的确认不匹配，以及两条撤销；这段之间不写其他操作，最新的几条就是它们。
+	whole := app.request(t, http.MethodPost, curationBase+"/releases/"+other+path, map[string]string{"scope": "release", "reason": "合成发行在所有来源都没有对应"}, &f.admin, idempotencyHeader(uuid.New()))
+	if whole.Code != http.StatusOK {
+		t.Fatalf("整张发行确认不匹配：%d %s", whole.Code, whole.Body)
+	}
+	var release struct {
+		OperationID string `json:"operation_id"`
+	}
+	requireCurationOK(t, json.Unmarshal(whole.Body.Bytes(), &release))
+	operations := func(name string, size int) []map[string]any {
+		t.Helper()
+		response := app.request(t, http.MethodGet, fmt.Sprintf("/api/v1/operations?page_size=%d", size), nil, &f.admin, nil)
+		samples.record(name, response, http.StatusOK)
+		var page struct{ Items []map[string]any }
+		requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &page))
+		return page.Items
+	}
+	if items := operations("operations/match-dismissals", 2); len(items) != 2 || items[0]["id"] != release.OperationID || items[1]["id"] != saved.OperationID {
+		t.Fatalf("操作列表应依次是整张发行与单个来源的确认不匹配：%v", items)
+	}
+	f.undo(t, release.OperationID)
 	f.undo(t, saved.OperationID)
+	if items := operations("operations/match-dismissals-reverted", 4); len(items) != 4 || items[0]["type"] != "revert" || items[1]["type"] != "revert" ||
+		items[2]["reverted_by"] == nil || items[3]["reverted_by"] == nil {
+		t.Fatalf("撤销后的操作列表不符：%v", items)
+	}
 }
 
 func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder) {

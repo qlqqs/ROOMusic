@@ -1,0 +1,134 @@
+{
+  "body": {
+    "items": [
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "合成管理员"
+        },
+        "album": null,
+        "artist": null,
+        "changes": {
+          "kind": "curation_match_dismissal",
+          "reason": "候选的信息不足以确认对应",
+          "snapshot_id": "00000000-0000-4000-8000-000000000002",
+          "source": "musicbrainz"
+        },
+        "created_at": "2026-01-01T00:00:03Z",
+        "id": "00000000-0000-4000-8000-000000000003",
+        "origin": null,
+        "release": {
+          "group_id": "00000000-0000-4000-8000-000000000004",
+          "id": "00000000-0000-4000-8000-000000000005",
+          "title": "Album A",
+          "visible": true
+        },
+        "reverted_by": null,
+        "revertible": false,
+        "reverts": "00000000-0000-4000-8000-000000000006",
+        "type": "revert"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "合成管理员"
+        },
+        "album": null,
+        "artist": null,
+        "changes": {
+          "file_digest": "0000000000000000000000000000000000000000000000000000000000000001",
+          "kind": "curation_match_dismissal",
+          "reason": "合成发行在所有来源都没有对应",
+          "scope": "release",
+          "snapshot_id": "",
+          "source": "",
+          "sources": [
+            "musicbrainz"
+          ]
+        },
+        "created_at": "2026-01-01T00:00:02Z",
+        "id": "00000000-0000-4000-8000-000000000007",
+        "origin": null,
+        "release": {
+          "group_id": "00000000-0000-4000-8000-000000000008",
+          "id": "00000000-0000-4000-8000-000000000009",
+          "title": "合成跨类别冲突发行",
+          "visible": true
+        },
+        "reverted_by": null,
+        "revertible": false,
+        "reverts": "00000000-0000-4000-8000-000000000010",
+        "type": "revert"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "合成管理员"
+        },
+        "album": null,
+        "artist": null,
+        "changes": {
+          "file_digest": "0000000000000000000000000000000000000000000000000000000000000001",
+          "kind": "curation_match_dismissal",
+          "reason": "合成发行在所有来源都没有对应",
+          "scope": "release",
+          "snapshot_id": "",
+          "source": "",
+          "sources": [
+            "musicbrainz"
+          ]
+        },
+        "created_at": "2026-01-01T00:00:01Z",
+        "id": "00000000-0000-4000-8000-000000000010",
+        "origin": {
+          "source": "web"
+        },
+        "release": {
+          "group_id": "00000000-0000-4000-8000-000000000008",
+          "id": "00000000-0000-4000-8000-000000000009",
+          "title": "合成跨类别冲突发行",
+          "visible": true
+        },
+        "reverted_by": "00000000-0000-4000-8000-000000000007",
+        "revertible": false,
+        "reverts": null,
+        "type": "curation_match_dismissal"
+      },
+      {
+        "actor": {
+          "id": "00000000-0000-4000-8000-000000000001",
+          "username": "合成管理员"
+        },
+        "album": null,
+        "artist": null,
+        "changes": {
+          "kind": "curation_match_dismissal",
+          "reason": "候选的信息不足以确认对应",
+          "snapshot_id": "00000000-0000-4000-8000-000000000002",
+          "source": "musicbrainz"
+        },
+        "created_at": "2026-01-01T00:00:00Z",
+        "id": "00000000-0000-4000-8000-000000000006",
+        "origin": {
+          "source": "web"
+        },
+        "release": {
+          "group_id": "00000000-0000-4000-8000-000000000004",
+          "id": "00000000-0000-4000-8000-000000000005",
+          "title": "Album A",
+          "visible": true
+        },
+        "reverted_by": "00000000-0000-4000-8000-000000000003",
+        "revertible": false,
+        "reverts": null,
+        "type": "curation_match_dismissal"
+      }
+    ],
+    "pagination": {
+      "page": 1,
+      "page_size": 4,
+      "total": 4
+    }
+  },
+  "status": 200
+}

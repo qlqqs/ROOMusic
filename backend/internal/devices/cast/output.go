@@ -216,11 +216,12 @@ func (s *session) receiver(e castv2.Event, launch bool) error {
 
 func (s *session) apply() error {
 	if v, ok := s.Zones.ManagedOutputVolume(s.UserID, s.SessionID); ok && s.volume.ControlType != "fixed" && (s.sentVolume == nil || *s.sentVolume != v) {
-		if err := s.setVolume(map[string]any{"level": v}); err != nil {
+		// 被拒的值也记成已发送，同一个值不再重试。
+		if err := s.setVolume(map[string]any{"level": v}); err != nil && !s.refused("SET_VOLUME", err) {
 			return err
 		}
 		if v > 0 && s.volume.Muted {
-			if err := s.setVolume(map[string]any{"muted": false}); err != nil {
+			if err := s.setVolume(map[string]any{"muted": false}); err != nil && !s.refused("SET_VOLUME", err) {
 				return err
 			}
 		}
@@ -248,10 +249,18 @@ func (s *session) apply() error {
 		return nil
 	}
 	if z.Intent == "pause" && (s.state == "PLAYING" || s.state == "BUFFERING") {
-		return s.control("PAUSE")
+		if err := s.control("PAUSE"); err != nil && !s.refused("PAUSE", err) {
+			return err
+		}
+		return nil
 	}
 	if z.Intent == "play" && s.state == "PAUSED" {
-		return s.control("PLAY")
+		if err := s.control("PLAY"); err != nil {
+			if !s.refused("PLAY", err) {
+				return err
+			}
+			return s.streamLost()
+		}
 	}
 	return nil
 }
@@ -302,7 +311,13 @@ func (s *session) load(stream *zones.Stream) error {
 			return err
 		}
 		if err = s.receiver(e, true); err != nil {
-			return err
+			if !s.refused("LAUNCH", err) {
+				return err
+			}
+			// 被拒时先记下这条流再报流中断：回报按 seq 匹配，不先记会被当成旧流的回报丢掉。
+			s.path, s.seq, s.mediaID = info.Path, &stream.Seq, 0
+			s.seconds, s.offset, s.started = 0, 0, time.Time{}
+			return s.streamLost()
 		}
 	}
 	uri := s.BaseURL + info.Path
@@ -327,7 +342,11 @@ func (s *session) load(stream *zones.Stream) error {
 	s.path, s.seq, s.mediaID = info.Path, &stream.Seq, 0
 	s.seconds, s.offset, s.started = 0, 0, time.Time{}
 	if err := s.media(e, true, false); err != nil {
-		return err
+		if !s.refused("LOAD", err) {
+			return err
+		}
+		s.loadingPath = ""
+		return s.streamLost()
 	}
 	s.loadingPath = ""
 	return nil
@@ -446,6 +465,21 @@ func (s *session) position() float64 {
 		return s.seconds + time.Since(s.started).Seconds()
 	}
 	return s.seconds
+}
+
+func (s *session) streamLost() error {
+	fault := "stream_lost"
+	return s.report("fault", "paused", &fault)
+}
+
+// refused 在接收端明确拒绝时记一条警告并返回 true；断线、超时等其他错误返回 false。
+func (s *session) refused(action string, err error) bool {
+	var rejected *castv2.Rejected
+	if !errors.As(err, &rejected) {
+		return false
+	}
+	s.Logger.Warn("设备拒绝了命令", "event", "devices.output.rejected", "module", "cast", "device_id", s.DeviceID, "action", action, "error", err)
+	return true
 }
 
 func (s *session) report(kind, status string, fault *string) error {

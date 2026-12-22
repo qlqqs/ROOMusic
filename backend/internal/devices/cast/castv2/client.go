@@ -234,9 +234,14 @@ func (c *Client) Request(ctx context.Context, dest, ns string, body map[string]a
 	}
 }
 
+// Rejected 表示接收端收到请求、回了别的类型（如 INVALID_REQUEST、LOAD_FAILED），不执行这条命令。
+type Rejected struct{ Type string }
+
+func (e *Rejected) Error() string { return fmt.Sprintf("Cast 请求返回 %s", e.Type) }
+
 func (e Event) DecodeStatus(kind string, target any) error {
 	if e.Type != kind {
-		return fmt.Errorf("Cast 请求返回 %s", e.Type)
+		return &Rejected{Type: e.Type}
 	}
 	return json.Unmarshal(e.Status, target)
 }
