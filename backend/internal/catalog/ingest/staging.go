@@ -271,26 +271,42 @@ func AlignDiscStagingScopes(ctx context.Context, database Execer, scanID, rootID
 
 // AlignModelStagingScopes 固定本轮两次归组共同使用的分配。文件变化或人工结构决定使整份分配失效。
 // 库根可独立存放散曲，新增方案外文件只在子目录中使分配失效。
+// 失效方案按集合一次求出，暂存行和曲目各只读一遍；逐方案核对会随“方案数 × 曲目数”变慢。
+// path 与 file 拆成两个等值连接以便走哈希连接，仍以 path 命中优先、再按 path 排序。
 func AlignModelStagingScopes(ctx context.Context, database Execer, scanID, rootID string) error {
-	_, err := database.ExecContext(ctx, `WITH plans AS (
- SELECT g.* FROM local_model_groupings g WHERE g.root_id=$2 AND NOT EXISTS(
- SELECT FROM jsonb_to_recordset(g.assignments) AS f(path text,size bigint,modified bigint,cue_start integer,cue_end integer)
- LEFT JOIN scan_observations s ON s.scan_run_id=$1 AND s.root_id=$2 AND s.relative_path=f.path
- LEFT JOIN tag_writeback_baselines b ON b.root_id=s.root_id AND b.relative_path=s.relative_path
+	_, err := database.ExecContext(ctx, `WITH plans AS MATERIALIZED (
+ SELECT directory_key,directories,assignments,other_paths FROM local_model_groupings WHERE root_id=$2),
+ entries AS MATERIALIZED (
+ SELECT p.directory_key,f,f->>'path' AS path,f->>'file' AS file,(f->>'size')::bigint AS size,(f->>'modified')::bigint AS modified,
+ (f->>'cue_start')::integer AS cue_start,(f->>'cue_end')::integer AS cue_end
+ FROM plans p CROSS JOIN LATERAL jsonb_array_elements(p.assignments) f),
+ staged AS MATERIALIZED (
+ SELECT id,relative_path,withheld,source_size,source_modified_at,cue_index_frames,cue_end_frames,
+ regexp_replace(fingerprint_path,'(^|/)[^/]*$','') AS directory
+ FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2),
+ names AS MATERIALIZED (
+ SELECT directory_key,path AS name FROM entries WHERE path IS NOT NULL
+ UNION SELECT directory_key,file FROM entries WHERE file IS NOT NULL),
+ invalid AS MATERIALIZED (
+ SELECT e.directory_key FROM entries e LEFT JOIN staged s ON s.relative_path=e.path
+ LEFT JOIN tag_writeback_baselines b ON b.root_id=$2 AND b.relative_path=s.relative_path
  AND (b.physical_size,b.physical_modified_at)=(s.source_size,s.source_modified_at)
- WHERE s.relative_path IS NULL OR s.withheld OR coalesce(b.original_size,s.source_size) IS DISTINCT FROM f.size OR (extract(epoch FROM coalesce(b.original_modified_at,s.source_modified_at))*1000000)::bigint IS DISTINCT FROM f.modified OR s.cue_index_frames IS DISTINCT FROM f.cue_start OR s.cue_end_frames IS DISTINCT FROM f.cue_end)
- AND NOT EXISTS(SELECT FROM scan_observations s WHERE s.scan_run_id=$1 AND s.root_id=$2
- AND regexp_replace(s.fingerprint_path,'(^|/)[^/]*$','')=ANY(array_remove(`+GroupingScanDirectoriesSQL("g.directories")+`,''))
- AND NOT (s.relative_path=ANY(g.other_paths))
- AND NOT EXISTS(SELECT FROM jsonb_array_elements(g.assignments) f WHERE s.relative_path IN (f->>'path',f->>'file')))
- AND NOT EXISTS(SELECT FROM jsonb_array_elements(g.assignments) f JOIN tracks t ON t.source_root_id=g.root_id AND t.relative_path=f->>'path'
+ WHERE s.relative_path IS NULL OR s.withheld OR coalesce(b.original_size,s.source_size) IS DISTINCT FROM e.size OR (extract(epoch FROM coalesce(b.original_modified_at,s.source_modified_at))*1000000)::bigint IS DISTINCT FROM e.modified OR s.cue_index_frames IS DISTINCT FROM e.cue_start OR s.cue_end_frames IS DISTINCT FROM e.cue_end
+ UNION SELECT d.directory_key FROM (
+ SELECT directory_key,other_paths,unnest(array_remove(`+GroupingScanDirectoriesSQL("directories")+`,'')) AS directory FROM plans) d
+ JOIN staged s ON s.directory=d.directory
+ LEFT JOIN names n ON n.directory_key=d.directory_key AND n.name=s.relative_path
+ WHERE n.directory_key IS NULL AND NOT (s.relative_path=ANY(d.other_paths))
+ UNION SELECT e.directory_key FROM entries e JOIN tracks t ON t.source_root_id=$2 AND t.relative_path=e.path
  JOIN media m ON m.id=t.medium_id WHERE EXISTS(SELECT FROM release_merges x WHERE x.source_release_id=m.release_id OR x.target_release_id=m.release_id)
  OR EXISTS(SELECT FROM operations o WHERE o.target_id=m.release_id AND o.operation_type IN ('release_merge','release_group_change') AND
- `+manualGroupingDecisionSQL+` AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id))))
+ `+manualGroupingDecisionSQL+` AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)))
  , positions AS (
- SELECT DISTINCT ON (o.id) o.id,p.directory_key,f FROM plans p CROSS JOIN LATERAL jsonb_array_elements(p.assignments) f
- JOIN scan_observations o ON o.scan_run_id=$1 AND o.root_id=$2 AND o.relative_path IN (f->>'path',f->>'file')
- ORDER BY o.id,(o.relative_path=f->>'path') DESC,f->>'path')
+ SELECT DISTINCT ON (id) id,directory_key,f FROM (
+ SELECT s.id,e.directory_key,e.f,true AS own,e.path FROM entries e JOIN staged s ON s.relative_path=e.path
+ UNION ALL SELECT s.id,e.directory_key,e.f,false,e.path FROM entries e JOIN staged s ON s.relative_path=e.file AND e.file<>e.path) matched
+ WHERE NOT EXISTS(SELECT FROM invalid i WHERE i.directory_key=matched.directory_key)
+ ORDER BY id,own DESC,path)
  UPDATE scan_observations o SET organization_scope='model:'||p.directory_key,
  observation=o.observation||jsonb_build_object('model_group',p.f->>'album','model_disc',(p.f->>'disc')::int,'model_track',(p.f->>'track')::int)
  FROM positions p WHERE o.id=p.id`, scanID, rootID)

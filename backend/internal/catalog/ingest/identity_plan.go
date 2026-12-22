@@ -105,7 +105,7 @@ func PlanStagedRoot(ctx context.Context, database StagingDB, scanID, rootID stri
 	if err := assignCandidateKeys(ctx, database, scanID, rootID, &plan); err != nil {
 		return plan, err
 	}
-	if err := analyzeScanObservations(ctx, database); err != nil {
+	if err := AnalyzeScanObservations(ctx, database); err != nil {
 		return plan, err
 	}
 	stepDone()
@@ -143,7 +143,7 @@ func PlanStagedRoot(ctx context.Context, database StagingDB, scanID, rootID stri
 		  AND o.matched_track_id=t.id`, scanID, rootID); err != nil {
 		return plan, err
 	}
-	if err := analyzeScanObservations(ctx, database); err != nil {
+	if err := AnalyzeScanObservations(ctx, database); err != nil {
 		return plan, err
 	}
 	stepDone()
@@ -156,7 +156,7 @@ func PlanStagedRoot(ctx context.Context, database StagingDB, scanID, rootID stri
 	} else if err := withholdSuspiciousScopes(ctx, database, scanID, rootID, options.Directories, &plan); err != nil {
 		return plan, err
 	}
-	if err := analyzeScanObservations(ctx, database); err != nil {
+	if err := AnalyzeScanObservations(ctx, database); err != nil {
 		return plan, err
 	}
 	stepDone()
@@ -184,8 +184,9 @@ func PlanStagedRoot(ctx context.Context, database StagingDB, scanID, rootID stri
 	return plan, nil
 }
 
-// 身份规划批量改写暂存列后，旧统计会低估行数，导致规划器选择逐行执行子查询的嵌套循环。
-func analyzeScanObservations(ctx context.Context, database Execer) error {
+// AnalyzeScanObservations 更新暂存表统计。遍历写入或身份规划批量改写暂存列后，旧统计会低估行数，
+// 导致规划器选择逐行执行子查询的嵌套循环。
+func AnalyzeScanObservations(ctx context.Context, database Execer) error {
 	_, err := database.ExecContext(ctx, `ANALYZE scan_observations`)
 	return err
 }

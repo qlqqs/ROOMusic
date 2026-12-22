@@ -467,7 +467,7 @@ func TestPostgreSQLCanceledScanDoesNotRebind(t *testing.T) {
 			t.Fatalf("open scan connection: %v", err)
 		}
 		defer connection.Close()
-		scanErr := service.scanRootWithOptions(ctx, connection, scanID, root, StartOptions{Mode: ScanModeFull})
+		scanErr := service.scanRootWithOptions(ctx, connection, uncancelableScanExecutor{connection}, scanID, root, StartOptions{Mode: ScanModeFull})
 		verifyUnchanged(t, fixture, root, service, scanID, before, scanErr)
 		assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE source_root_id=$1::uuid AND relative_path LIKE 'Renamed/%'`, 0, root.ID)
 	})

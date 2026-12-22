@@ -55,8 +55,8 @@ func (service *Service) fingerprinterFor(root registeredRoot) ingest.Fingerprint
 
 // planRootIdentities 规划 root 的曲目身份，并把规划诊断写入扫描诊断、把计数写入日志。walkComplete 是该 root
 // 遍历证据是否完整。planned 为假表示规划本身失败，暂存行没有完整的规划，调用方不得写入；problem 非空表示
-// root 应记为不完整（规划失败、有文件或 scope 无法处理，或诊断写入失败）。
-func (service *Service) planRootIdentities(ctx context.Context, executor scanExecutor, scanID string, root registeredRoot, walkComplete bool, mode string, feedback *scanFeedback) (planned bool, problem error) {
+// root 应记为不完整（规划失败、有文件或 scope 无法处理，或诊断写入失败）。规划语句走 organizing，诊断走 executor。
+func (service *Service) planRootIdentities(ctx context.Context, executor scanExecutor, organizing ingest.StagingDB, scanID string, root registeredRoot, walkComplete bool, mode string, feedback *scanFeedback) (planned bool, problem error) {
 	options := ingest.PlanOptions{
 		Directories:   root.directories,
 		Concurrency:   service.scanWorkerCount(),
@@ -70,9 +70,13 @@ func (service *Service) planRootIdentities(ctx context.Context, executor scanExe
 			feedback.organizingProgress(ctx, organizingAlignmentSteps*total+(organizingSteps-organizingAlignmentSteps)*done, organizingSteps*total)
 		}
 	}
-	plan, planErr := ingest.PlanStagedRoot(ctx, executor, scanID, root.ID, options)
+	plan, planErr := ingest.PlanStagedRoot(ctx, organizing, scanID, root.ID, options)
 	for range plan.ChangedSourceHolds {
 		feedback.skip(ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		// 取消或停机中断的规划不完整，不能写入，也不是数据库故障，不记诊断。
+		return false, err
 	}
 	var problems []error
 	record := func(kind, relativePath, message string) {

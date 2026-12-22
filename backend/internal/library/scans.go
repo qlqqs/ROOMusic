@@ -182,6 +182,7 @@ type scanExecution struct {
 	connection *sql.Conn
 	lockClass  int32
 	lockKey    int32
+	backendPID int32
 }
 
 func acquireScanExecution(ctx context.Context, database *sql.DB) (*scanExecution, bool, error) {
@@ -212,9 +213,10 @@ func lockScanSession(ctx context.Context, connection *sql.Conn) (*scanExecution,
 	execution := &scanExecution{connection: connection}
 	var acquired bool
 	// 在取得锁的同一条语句中保存实际键值，解锁不再依赖可能变化的 search_path。
-	if err := connection.QueryRowContext(ctx, `SELECT lock_class,lock_key,pg_try_advisory_lock(lock_class,lock_key)
+	// 后端 pid 供整理阶段从其他连接中断 holder 上的语句。
+	if err := connection.QueryRowContext(ctx, `SELECT lock_class,lock_key,pg_try_advisory_lock(lock_class,lock_key),pg_backend_pid()
 		FROM (SELECT $1::int AS lock_class,hashtext(current_schema()) AS lock_key) AS scan_lock`, scanAdvisoryLockClass).
-		Scan(&execution.lockClass, &execution.lockKey, &acquired); err != nil {
+		Scan(&execution.lockClass, &execution.lockKey, &acquired, &execution.backendPID); err != nil {
 		connection.Raw(func(any) error { return driver.ErrBadConn })
 		return nil, false, err
 	}

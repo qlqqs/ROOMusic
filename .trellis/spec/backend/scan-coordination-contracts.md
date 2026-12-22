@@ -79,6 +79,11 @@ mutex 只保护本进程的 worker 引用。
 - session advisory lock 必须由贯穿扫描生命周期的专用连接持有；扫描读取、观察、诊断
   和终态写入使用该 holder。holder 上的 SQL 使用不随扫描取消而取消的调用上下文，避免
   driver 因查询中取消而关闭持锁连接；文件遍历与标签读取仍响应扫描取消，短 SQL 随后收口。
+  整理阶段的语句（对齐前的 ANALYZE、CUE/碟/方案三步对齐和 `ingest.PlanStagedRoot`）耗时随曲库增长，不能只等它跑完：
+  它们经 `interruptibleScanExecutor`（`library/scan_interrupt.go`）执行，扫描取消或停机时从连接池另取连接，对 holder 后端
+  `pg_cancel_backend`，每秒重发到语句返回；中断协程退出后才把 holder 交给下一条语句。连接与协调锁保持可用，由原 holder 收尾。
+  只有 `runScan` 构造它，后端 pid 在取锁语句中一并取得。中断引起的失败不写 `staging_write_failure`、`catalog_write_failure`；
+  中断请求失败记一次 WARN `library.scan.interrupt_failed`，语句照旧跑完。
   连接池 `MaxOpenConns=1` 无法同时容纳 holder 与控制查询，必须拒绝启动而不是进入死锁。
 - 只有持有同一协调锁的恢复路径可以把遗留 `running` 改为 `incomplete`；锁竞争时必须
   保持活动行不变。例外是 worker 收口自己的扫描，见下方收尾失败补写。正常停机先取消 worker、有限等待，再关闭数据库。
@@ -160,6 +165,8 @@ mutex 只保护本进程的 worker 引用。
 - PostgreSQL 收尾失败（`TestPostgreSQLScanFinalizeTimeoutPersistsIncomplete`、`TestPostgreSQLScanInterruptionOnlyUpdatesTarget`）：
   另一事务持投影写锁并缩短 `service.scanFinalizeTimeout`，收尾超时后行为 `incomplete` / `finalize_failed`、暂存清空、
   活动查询为空；等协调锁可取（pgx 异步关闭超时连接）后能启动新扫描。补写不改其他 `running`、终态或 `upgrade_pending` 行。
+- PostgreSQL 整理语句中断（`library/scan_organizing_interrupt_integration_test.go`）：方案对齐与身份规划语句停住 60 秒时，取消后 5 秒内
+  `canceled`、停机后 10 秒内 worker 退出并为 `incomplete`；期间锁始终在同一后端，终态由它写入，暂存清空、没有写入失败诊断，随后能完成新扫描。
 - PostgreSQL 终态：取消请求覆盖成功候选并得到 `canceled`；取消、失败和不完整均保持
   旧来源 `present`；成功扫描的所有 root 对账与 `succeeded` 更新一起提交或回滚。
 - 后端并发与生命周期：取消轮询、停机等待、holder 释放和本进程 worker 引用通过

@@ -163,6 +163,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 		service.logger.Warn("终态扫描遗留暂存清理失败", "event", "library.scan.staging_cleanup_failed", "module", "library", "scan_run_id", scanID, "error", stagingCleanupErr)
 	}
 	executor := uncancelableScanExecutor{scanExecutor: execution.connection}
+	organizing := interruptibleScanExecutor{holder: executor, control: service.database, logger: service.logger, scanID: scanID, backendPID: execution.backendPID}
 	options := StartOptions{Mode: mode}
 	if service.fileIDKeys != nil {
 		options.fileIDKeys = service.fileIDKeys()
@@ -202,7 +203,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 			feedback.weight = 1
 		}
 		feedback.phase(scanContext, "reading_tags", feedback.counts[index].files)
-		if rootError := service.scanRootWithOptions(scanContext, execution.connection, scanID, root, options, feedback); rootError != nil {
+		if rootError := service.scanRootWithOptions(scanContext, execution.connection, organizing, scanID, root, options, feedback); rootError != nil {
 			outcome.Complete = false
 			service.logger.Error("scan root incomplete", "event", "library.scan.root_incomplete", "scan_run_id", scanID, "root_id", root.ID, "error", rootError)
 			if errors.Is(rootError, errStagingCleanup) {
@@ -417,10 +418,12 @@ func (service *Service) loadRegisteredRoots(context context.Context, executor sc
 }
 
 func (service *Service) scanRoot(ctx context.Context, executor scanExecutor, scanID string, root registeredRoot, feedbacks ...*scanFeedback) error {
-	return service.scanRootWithOptions(ctx, executor, scanID, root, StartOptions{Mode: ScanModeIncremental}, feedbacks...)
+	return service.scanRootWithOptions(ctx, executor, uncancelableScanExecutor{executor}, scanID, root, StartOptions{Mode: ScanModeIncremental}, feedbacks...)
 }
 
-func (service *Service) scanRootWithOptions(ctx context.Context, connection scanExecutor, scanID string, root registeredRoot, options StartOptions, feedbacks ...*scanFeedback) (returnError error) {
+// scanRootWithOptions 用 organizing 执行整理阶段的对齐与身份规划，其余语句用不可取消的 connection。
+// 生产扫描传入可中断 holder 语句的执行器；其他调用方传入 uncancelableScanExecutor，整理语句照旧跑完。
+func (service *Service) scanRootWithOptions(ctx context.Context, connection scanExecutor, organizing ingest.StagingDB, scanID string, root registeredRoot, options StartOptions, feedbacks ...*scanFeedback) (returnError error) {
 	executor := uncancelableScanExecutor{connection}
 	stats := &incrementalStats{}
 	defer service.logIncrementalSummary(scanID, root.ID, options.Mode, stats)
@@ -592,30 +595,36 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 		if root.scope.wholeRequest() && !pipeline.walkErrorSeen {
 			cache.cleanup(ctx, root.directories)
 		}
-		if alignErr := ingest.AlignCueStagingScopes(ctx, executor, scanID, root.ID); alignErr != nil {
+		// 整理语句可被取消中断，中断不是数据库故障：不记诊断，也不再继续整理，由末尾的 ctx.Err() 分支收口。
+		organizingFailed := func(err error, message string) {
 			complete = false
-			captureProcessingError(alignErr)
-			if diagnosticError := service.recordDiagnosticWith(ctx, executor, scanID, "", "staging_write_failure", "无法对齐 CUE 父来源"); diagnosticError != nil {
+			captureProcessingError(err)
+			if message == "" || ctx.Err() != nil {
+				return
+			}
+			if diagnosticError := service.recordDiagnosticWith(ctx, executor, scanID, "", "staging_write_failure", message); diagnosticError != nil {
 				captureProcessingError(diagnosticError)
 			}
 		}
+		// 对齐步骤按暂存列选取行，本轮遍历写入后要先更新统计，否则规划器按空表选计划。
+		if err := ingest.AnalyzeScanObservations(ctx, organizing); err != nil {
+			organizingFailed(err, "")
+		}
+		if alignErr := ingest.AlignCueStagingScopes(ctx, organizing, scanID, root.ID); alignErr != nil {
+			organizingFailed(alignErr, "无法对齐 CUE 父来源")
+		}
 		feedback.organizingProgress(ctx, 1, organizingSteps)
-		if markErr := ingest.AlignDiscStagingScopes(ctx, executor, scanID, root.ID); markErr != nil {
-			complete = false
-			captureProcessingError(markErr)
-			if diagnosticError := service.recordDiagnosticWith(ctx, executor, scanID, "", "staging_write_failure", "无法对齐碟父目录范围"); diagnosticError != nil {
-				captureProcessingError(diagnosticError)
-			}
+		if markErr := ingest.AlignDiscStagingScopes(ctx, organizing, scanID, root.ID); markErr != nil {
+			organizingFailed(markErr, "无法对齐碟父目录范围")
 		}
 		feedback.organizingProgress(ctx, 2, organizingSteps)
 		if complete {
-			if err := ingest.AlignModelStagingScopes(ctx, executor, scanID, root.ID); err != nil {
-				complete = false
-				captureProcessingError(err)
+			if err := ingest.AlignModelStagingScopes(ctx, organizing, scanID, root.ID); err != nil {
+				organizingFailed(err, "")
 			}
 		}
 		feedback.organizingProgress(ctx, organizingAlignmentSteps, organizingSteps)
-		if len(pipeline.incompleteDirs) > 0 {
+		if len(pipeline.incompleteDirs) > 0 && ctx.Err() == nil {
 			// 与目录补扫共用多碟、CUE 和已有分组的范围，避免只保存半张专辑。
 			dirs, err := root.expandDirectories(ctx, executor, scanTarget{directories: slices.Collect(maps.Keys(pipeline.incompleteDirs))})
 			if err == nil {
@@ -626,7 +635,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 			}
 		}
 		// 先规划曲目身份（遍历已经结束，complete 即遍历证据是否完整）；规划失败时暂存行没有完整的规划，不能写入。
-		planned, planProblem := service.planRootIdentities(ctx, executor, scanID, root, complete, options.Mode, feedback)
+		planned, planProblem := service.planRootIdentities(ctx, executor, organizing, scanID, root, complete, options.Mode, feedback)
 		if planProblem != nil {
 			complete = false
 			captureProcessingError(planProblem)

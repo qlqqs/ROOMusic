@@ -298,9 +298,10 @@ complete and successful.
 - Treating Operation Journal, scan history, and runtime logs as one table.
 - 用 `OR` 把两个可走索引的条件（其中一个是子查询）合进一条 `DELETE`/`UPDATE`：规划器退化为整表顺序扫描 + hashed SubPlan。拆成同一事务内的两条语句（见 `fieldlayers.RefreshReleases`，10 万首时这条语句占全程读盘八成）。查询同理：操作记录按目标、来源筛选（`operations.listFilter`）用 `o.id IN (各路 SELECT … UNION ALL …)` 取 ID 再按主键连回，每路各走自己的索引；30 万条合成记录上计数从整表扫描 171ms 降到 0.5ms（2026-12-20）。
 - 全库缺失对账的 ID 临时表填充后须各分析一次，避免按默认行数估计选整表扫。保存批的有界集合用 UUID 数组按主键取快照，复用会话临时表，见 [扫描反馈合同](./scan-feedback-contracts.md)。
-- 整表改写规划所依赖的列之后不 `ANALYZE` 就接着查：自动分析有延迟，规划器沿用改写前“该列几乎全空”的统计，把半连接选成逐行重跑子查询的嵌套循环（10 万行 O(n²)，实测整理阶段卡住 13 分钟以上）。`ingest.PlanStagedRoot` 在写候选键、写曲目身份、配对或暂缓之后各执行一次 `ANALYZE scan_observations`（`analyzeScanObservations`），新增同类批量改写也照此处理。
+- 整表改写规划所依赖的列之后不 `ANALYZE` 就接着查：自动分析有延迟，规划器沿用改写前“该列几乎全空”的统计，把半连接选成逐行重跑子查询的嵌套循环（10 万行 O(n²)，实测整理阶段卡住 13 分钟以上）。`ingest.PlanStagedRoot` 在写候选键、写曲目身份、配对或暂缓之后各执行一次 `ANALYZE scan_observations`（`ingest.AnalyzeScanObservations`），遍历写完暂存、三步对齐之前也执行一次；新增同类批量改写也照此处理。
+- 对一批方案或规则逐条写关联子查询，每条都重读整张暂存表或 `tracks`，再用 `IN (a,b)` 连接两列：成本是“方案数 × 曲目数”，且 `IN` 走不了哈希连接。3.8 万首、400 份归组方案要 25 秒（统计过期时 144 秒），线上卡住数小时。改为先展开成集合、一次求出失效的键，两列拆成两个等值连接再 `UNION ALL`；3,192 份方案不到 2 秒（见 `ingest.AlignModelStagingScopes`，规模诊断 `ROOMUSIC_MODEL_GROUPING_ALIGN_SCALE=1`，2026-12-22）。
 - 给每轮扫描都会批量改写的列（`tracks.observed_at`）建索引：原本这些更新可走 HOT，加索引后每首曲目每轮都要往 `tracks` 全部索引各插一条并膨胀。扫描收尾查询要按目录或发行走已有索引缩小范围，不按观察时间建索引（12-10 扫描持锁收窄）。
-- 在持有 advisory lock 的连接上用客户端 context 超时取消慢语句：pgx 会关闭连接、锁随之丢失。用事务内 `SET LOCAL statement_timeout` 让服务端取消（见 `scan_progress.go writeProgress`、`library.withStagingCleanup`）。
+- 在持有 advisory lock 的连接上用客户端 context 超时取消慢语句：pgx 会关闭连接、锁随之丢失。用事务内 `SET LOCAL statement_timeout` 让服务端取消（见 `scan_progress.go writeProgress`、`library.withStagingCleanup`）；要随外部取消中断时，从另一连接 `pg_cancel_backend`（见 `library/scan_interrupt.go`）。
 
 These rules implement the transaction and authority requirements in the
 Core 0 PRD（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-rebuild/prd.md`）.

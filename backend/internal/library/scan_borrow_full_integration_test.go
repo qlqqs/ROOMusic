@@ -223,7 +223,7 @@ func runBorrowFullScan(t *testing.T, fixture *libraryFixture, service *Service, 
 		t.Fatal(err)
 	}
 	defer connection.Close()
-	if err := service.scanRootWithOptions(ctx, connection, scanID, root, StartOptions{Mode: ScanModeFull}); err != nil {
+	if err := service.scanRootWithOptions(ctx, connection, uncancelableScanExecutor{connection}, scanID, root, StartOptions{Mode: ScanModeFull}); err != nil {
 		t.Fatalf("完整重扫失败：%v", err)
 	}
 	status, err := service.finalizeScan(ctx, connection, scanID, []string{root.ID}, scanOutcome{Complete: true})
