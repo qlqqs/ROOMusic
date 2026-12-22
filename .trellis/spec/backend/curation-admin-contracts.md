@@ -57,7 +57,7 @@
 | `GET /api/v1/admin/curation/batches?page=&page_size=` | 倒序分页返回批次 |
 | `GET /api/v1/admin/curation/batches/{id}` | 只返回批次摘要，不包含操作明细 |
 | `POST /api/v1/admin/curation/reverts` | 按批次或来源批量撤销，带 `Idempotency-Key` 和游标 |
-| `GET /api/v1/admin/curation/suppressions?release_id=&page=&page_size=` | 倒序分页返回抑制标记 |
+| `GET /api/v1/admin/curation/suppressions?release_id=&page=&page_size=` | 倒序分页返回抑制标记，`value` 的形状见[撤销与不再提出](./curation-write-contracts.md#33-撤销与不再提出) |
 | `DELETE /api/v1/admin/curation/suppressions/{id}` | 成功 `204`，未知标记 `404 not_found` |
 | `GET /api/v1/admin/curation/classifications` | 返回发行分类和规则版本 |
 | `GET /api/v1/admin/curation/conflicts` | 按可选的 `state` 和 `category` 返回冲突分页，附全库可见且具整理资格的冲突摘要。 |

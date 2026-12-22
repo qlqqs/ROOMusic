@@ -36,7 +36,24 @@
 
 > 全部重判方式二的强制撤销（`RevertForced`，HTTP 不可达）见[全库重做合同](./curation-redo-contracts.md)第 5 节。
 
-自动字段、对应、封面和歌词均通过治理操作撤销。自动字段只有当当前自动层仍由原操作写入时才整条恢复，否则返回 `409 revert_conflict`。撤销写入 `curation_suppressions`，键由目标、主题和规范化值哈希组成。清除抑制后同值可再次写入。按批次或来源撤销在分页前筛选模型修正操作，只有仍持有至少一条未撤回修正值的操作才进入候选。每次最多 100 条，使用 `(created_at,id)` 倒序游标和相同幂等键续做。
+自动字段、对应、封面和歌词均通过治理操作撤销。自动字段只有当当前自动层仍由原操作写入时才整条恢复，否则返回 `409 revert_conflict`。撤销写入 `curation_suppressions`，键由目标、主题和规范化值哈希组成，值的形状见下表。清除抑制后同值可再次写入。按批次或来源撤销在分页前筛选模型修正操作，只有仍持有至少一条未撤回修正值的操作才进入候选。每次最多 100 条，使用 `(created_at,id)` 倒序游标和相同幂等键续做。
+
+| `target_type` | `subject` | `value` |
+| --- | --- | --- |
+| `release`、`track` | 字段名，`album_type` 记作 `album_types` | `{mode,value}` |
+| `release`、`track` | `correction_<字段>`：撤销没有显示字段的模型修正，如别名 | 字符串 |
+| `release`、`track` | `credit_parts_<字段>`：撤销署名拆分 | `[各个名字, 名字之间的连接文字]` |
+| `release` | `split_credit` | 拆分的署名：`local_text`、`credits` 等 |
+| `release`、`release_group_match`、`release_group`、`track`、`artist` | `external_link` | `{source,external_id}` |
+| `release` | `artwork` 与 `artwork_source`、`album_description` | 含 `source`、`external_id` 的对象 |
+| `track` | `lyrics` 与 `lyrics_source` | 含 `source`、`external_id` 的对象 |
+| `artist` | `artist_image`、`artist_bio` | `{source,external_id}` |
+| `release` | `group_join` | `{group_id}` |
+| `release` | `release_merge` | `{release_id,title}` |
+| `artist` | `artist_merge` | `{artist_id,name}` |
+| `library_root` | `local_model_grouping` | 数组，每个文件一项，条数不限 |
+
+`release_group_match` 的目标是只认到专辑的那个发行。前端把 `value` 当任意 JSON 收下，按 `subject` 显示：新增一种时在 `governance/labels.ts` 的 `suppressionSubjectName` 补名称，在 `curation/curation-text.ts` 的 `suppressionValueText` 补写法。
 
 ### 3.4 曲目字段自动层
 

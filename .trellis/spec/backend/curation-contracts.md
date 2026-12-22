@@ -91,7 +91,7 @@
 
 没有标签编号、条码、目录号和 ISRC 的项先进入本地声纹队列。其余项走到声纹步骤时按曲目缓存。缓存有效要求管线版本、内容指纹、大小、微秒修改时间和 CUE 区间全部相同。音频分析使用已打开的安全句柄，ffmpeg 读前 120 秒、11025 Hz、单声道 s16le，单曲 60 秒超时。向 AcoustID 发送整首或 CUE 区间的真实时长。精确时长小于 10 秒记 `too_short`，永久解码失败和超时保留诊断，源读取失败、文件变化和未知时长不写缓存。
 
-AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 active。源状态依次可能是 `curation_disabled`、`enabler_unavailable`、`source_disabled`、`fingerprint_unavailable`、`bundled_key_rejected`、`key_missing` 或 `key_invalid`。出站成功才把本次使用且密文未变化的 `unchecked` 密钥改为 `valid`。无效密钥按 compare-and-set 标记为 `invalid`，缓存命中不验证密钥。AcoustID 请求串行，最小间隔 334 毫秒，约每秒 3 次。429/503 和上游错误码按来源合同重试，声纹查询失败不会改写发行结论。
+AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 active。源状态依次可能是 `curation_disabled`、`enabler_unavailable`、`source_disabled`、`fingerprint_unavailable`、`bundled_key_rejected`、`key_missing` 或 `key_invalid`；网络搜索另有 `search_unconfigured`，插件源另有 `hash_changed`（文件被修改）和 `invalid_manifest`（清单无效）。出站成功才把本次使用且密文未变化的 `unchecked` 密钥改为 `valid`。无效密钥按 compare-and-set 标记为 `invalid`，缓存命中不验证密钥。AcoustID 请求串行，最小间隔 334 毫秒，约每秒 3 次。429/503 和上游错误码按来源合同重试，声纹查询失败不会改写发行结论。
 
 声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合[第 2.2 节](./curation-identification-contracts.md#22-查询顺序)条件时按名字查。单曲要求唯一录音且时长在 `max(5 秒,2%)` 容差内，声纹或 ISRC 证实录音时可按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)接受有关联的标题和艺人差异。声纹步骤提前查询后，识别队列直接消费缓存结果。来源停用而跳过的步骤保存在工作结果的 `skipped_sources` 中，键为来源 ID，值为步骤。来源开关或密钥使其恢复可用时，配置写入事务按标记重新排队。旧声纹结果 `fingerprint=unavailable` 也可触发补查；声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹计算或本地读取失败按专辑专属错误计次。
 
@@ -109,7 +109,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 各来源独立限速。429 和 503 请求在 10 秒内最多重试 5 次并遵循 `Retry-After`。其他可重试错误在队列路径立即暂停来源。来源连续失败按 5、10、20、40、80、160、180 秒暂停，随后按 `Retry-After` 等待，成功一次清零。来源恢复后从记录的失败步骤继续，前序结果走缓存。专属于一张发行的解析、参数拒绝或本地声纹错误按项计次，前两次间隔 5、10 秒，第三次状态为 `query_error`。来源等待不增加发行失败次数。
 
-`GET /api/v1/admin/curation/progress` 的 `queues` 固定五项，每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`invalid_response`、`invalid_query` 或 `fingerprint_failed`。声纹预查的速度统计只计实际 AcoustID 请求。 队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
+`GET /api/v1/admin/curation/progress` 的 `queues` 每个程序队列一项（`curation.ProgramQueueSubjects`，共七个），每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`invalid_response`、`invalid_query` 或 `fingerprint_failed`。声纹预查的速度统计只计实际 AcoustID 请求。 队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
 
 ## 整理链与元数据待办
 

@@ -94,7 +94,8 @@ does not crash on a newer server response.
 后端给字段增加一种取值而前端没跟上时，解码会失败，整块界面读不出来。两边由测试核对，不靠人记得：
 
 - 后端 `TestAPIEnums` 从源码收集各字段可能给出的取值，写成 `backend/internal/app/testdata/api-enums.json`。
-- 前端 `src/test/api-enums.test.ts` 核对：`linked` 里每组常量包含后端的全部取值；`src` 里每处 `d.oneOf`、`d.oneOfOrOther` 都登记过。
+- 前端 `src/test/api-enums.test.ts` 核对：`linked` 里每组常量与后端的取值一致，前端确实要多出的写进 `extra` 并说明理由；`src` 里每处 `d.oneOf`、`d.oneOfOrOther` 都登记过。
+  后端停用一种取值时同样失败，提醒把前端的常量和文案删掉。
 
 新增一处固定取值的解码时：
 

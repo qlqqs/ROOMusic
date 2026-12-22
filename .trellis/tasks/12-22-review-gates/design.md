@@ -4,7 +4,7 @@
 
 ## 一、取值一致
 
-**后端导出**：`backend/internal/app/api_enums_test.go` 的 `TestAPIEnums`，不连数据库。
+**后端导出**：`backend/internal/app/api_enums_test.go` 的 `TestAPIEnums`，不连数据库。来源的种类、源码索引与收集器单测分别在 `api_enums_sources_test.go`、`api_enums_text_test.go`、`api_enums_index_test.go`、`api_enums_collect_test.go`，平时只改名称表。
 
 - 一张表：对外名称 → 取值来源。来源的优先顺序：现有的取值函数（多在 `apicontract`）→ 按类型名或前缀从源码读常量 → 用语法树收集字面量（含 SQL 文本里的 `THEN '…'`、`ELSE '…'`）→ 最后才补常量。新增取值自动进清单，不靠人记得。
 - 来源写错、收到 0 个值、遇到看不懂的写法都失败，免得清单悄悄变短。
@@ -12,7 +12,8 @@
 
 **前端核对**：`frontend/src/test/api-enums.test.ts`
 
-- `linked`：后端名称 → 前端用到它的常量。断言常量包含后端的全部取值，两边的名称完全一致。前端可以多，历史数据里还有的取值要留着。
+- `linked`：后端名称 → 前端用到它的常量。断言名称和取值两边都一致：后端多出的要补，后端停用的要删。
+- `extra`：前端确实要多出的取值，各写理由，目前三处。
 - `fixed`：不会单独增长的取值（两值开关、请求的回显、浏览器自己存的等），按取值本身登记并写理由，相同的只写一次；没人用的登记也失败。
 - 用 TypeScript 语法树找出 `src` 里全部 `d.oneOf`、`d.oneOfOrOther` 以及包了一层的 `mediaSourceOf`、`manualFields`，不在 `linked` 也不在 `fixed` 的失败并给出位置。没有用运行时拦截：拦截要先加载全部解码器，漏加载的不会报错。
 
@@ -30,6 +31,16 @@
 | 程序队列的暂停原因、匹配途径、备份失败阶段、撤销移除后的位置、歌词来源、修正的失效原因 | 不显示这些值，只是不让整块读不出来 |
 
 播放区协议的 `lenient` 不在范围：协议规定客户端忽略不认识的取值。
+
+**首次核对查出的差异**
+
+| 取值 | 情况 | 处理 |
+|---|---|---|
+| “已忽略”的对象 `library_root`、`release_group_match` | 撤销模型归组或只认到专辑的匹配之后，“已忽略”整页打不开 | 前端补上。顺带发现值的形状也对不上（字符串、数组都有），改为原样收下、按类别显示 |
+| 外部源的停用原因 `hash_changed`、`invalid_manifest` | 只写“暂时无法使用” | 写出具体原因 |
+| 问题种类 `model_external_mismatch` | 迁移 0134 起不再产生，查询条件里还留着 | 后端四处条件合成一个常量并去掉它 |
+| 队列原因 `waiting_retry` | 只写进内存，到不了接口 | 后端删掉 |
+| 模型状态 `waiting_review`、模型不可用原因 `source_disabled` | 后端从不给出 | 前端删掉 |
 
 ## 二、表归属
 

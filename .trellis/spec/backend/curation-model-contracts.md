@@ -33,7 +33,7 @@
 
 ### 5.1 模型状态、额度和批次
 
-模型进度 `state` 为 `idle`、`running`、`paused`、`disabled`、`waiting_for_scan`、`limit_reached` 或 `unavailable`，不会产生 `waiting_review`。`pause_kind` 的取值与错误类别一一对应。
+模型进度 `state` 为 `idle`、`running`、`paused`、`disabled`、`waiting_for_scan`、`limit_reached` 或 `unavailable`。`pause_kind` 的取值与错误类别一一对应。
 
 | 错误类别 | `pause_kind` | 后续处理 |
 | --- | --- | --- |
