@@ -2,7 +2,7 @@ import { artworkDecoder, fieldJSONDecoder } from "../../catalog/api/decoders";
 import { decode as d } from "../../../shared/api";
 import { handledByDecoder } from "../../governance/api/decoders";
 import { runStatuses, stewardModes } from "../../steward/api/decoders";
-import { PLUGIN_CAPABILITIES } from "./plugins";
+import { PLUGIN_CAPABILITIES, PLUGIN_DISABLED_REASONS } from "./plugins";
 
 // 自动整理的管理员接口（M7 A、B1、C、D；合同 .trellis/spec/backend/curation-admin-contracts.md）。
 // 后端多出一个取值时 src/test/api-enums.test.ts 失败，在这里补上，并给它写界面文字。
@@ -48,7 +48,7 @@ const settingsDecoder = d.object({
 export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artist_lookup", "fingerprint_lookup", ...PLUGIN_CAPABILITIES] as const;
 export type SourceCapability = (typeof SOURCE_CAPABILITIES)[number];
 
-export const SOURCE_INACTIVE_REASONS = ["curation_disabled", "enabler_unavailable", "source_disabled", "fingerprint_unavailable", "bundled_key_rejected", "key_missing", "key_invalid", "search_unconfigured"] as const;
+export const SOURCE_INACTIVE_REASONS = ["curation_disabled", "enabler_unavailable", "source_disabled", "fingerprint_unavailable", "bundled_key_rejected", "key_missing", "key_invalid", "search_unconfigured", ...PLUGIN_DISABLED_REASONS] as const;
 export type SourceInactiveReason = (typeof SOURCE_INACTIVE_REASONS)[number] | "other";
 export const SOURCE_KEY_STATUSES = ["unchecked", "valid", "invalid"] as const;
 export const SOURCE_REQUIREMENTS = ["model", "search"] as const;
@@ -64,7 +64,7 @@ const sourceKeyDecoder = d.object({
 });
 
 // 一个外部源：enabled 是它自己的开关，active 是“后台现在能不能用它”；不能用时 inactive_reason 依次是总开关、开启者、源自己的开关、
-// 指纹工具、有密钥没填、有密钥无效。
+// 指纹工具、有密钥没填、有密钥无效；插件源还有清单无效、文件被修改。
 const sourceDecoder = d.object({
   active: d.boolean(),
   capabilities: d.array(d.oneOf(SOURCE_CAPABILITIES), { min: 1, max: SOURCE_CAPABILITIES.length }),
@@ -86,8 +86,7 @@ export type ProgramState = (typeof PROGRAM_STATES)[number];
 
 const count = () => d.integer({ min: 0 });
 
-export const MODEL_STATES = ["idle", "running", "waiting_review", "paused", "disabled", "waiting_for_scan", "limit_reached", "unavailable"] as const;
-export type ModelState = (typeof MODEL_STATES)[number];
+export const MODEL_STATES = ["idle", "running", "paused", "disabled", "waiting_for_scan", "limit_reached", "unavailable"] as const;
 // 模型暂停时，后端把暂停类别（configuration、provider_quota、empty_replies）也写进不可用原因；tool_unsupported_override 是在 Agent 设置里手动标成了不支持工具调用。
 export const MODEL_UNAVAILABLE_REASONS = [
   "not_configured",
@@ -95,7 +94,6 @@ export const MODEL_UNAVAILABLE_REASONS = [
   "tool_unsupported",
   "tool_unsupported_override",
   "enabler_unavailable",
-  "source_disabled",
   "provider_error",
   "configuration",
   "provider_quota",
@@ -156,6 +154,7 @@ export const QUEUE_PAUSE_REASONS = [
   "waiting_for_scan",
   "waiting_for_stability",
   "waiting_for_fingerprint",
+  "waiting_retry",
   "source_disabled",
   "rate_limited",
   "source_unavailable",
@@ -556,34 +555,9 @@ const scopeRevertDecoder = d.object({
   skipped: d.array(d.object({ operation_id: d.uuid(), code: d.string({ min: 1, max: 64, pattern: /^[a-z0-9_]+$/ }) }), { max: MAX_PAGE_ITEMS }),
 });
 
-// 标记里展示用的值：按主题有不同的形状（字段的意图、外部封面歌词的来源与编号、外部对应的来源与编号、归组的目标专辑），
-// 全部是不可信文本。这里只约束为有界的 JSON 对象并原样保留，展示时按已知的键取值。
-export type SuppressionValue = { readonly [key: string]: JsonValue };
-type JsonValue = string | number | boolean | null | readonly JsonValue[] | { readonly [key: string]: JsonValue };
-const MAX_VALUE_DEPTH = 4;
-const MAX_VALUE_TEXT = 4096;
-function jsonValue(input: unknown, path: string, depth: number): JsonValue {
-  if (input === null || typeof input === "boolean") return input;
-  if (typeof input === "number") return d.number()(input, path);
-  if (typeof input === "string") return d.string({ max: MAX_VALUE_TEXT })(input, path);
-  if (depth >= MAX_VALUE_DEPTH) throw new d.DecodeError(path, "嵌套太深");
-  if (Array.isArray(input)) {
-    if (input.length > 100) throw new d.DecodeError(path, "列表太长");
-    return input.map((item, index) => jsonValue(item, `${path}[${index}]`, depth + 1));
-  }
-  if (typeof input === "object") {
-    const entries = Object.entries(input);
-    if (entries.length > 50) throw new d.DecodeError(path, "键太多");
-    return Object.fromEntries(entries.map(([key, value]) => [key, jsonValue(value, `${path}.${key}`, depth + 1)]));
-  }
-  throw new d.DecodeError(path, "不是 JSON 值");
-}
-const suppressionValueDecoder: d.Decoder<SuppressionValue> = (input, path) => {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new d.DecodeError(path, "应为对象");
-  return jsonValue(input, path, 0) as SuppressionValue;
-};
-
-export const SUPPRESSION_TARGETS = ["release", "track", "release_group", "artist"] as const;
+// 标记里展示用的值：形状由主题决定（字段的意图、来源与编号、拆分的署名、归组的文件等），都是不可信文本。
+// 这里原样保留，展示时按已知的形状取值（suppressionValueText）。library_root 是归组的音乐目录，release_group_match 是只认到专辑的发行。
+export const SUPPRESSION_TARGETS = ["release", "release_group_match", "track", "release_group", "artist", "library_root"] as const;
 const suppressionDecoder = d.object({
   created_at: d.timestamp(),
   created_by: d.uuid(),
@@ -591,8 +565,8 @@ const suppressionDecoder = d.object({
   operation_id: d.nullable(d.uuid()),
   subject: d.string({ min: 1, max: 64, pattern: /^[a-z0-9_]+$/ }),
   target_id: d.uuid(),
-  target_type: d.oneOf(SUPPRESSION_TARGETS),
-  value: suppressionValueDecoder,
+  target_type: d.oneOfOrOther(SUPPRESSION_TARGETS),
+  value: fieldJSONDecoder,
   value_hash: d.string({ min: 1, max: 128 }),
 });
 const suppressionPageDecoder = d.object({ items: d.array(suppressionDecoder, { max: MAX_PAGE_ITEMS }), pagination: paginationDecoder });
@@ -695,7 +669,6 @@ export type CurationQueueDTO = CurationProgressDTO["queues"][number];
 export type CurationModelProgressDTO = d.Infer<typeof modelProgressDecoder>;
 export type CurationConversationDTO = d.Infer<typeof curationConversationDecoder>;
 export type CurationConversationPageDTO = d.Infer<typeof curationConversationPageDecoder>;
-export type { JsonValue };
 export type CurationBatchDTO = d.Infer<typeof batchDecoder>;
 export type CurationBatchPageDTO = d.Infer<typeof batchPageDecoder>;
 export type ScopeRevertDTO = d.Infer<typeof scopeRevertDecoder>;

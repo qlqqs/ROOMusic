@@ -13,11 +13,10 @@ export { ArtistAddName, ArtistNameMenu } from "./components/artist-name-actions"
 export { useArtistCommands, type ArtistCommands } from "./hooks/use-artist-commands";
 export { governanceKeys } from "./query-keys";
 export type { CurationFilter } from "./hooks/use-operations";
-export { operationOriginLabel, sourceName } from "./change-summary";
+export { localGroupingText, operationOriginLabel, sourceName } from "./change-summary";
 export { fetchOperations, revertOperation } from "./api/endpoints";
 export { UndoOperationButton } from "./components/undo-operation-button";
-export { correctionFieldLabels, displayValue, trackFieldLabels } from "./labels";
-export type { CorrectableField } from "./api/decoders";
+export { displayValue, suppressionSubjectName } from "./labels";
 export { EditTrackDialog } from "./components/edit-track-dialog";
 // 待处理页（features/inbox）组合详情用的部件：结果提示、问题各节与操作、认领详情。
 export { ReleaseCommandNotice } from "./components/release-command-notice";

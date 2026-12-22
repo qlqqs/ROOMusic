@@ -865,6 +865,26 @@ describe("不再提出", () => {
     expect(api.requestsTo("DELETE", /\/suppressions\//)).toHaveLength(1);
     expect(curation.suppressions.map((item) => item.subject)).toEqual(["year"]);
   });
+
+  it("撤销模型修正、模型归组和只认到专辑的匹配留下的标记都能列出", async () => {
+    const { curation } = setup();
+    const seed = (last: string, item: Pick<Parameters<typeof seedSuppression>[1], "target_type" | "target_id" | "subject" | "value">) =>
+      seedSuppression(curation, { ...item, id: `00000000-0000-4000-8000-0000000000${last}`, operation_id: null, created_at: "2026-01-05T00:00:00Z" });
+    const root = "00000000-0000-4000-8000-0000000000e0";
+    seed("e1", { target_type: "release", target_id: releaseOf(albumA()), subject: "correction_alias", value: "Sample Alias" });
+    seed("e2", { target_type: "release_group_match", target_id: releaseOf(albumB()), subject: "external_link", value: { source: "musicbrainz", external_id: "group-1" } });
+    const files = Array.from({ length: 120 }, (_, index) => ({ path: `甲/专辑/${index}.flac`, file: `甲/专辑/${index}.flac`, album: "1", disc: 1, track: index + 1, size: 1, modified: 1, root_id: root }));
+    seed("e3", { target_type: "library_root", target_id: root, subject: "local_model_grouping", value: files });
+    renderApp({ path: "/settings/library?tab=records&log=markers" });
+    const table = await within(await group("已忽略")).findByRole("table", { name: "已忽略的修改" });
+    const cells = within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").slice(0, 3).map((cell) => cell.textContent));
+    expect(cells).toEqual([
+      ["音乐目录", "模型归组", "甲/专辑 · 按模型判断将 120 个文件归为一张专辑"],
+      [expect.stringContaining("发行"), "外部匹配", "MusicBrainz · group-1"],
+      [expect.stringContaining("发行"), "模型修正的别名", "Sample Alias"],
+    ]);
+    expect(within(table).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([albumB(), albumA()].map((album) => `/settings/operations?release=${releaseOf(album)}`));
+  });
 });
 
 describe("操作记录的自动整理筛选", () => {

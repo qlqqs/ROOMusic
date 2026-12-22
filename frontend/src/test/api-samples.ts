@@ -28,6 +28,11 @@ export function loadApiSample(name: string): ApiSample {
   return { name, status: parsed.status, body: parsed.body };
 }
 
+/** 后端各接口字段可能给出的全部取值：名称 → 取值，由后端测试 TestAPIEnums 从源码收集。 */
+export function loadApiEnums(): Readonly<Record<string, readonly string[]>> {
+  return JSON.parse(readFileSync(resolve(samplesDirectory, "../api-enums.json"), "utf8")) as Record<string, string[]>;
+}
+
 /** 取样本的响应体，作为 decoder 测试的正例与反例的基础。 */
 export function sampleBody(name: string): unknown {
   return loadApiSample(name).body;
