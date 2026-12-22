@@ -11,7 +11,6 @@ import (
 type LifecycleReader struct {
 	file      io.ReadSeeker
 	lifecycle context.Context
-	aborted   bool
 }
 
 // NewLifecycleReader 返回仅受应用生命周期约束的读取器。
@@ -22,12 +21,10 @@ func NewLifecycleReader(file io.ReadSeeker, lifecycle context.Context) *Lifecycl
 // Read 实现 io.Reader；取消错误使 ServeContent 停止写出，不向音频尾部追加错误正文。
 func (reader *LifecycleReader) Read(buffer []byte) (int, error) {
 	if err := reader.lifecycle.Err(); err != nil {
-		reader.aborted = true
 		return 0, err
 	}
 	n, err := reader.file.Read(buffer)
 	if canceled := reader.lifecycle.Err(); canceled != nil {
-		reader.aborted = true
 		return 0, canceled
 	}
 	return n, err
@@ -37,6 +34,3 @@ func (reader *LifecycleReader) Read(buffer []byte) (int, error) {
 func (reader *LifecycleReader) Seek(offset int64, whence int) (int64, error) {
 	return reader.file.Seek(offset, whence)
 }
-
-// Aborted 报告读取是否因停机中止，供 ServeContent 返回后记录一次日志。
-func (reader *LifecycleReader) Aborted() bool { return reader.aborted }
