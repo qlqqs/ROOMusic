@@ -138,6 +138,8 @@ jobs:
         run: |
           for script in scripts/*.sh; do bash -n "$script"; done
           sh -n deploy/production/entrypoint
+      - name: Check spec sizes and document links
+        run: python3 scripts/check-specs.py
       - name: Lint GitHub Actions workflows
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
       - name: Validate Compose configuration

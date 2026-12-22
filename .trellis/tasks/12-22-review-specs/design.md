@@ -29,6 +29,7 @@
 | `backend/sources-contracts.md` | `sources-adapters-contracts.md` | 6、7、8、8a、8b、8c |
 | `backend/steward-web-contracts.md` | `steward-web-verification.md` | 6、文档核对 |
 | `backend/personal-contracts.md` | `rating-contracts.md` | 9 |
+| `backend/directory-structure.md` | `dependency-rules.md` | 依赖方向、各包拆出时的增量约定（补全目录后接近上限，顺带拆出） |
 | `frontend/steward-guidelines.md` | `steward-run-guidelines.md` | 2–6 |
 | | `steward-review-guidelines.md` | 11–14 |
 | | `steward-verification.md` | 16 |

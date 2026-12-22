@@ -59,7 +59,8 @@ Before writing or reviewing frontend code:
 | [界面多语言](./i18n-guidelines.md) | 语言状态与首屏、`defineMessages` 词条、按语言格式化、英文写法与术语、迁移进度检查（2026-12-04 起） |
 | [Directory Structure](./directory-structure.md) | App composition, feature ownership, public boundaries, and shared code |
 | [Component Guidelines](./component-guidelines.md) | Presentational contracts, workflow states, accessibility, and composition |
-| [已实现的组件目录](./component-catalog.md) | 已实现的共用组件（M1a）、专辑组件（M1b）、受治理操作、收藏与歌单、歌词组件的逐项约定 |
+| [已实现的组件目录](./component-catalog.md) | `shared/ui` 共用组件的逐项约定 |
+| [已实现的组件目录：各功能](./component-catalog-features.md) | 专辑、受治理操作、收藏与歌单、歌词组件的逐项约定 |
 | [Hook Guidelines](./hook-guidelines.md) | Stateful coordination, REST access, cancellation, and polling |
 | [State Management](./state-management.md) | Server, URL, session, and local state ownership |
 | [会话生命周期](./session-lifecycle.md) | 会话控制器的状态与代次、清理顺序、401 与 403、跨标签页核对、退出、回跳与初始化 |
@@ -70,9 +71,14 @@ Before writing or reviewing frontend code:
 | [受治理操作的组件约定](./governance-components.md) | 编辑发行信息、归组、默认版本、元数据页、待认领页与操作记录的组件约定 |
 | [艺人与别名的前端约定](./artist-guidelines.md) | M5 ⑤：`features/artists` 的归属、可点的艺人名（`ArtistNames` 与就绪判断）、艺人列表与艺人页的地址与查询键、艺人收藏的分开读取、整理中的处理、合并/拆开/改名与候选的界面 |
 | [收藏与歌单的前端约定](./personal-guidelines.md) | M5 ② ③：`features/personal` 的归属、查询键与跨标签页刷新、心形与批量状态、收藏页的保留行、歌单的幂等命令、拖动与菜单排序、撤销、“添加到歌单…”与统一曲目行动作 |
-| [管家的前端约定](./steward-guidelines.md) | M6 C4–C7：`features/steward` 的两个公开入口、页面上下文与宿主提供者、运行 store 与登出清理、事件与落库共用的归并、SSE 解析、Markdown 安全与 `markdown` 分包、`ApiError.body`、入口可见性、面板断点与焦点、`/steward` 的去向、Agent 设置栏目、修改方案（方案 store、卡片、确认的流、撤销）与模式、审查（审查 store、审查结果、重新审查）、测试替身 |
+| [管家的前端约定](./steward-guidelines.md) | 入口：`features/steward` 的范围、目录与公开入口，入口与名字、面板、整页、Agent 设置、问题报告 |
+| [管家的前端约定：运行与显示](./steward-run-guidelines.md) | 运行 store、归并与显示、接口与流、页面上下文、Markdown 回答 |
+| [管家的前端约定：方案、审查、联网与后台](./steward-review-guidelines.md) | 修改方案与模式、独立审查、联网来源、后台运行、未读与记忆 |
+| [管家的前端约定：测试](./steward-verification.md) | 测试替身与各层必需用例 |
 | [播放器设计规范](./player-design-guidelines.md) | 工作台视觉层级、响应式布局、播放交互与可访问性 |
-| [界面布局与交互约定](./interface-layout-guidelines.md) | 2026-11-15 整理：即时筛选、共用菜单、专辑状态与署名、信号圆点与设备图标、手机标签栏与我的、概览书架及状态表、设置即改即存与空状态 |
+| [界面布局与交互约定](./interface-layout-guidelines.md) | 共用控件、页面通用细节、侧栏与列表页、手机导航与概览 |
+| [界面布局：专辑与播放器](./album-and-player-layout.md) | 曲目行、专辑详情、播放栏、信号路径、全屏播放器 |
+| [界面布局：设置](./settings-layout-guidelines.md) | 设置各页的分组、控件与文字 |
 | [Core 0 当前运行合同](../backend/core0-runtime-contracts.md) | 平台层 REST 通则、HTTP 缓存、环境、CI 与专题合同索引 |
 | [身份与成员合同](../backend/identity-contracts.md) | 查看者响应、密码规则、成员与初始化接口的错误映射 |
 | [目录与扫描流程合同](../backend/library-scan-contracts.md) | 目录接口、目录幂等、扫描整理与封面发现 |

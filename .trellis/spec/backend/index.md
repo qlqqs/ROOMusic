@@ -42,20 +42,26 @@ Before writing or reviewing backend code:
 
 | Guide | Contract |
 | --- | --- |
-| [Directory Structure](./directory-structure.md) | Capability ownership, package layout, and dependency direction |
+| [目录结构](./directory-structure.md) | 每个包放什么、归谁管，文件与包的命名 |
+| [依赖方向与分包增量](./dependency-rules.md) | 哪个包可以导入哪个包，新增包怎样登记，搜索、艺人、播放区与 DSP 拆包时的约定 |
 | [数据库验证](./database-verification.md) | 隔离库、执行器与迁移回退往返验证 |
-| [Database Guidelines](./database-guidelines.md) | PostgreSQL ownership, transactions, migrations, revisions, and idempotency |
+| [数据库规范](./database-guidelines.md) | 归属、查询、事务、修订号与幂等、连接与 JIT、反例 |
+| [数据库规范：迁移](./database-migration-guidelines.md) | 写迁移前读：执行器合同、回退 SQL 规则，各次迁移的说明 |
 | [Error Handling](./error-handling.md) | Classified application errors and stable REST responses |
 | [后端多语言合同](./i18n-contracts.md) | 请求语言与账号语言、i18n.Text 与存库双语、各类说明和管家文字的语言规则 |
 | [Logging Guidelines](./logging-guidelines.md) | Structured JSON events, correlation, and redaction |
 | [Core 0 当前运行合同](./core0-runtime-contracts.md) | 总览：平台层 REST 通则、HTTP 缓存、迁移、环境、CI、完成日志，以及专题文件表（后续技术债在 [core0-tech-debt.md](./core0-tech-debt.md)） |
-| [部署环境与 CI 合同](./deployment-environment-contracts.md) | 生产初始化、凭据文件、目录挂载、备份与 CI 作业 |
+| [Core 0 首切片工具选型](./core-slice-tooling.md) | 最初选用的库与版本约束 |
+| [部署环境合同](./deployment-environment-contracts.md) | 生产初始化、环境变量、镜像与内置数据库、目录挂载、备份、声音向量分析 |
+| [部署合同：飞牛应用包](./deployment-fnos-contracts.md) | 飞牛原生应用包的打包、脚本、授权目录与升级 |
+| [部署合同：CI 质量门禁](./ci-quality-gates.md) | CI 作业、分片与隔离，外部接口 mock 地址 |
 | [身份与成员合同](./identity-contracts.md) | 密码规则、初始化与成员接口、用户停用事务、写入失败映射 |
 | [来源与会话 Cookie 合同](./identity-origin-contracts.md) | 三模式配置、Host 规范化、守卫装配、Cookie Secure 与来源拒绝日志 |
 | [音乐目录浏览合同](./library-folder-contracts.md) | 管理员逐级浏览允许范围内的子文件夹、登记标记、错误与截断 |
 | [目录与扫描流程合同](./library-scan-contracts.md) | 范围、接口签名、目录幂等、路径过滤、排除子文件夹、保住登记；拆分文件目录 |
 | [管理员音乐上传合同](./library-upload-contracts.md) | 登记目录选择、分块续传、同名跳过、原子发布、清理与范围扫描 |
 | [扫描流程](./library-scan-pipeline.md) | 扫描完整性、暂存、身份、CUE 与封面，根保存后的收藏转移，并发解析（⑤），搜索投影挂接 |
+| [扫描批末投影](./library-scan-projections.md) | 候选登记的变化怎样在批末刷新字段、艺人与搜索投影，按代次重建 |
 | [增量扫描](./library-scan-incremental.md) | 增量扫描（④）：解析缓存、延迟封面、版本号与升版本、借用指纹、候选签名与跳过 |
 | [归组与发行](./library-scan-grouping.md) | 发行候选、抓轨与封面，碟号与独占合成，文件名推断与同目录归组（③），MP3 时长，新格式指纹 |
 | [标签与古典作品](./library-scan-tags.md) | 标签多值、署名与合辑（⑥⑦），古典作品与乐章（⑧） |
@@ -66,7 +72,8 @@ Before writing or reviewing backend code:
 | [写入文件标签合同](./tag-writeback-contracts.md) | 目录授权、可写值、原子替换、扫描识别与恢复、后台运行、管理接口和管家工具 |
 | [真实库 Smoke 合同](./real-library-smoke-contracts.md) | 真实音乐只读验收与 V0 对照 |
 | [搜索规范化与在线投影合同](./search-contracts.md) | M5 ④字符规范化、内置 OpenCC、后台回填、事务双写、两栏搜索和有界计数 |
-| [艺人身份与浏览合同](./artist-contracts.md) | M5 ⑤：名字键、署名与治理、整理期、引用、队列及收藏端口 |
+| [艺人身份与浏览合同](./artist-contracts.md) | 名字键、署名、投影与回填、重复艺人规则、测试 |
+| [艺人合同：接口与治理](./artist-rest-contracts.md) | 艺人列表、详情与曲目接口，图片与简介，合并拆分改名与撤销 |
 | [目录批量摘要合同](./catalog-summary-contracts.md) | 历史/个人数据安全摘要、批量上限和缺失语义；资料库统计接口 `catalog/stats` |
 | [Catalog REST 合同](./catalog-rest-contracts.md) | Release 列表/详情/evidence、按组接口、封面摘要、可见性和错误合同 |
 | [专辑多流派合同](./genre-contracts.md) | 0032：多值标签、流派合集、读取数组、修正与历史撤销兼容、双向迁移 |
@@ -90,26 +97,50 @@ Before writing or reviewing backend code:
 | [播放区服务端实现合同](./playback-zone-service-contracts.md) | B2/B3：Service 签名与渲染端口、锁与事务、hub、输出端租约、服务端计次、0172 自动续播、0174 跳过记录钩子 |
 | [播放历史合同](./listening-contracts.md) | 阶段 P 与 0174：`play_history`、`play_skips`、计次规则、读取接口与推荐统计 |
 | [听歌同步合同](./scrobbling-contracts.md) | 迁移 0144：成员连接 Last.fm 与 ListenBrainz、入队触发器、发送循环与结果处理、正在播放、应用密钥的取用顺序、接口与错误码、出站与限速 |
-| [本人收藏与歌单合同](./personal-contracts.md) | M5 P 线：typed 收藏、歌单间隔键/revision、稳定收据、适应撤销、队列限量与精确统计 |
-| [受治理操作合同](./governance-contracts.md) | 阶段 M3：操作记录与共同写入流程 `operations.Run`、发行字段修正与有效值视图、人工归组、撤销、操作记录接口、错误码、测试与真实服务用例 |
+| [本人收藏与歌单合同](./personal-contracts.md) | 收藏、歌单的间隔键与修订号、幂等收据、撤销、队列限量、M3U 导入导出 |
+| [评分合同](./rating-contracts.md) | 本人评分的数据、接口、锁、跟随整理，“我的评分”列表与队列 |
+| [受治理操作合同](./governance-contracts.md) | 共同写入流程 `operations.Run`、数据模型、修正与人工归组接口、有效值投影、错误码与测试 |
+| [受治理操作合同：撤销与操作记录](./governance-operation-records.md) | 新增操作类型、改撤销规则或操作记录页前读：记录接口、分组与批次撤销、撤销规则 |
+| [整张发行并入](./release-merge-contracts.md) | 把扫描拆开的两个发行合为多碟：碟序、扫描归属、预览与事务、撤销 |
 | [默认版本与版本对比合同](./default-version-contracts.md) | M4 第一项：迁移 0018、组的默认版本与版本号、生效与失效规则、设定接口与执行器、撤销与展示、版本对比接口、测试 |
 | [待处理列表合同](./inbox-contracts.md) | 管理员汇总、对象计数、排序分页与处理者 |
 | [元数据问题与核对合同](./issue-review-contracts.md) | M4 第二项：迁移 0019、“需要关注”的三类拆分、依据与依据令牌、核对接口与执行器、撤销与展示、问题列表与版本的问题、测试 |
-| [自动整理合同](./curation-contracts.md) | M7 子任务 A：迁移 0058、自动层与三层有效值、`curation.Writer.Apply`、来源与批次、按写入者判断的撤销、按批与按来源撤销、不再提出、总开关、管理员接口与错误码；子任务 B1：各源开关、闸门、外部对应的存储；子任务 B2：外部封面与外部歌词的存放、本地优先的读取、写入与撤销、存储键的锁；子任务 C：程序层后台匹配与补全、外部对应与强证据归组的受治理写入、工作状态与待定项、暂停与进度 |
+| [自动整理合同](./curation-contracts.md) | 入口：扫描交来的输入，插件识别与插件媒体，出错、限流与队列 |
+| [自动整理：识别](./curation-identification-contracts.md) | 改匹配、选版或规则版本前读：查找准入与顺序、结构判定、结论与重查 |
+| [自动整理：识别结论与读取](./curation-match-results-contracts.md) | 识别结论怎么存、怎么给前端，采用 MusicBrainz 写法，放宽规则匹配与版本保护 |
+| [自动整理：写入与自动层](./curation-write-contracts.md) | `curation.Writer`、自动字段层、对应与封面歌词、撤销与不再提出、合并并入、外部资料文件 |
+| [自动整理：模型的工作](./curation-model-contracts.md) | 模型调用规则、额度与批次、名字差异核对、只读试填 |
+| [自动整理：模型修正层](./curation-correction-contracts.md) | 改修正提示词、字段或核对规则前读：修正任务、出处核对、待核实写入、撤销 |
+| [本地专辑归组](./correction-group-contracts.md) | 程序核对同一专辑的多个发行并归到一组：盘点入口、核对条件、写入与历史 |
+| [自动整理：艺人资料与介绍](./curation-artist-contracts.md) | 艺人联网队列、资料投影、外部来源先后、专辑与艺人介绍 |
+| [自动整理：存储、管理接口与测试](./curation-admin-contracts.md) | 表与源闸门、管理员接口、状态与错误码、测试锚点 |
 | [全库重做合同](./curation-redo-contracts.md) | 全部重新修正、全部重新查询、全部重新判断（`kept`、方式一、方式二影子重判）、强制撤销 `RevertForced`、全库重扫阶段机、预览与进度字段、`409 redo_running`、迁移 0132 |
-| [外部源合同](./sources-contracts.md) | M7 子任务 B1：平台层出站客户端、声明与能力接口、对话与后台两种调用身份、限速、缓存、重试、MusicBrainz 适配器、发给外部的数据；子任务 B2：封面与歌词能力、重定向与取字节、Cover Art Archive 与 LRCLIB 适配器 |
+| [外部源合同](./sources-contracts.md) | 声明与能力接口、对话与后台两种身份、限速、缓存、重试、发给外部的数据 |
+| [外部源合同：各适配器](./sources-adapters-contracts.md) | MusicBrainz、Cover Art Archive、LRCLIB、AcoustID、艺人资料与专辑介绍来源 |
+| [全局出站代理合同](./outbound-proxy-contracts.md) | 实例的 HTTP 与 SOCKS5 代理：适用范围、设置接口、请求与连接 |
 | [数据源插件](plugin-contracts.md) | 插件运行时、出网、安装与完整性 |
 | [认领合同](./claim-contracts.md) | M4 第三项：迁移 0020、待认领的判定与推荐、预览与令牌、认领的执行器与撤销、读取接口、测试 |
 | [备份管理合同](./backup-management-contracts.md) | 删除与批量删除备份、保留规则（天数 / 份数上限、备份目录里的规则文件、未确认不删的保存语义）、测试 |
 | [问题反馈诊断合同](./diagnostics-contracts.md) | 管理员导出系统状态、磁盘与脱敏日志；浏览器诊断事件的上传、入库与额度；在线页面与现场检查；管家只读诊断 |
-| [Subsonic 兼容接口合同](./subsonic-contracts.md) | 迁移 0081：`/rest/` 外壳与错误码、`p`/`enc:`/`t+s` 鉴权与共用限流、加密的登录密码副本与写入时机、实例开关、网页端设置接口、浏览与搜索、本人评分输出、封面缩放与缓存、日志脱敏、测试 |
+| [Subsonic 兼容接口合同](./subsonic-contracts.md) | 包与数据、鉴权与密码副本、网页端设置、错误矩阵、日志脱敏、测试 |
+| [Subsonic 合同：各接口](./subsonic-endpoints-contracts.md) | `/rest/` 外壳，浏览、搜索、评分、封面、点唱机、收藏歌单、播放流与播放队列 |
 | [匿名统计合同](./insights-contracts.md) | 心跳的调度、载荷与分档、管理员接口、公开的“关于”、统计端的校验、限速与存储 |
 | [新版本检查合同](./update-check-contracts.md) | 最新正式版的检查周期、GitHub 出站、部署与管理员开关、状态样本 |
 | [Music Steward And Operation Guidelines](./agent-and-operation-guidelines.md) | Agent modes, Review Subagent, tools, Change Sets, and recovery |
-| [管家运行时合同](./steward-runtime-contracts.md) | M6 C2：迁移 0051、工具合同与 16 个只读工具、设置与探测、会话接口与 SSE 事件、循环上限、三种模型协议、出站与密钥的落地数值、错误码、日志、测试 |
+| [管家运行时合同](./steward-runtime-contracts.md) | 入口：范围与状态、包与依赖、运行循环、错误码、日志事件 |
+| [管家：运行生命周期、记忆与数据表](./steward-lifecycle-contracts.md) | 运行所有权、取消与关闭、记忆与历史摘要、迁移 |
+| [管家：工具](./steward-tool-contracts.md) | 新增或修改管家工具前读：工具合同、工具清单、通用接口工具、内置技能 |
+| [管家：共享写入与确认](./steward-confirmation-contracts.md) | 修改方案、逐项确认、模式与执行 |
+| [管家：接口与事件](./steward-http-contracts.md) | 设置、探测、会话、发消息、接回与未读，SSE 事件 |
+| [管家：模型协议与出站](./steward-model-protocol-contracts.md) | 各模型协议、错误分类、提示缓存、端点探测、出站地址规则与密钥 |
+| [管家：MCP 入口与访问令牌](./steward-mcp-contracts.md) | `/api/v1/mcp`、令牌的范围与管理接口 |
+| [管家：测试与验证](./steward-runtime-verification.md) | 运行时的必需测试与放在哪里 |
+| [管家问题报告合同](./steward-report-contracts.md) | 迁移 0164：报告与工具、调度与续聊、管理接口 |
 | [管家配置与诊断合同](./steward-config-contracts.md) | C9：24 个工具、身份与确认、日志环脱敏、磁盘/系统状态、配置事件和测试交接 |
 | [管家看图合同](./steward-image-contracts.md) | 图片工具输出与缩略图、附件的单次使用、协议编码和看图探测 |
-| [管家联网合同](./steward-web-contracts.md) | C8：迁移 0056、搜索设置、Available、外部资料工具、Responses 与原生搜索、原始块重放、search/citations、探测及测试交接 |
+| [管家联网合同](./steward-web-contracts.md) | 搜索设置、网页抓取、外部资料工具、Responses 与原生搜索、错误矩阵 |
+| [管家联网合同：验证](./steward-web-verification.md) | 必需测试、模型协议文档核对记录 |
+| [管家音乐资料查询](./steward-music-recovery.md) | 对话里查音乐资料时怎样先用已有缓存、怎样补查 |
 | [管家独立审查合同](./steward-review-contracts.md) | C7：steward 模式、迁移 0055、提示词与证据全文、策略版本 12、强制工具调用、摘要绑定、重审和来源 |
 | [管家审查校验与测试](./steward-review-validation.md) | 错误矩阵、正确与错误案例、必需测试断言 |
 | [Quality Guidelines](./quality-guidelines.md) | Focused code, forbidden coupling, tests, and gates |
@@ -129,8 +160,8 @@ Before declaring backend work complete:
       path, including cancellation or incomplete scans when applicable.
 - [ ] Update this spec or a linked guideline when a Core 0 contract or selected
       implementation tool changes.
-- [ ] 每个 `.trellis/spec` 文件不超过 24,000 字节（Trellis 给子代理注入上下文时，单个文件超过 32,768 字节的部分会被截断）。
-      接近 24 KB 时，先按主题拆成新文件并更新上面的层级表，再继续增补；拆分只搬移内容、不改写，并核对没有丢失或重复。
+- [ ] 每个 `.trellis/spec` 文件不超过 32,768 字节：超出部分不会给到子代理。CI 用 `scripts/check-specs.py` 检查大小与文档里的相对链接。
+      写到 30,000 字节左右就按主题拆成新文件，在原文件开头列出来，并更新上面的层级表；拆分只搬移内容、不改写，并核对没有丢失或重复。
 
 ## Core 0 Boundaries
 

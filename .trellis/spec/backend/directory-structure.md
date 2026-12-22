@@ -6,6 +6,8 @@
 只剩进程入口 `main.go`、子命令 `reset_password.go` 与前端产物 `web/`；迁移位于 `backend/migrations/`。下方“Current Layout”是实际布局，
 “Deferred”列出尚未创建的层和能力。实现尚未满足拆分触发条件时不要创建空目录或伪接口。
 
+依赖方向与各包拆出时的约定见[依赖方向与分包增量](./dependency-rules.md)。
+
 ## Current Layout
 
 ```text
@@ -14,8 +16,12 @@ backend/
 │   ├── main.go                     # 进程入口：加载配置、连接数据库、装配 app、HTTP 生命周期；带参数时分派子命令
 │   ├── reset_password.go           # 子命令 reset-password：读密码、只连库、映射退出码（见身份与成员合同）
 │   └── web/                        # Vite 生产产物（go:embed），不手工编辑
+├── cmd/roomusic-embed/             # 声音向量的独立程序，用 ONNX Runtime SDK 构建，随镜像发布
+├── cmd/roomusic-smoke、-smoke-cli、-fake-cast、-fake-renderer、-upstream-mock、-curation-bench、airplay-probe、opra-update
+│                                   # 只用于验收、开发、测试和更新内置数据，不进生产镜像
 ├── internal/
 │   ├── app/                        # 组合根：装配服务与 handler、挂载全部路由、降级 handler
+│   ├── apicontract/                # 后端接口和管家工具共用的固定取值
 │   ├── platform/
 │   │   ├── config/                 # 环境变量解码与校验
 │   │   ├── egress/                 # 出站 HTTP 客户端与地址策略（管家与外部源共用）
@@ -26,20 +32,30 @@ backend/
 │   │   │   ├── embedded/           # 内置 PostgreSQL 子进程：目录接管、文件锁、启停（ADR 0015）
 │   │   │   └── postgrestest/       # 仅测试使用：隔离 schema 的测试库
 │   │   ├── workpool/               # 固定并发、有界有序流水线与按输入顺序返回的 Map（只依赖标准库）
+│   │   ├── diagnostics/            # 应用内日志、系统与磁盘状态、凭据屏蔽、浏览器诊断事件（clientevents）
+│   │   ├── i18n/                   # 请求语言、双语文字与存库格式
+│   │   ├── imagefit/               # 在像素预算内解码并缩放图片
+│   │   ├── shortcache/             # 合并并发读取，短暂保存成功结果
+│   │   ├── buildinfo/、pathutil/、weborigin/ # 构建版本；真实路径解析；来源解析与规范化
 │   │   └── uuid/                   # UUID 生成与格式校验
 │   ├── subsonic/                   # Subsonic/OpenSubsonic 兼容接口：包根（目录到协议实体的转换）、protocol（外壳与编码）、auth（客户端鉴权与密码副本）、httpapi（/rest/ 分发、浏览、封面与设置接口），见 subsonic-contracts.md
 │   ├── sources/                    # 外部源的共用部分：声明、能力接口、限速、缓存、带重试的请求（不依赖数据库与业务包）
 │   │   ├── musicbrainz/            # MusicBrainz 适配器
 │   │   ├── coverartarchive/        # Cover Art Archive 适配器：图片清单、选主封面、下载
-│   │   └── lrclib/                 # LRCLIB 适配器：歌词的精确查询与搜索
+│   │   ├── lrclib/                 # LRCLIB 适配器：歌词的精确查询与搜索
+│   │   ├── acoustid/               # AcoustID 适配器：按声学指纹查录音与发行
+│   │   └── wikidata/、commons/、wikipedia/、fanarttv/、theaudiodb/ # 艺人图片、简介与专辑介绍的来源
 │   ├── curation/                   # 自动整理：自动层写入与撤销、批次、不再提出、开关与闸门、外部对应、外部封面歌词、工作状态与待定项
 │   │   ├── httpapi/                # 管理员接口：设置与暂停、各源、批次、范围撤销、标记、进度
+│   │   ├── model/                  # 模型整理的调度、批次与例外处理
+│   │   ├── stewardtools/           # 后台整理会话专用的管家工具
 │   │   └── program/                # 程序层后台循环：摘要、匹配与把握规则、补全、批次与调度（只面向能力接口；证据经 catalog.LoadCurationEvidence，不导入 catalog/internal）
 │   ├── identity/                   # 会话、密码、Guard（同源、登录、管理员校验）
 │   │   └── httpapi/                # setup、登录登出、成员管理
 │   ├── library/                    # 路径校验、扫描引擎（遍历、解析、把观察交给 catalog/ingest 暂存）、诊断、扫描执行锁与中断恢复、Service
 │   │   ├── parser/                 # 音频与 CUE 解析、与标签无关的音频内容指纹（叶子包）
 │   │   │   └── parsertest/         # 仅测试使用：合成音频夹具
+│   │   ├── upload/                 # 管理员上传：清单、分块暂存、发布与清理
 │   │   └── httpapi/                # 目录、目录操作、扫描
 │   ├── playback/                   # 来源核对、安全打开、可渲染格式表与渲染来源入口（OpenForRender）、原文件交付（OpenSource）与停机中止
 │   │   ├── dsdio/                  # DSF/DFF 容器探测、字节帧读取与跳转
@@ -47,13 +63,21 @@ backend/
 │   │   │       └── dsttest/         # 仅测试使用：合成 DST 帧与 DFF 文件
 │   │   ├── render/                 # 渲染器：实现 zones 的 Renderer 端口（解码、处理链、换轨与淡化、抖动、编码、HLS 切片、未来事件队列、信号路径）
 │   │   │   └── ffmpeg/             # ffmpeg 定位、版本与编解码清单、内嵌素材自检（标准库叶子包）
+│   │   ├── dsdpcm/                 # DSD 来源转成定长、补偿延迟的 PCM 流
+│   │   ├── fingerprint/            # 用已核对的文件句柄或 PCM 流算 Chromaprint 指纹
+│   │   ├── sonic/                  # 声音向量模型的输入特征与标签
 │   │   ├── analysis/               # 后台音频分析：ffmpeg 探测与自检、一首的响度/真峰值/波形/首尾静音（叶子包，不读数据库，不依赖任何内部包）
-│   │   └── httpapi/                # 格式表、旧曲目预检与音频（下一版删除）、音频分析进度
-│   ├── dsp/                        # 纯算法包，只依赖标准库：leveling（电平化选择与施加）、fade（淡化曲线）、dither（LFSR/TPDF 量化）
+│   │   └── httpapi/                # 格式表、音频分析设置与进度
+│   ├── dsp/                        # 纯算法包，只依赖标准库：leveling（电平化选择与施加）、fade（淡化曲线）、dither（LFSR/TPDF 量化）、
+│   │   │                           # src（重采样与采样率策略）、peq（参数均衡）、convolution（卷积）、downmix（降混）、dsd 与 sdm（DSD 抽取与调制）
 │   │   └── chain/                  # 处理链：Headroom、量化出口、适配器与信号路径步骤（只导入 dsp 算法包）
+│   ├── dspsettings/                # 成员的 DSP 预设与卷积校正文件：irload（IR 解析）、opra（OPRA 数据）
 │   ├── devices/                    # 局域网设备设置、授权、协议登记与输出占用，httpapi 提供管理接口
 │   │   ├── upnp/                   # SSDP、设备描述、SOAP 控制与 UPnP 播放输出
-│   │   └── airplay/、cast/、slimproto/ # 各协议的发现与设备通信
+│   │   ├── airplay/、cast/、slimproto/ # 各协议的发现与设备通信
+│   │   ├── lan/、mdns/、sonos/      # 局域网地址与取流规则；DNS-SD 查询与公告；Sonos 拓扑字段
+│   │   └── fakecast/、fakerenderer/ # 仅开发与测试使用的假接收端
+│   ├── ptp/                        # AirPlay 用的局域网双步时钟
 │   ├── zones/                      # 播放区：设备、队列与传输状态、命令、输出端会话与租约、hub、会话事件应用、服务端计次、协商调用
 │   │   ├── queue/                  # 队列纯函数：四种模式、插入移除移动、前进后退、随机预选（标准库叶子包）
 │   │   ├── zonestest/              # 仅测试使用：静音 WAV 假渲染器
@@ -62,11 +86,28 @@ backend/
 │   │   └── httpapi/                # 记录一次播放、最近播放、清除
 │   ├── personal/                   # 本人收藏、歌单、排序、幂等收据与适应撤销；目录事实只经 catalog 公开读取
 │   │   └── httpapi/                # 本人路由、严格解码与鉴权，不含 SQL
+│   ├── scrobbling/                 # 听歌同步：Last.fm 与 ListenBrainz 的连接、待发记录、正在播放
+│   ├── similar/                    # 按声音向量找相似曲目
+│   ├── recommend/                  # 每日推荐：按实例时区的日期生成
+│   ├── inbox/                      # 待处理列表：汇总管理员待处理与已处理的对象
+│   ├── backup/                     # 数据库备份、保留、调度与恢复
+│   ├── tagwriteback/               # 写入文件标签：授权、原子替换、恢复
+│   ├── plugins/                    # 数据源插件的安装与管理；runtime/ 封装插件引擎
+│   ├── networkproxy/               # 实例的出站代理设置
+│   ├── insights/                   # 匿名统计的设置、预览与发送；schema/ 是心跳格式
+│   ├── updatecheck/                # 新版本检查
+│   ├── steward/                    # 管家：runtime（会话与运行）、provider（模型协议）、tool 与 apitools（工具合同与接口工具）、
+│   │                               # mcp 与 token、memory、web、reports、skills，httpapi 提供接口；各能力的管家工具在自己的 stewardtools/
+│   ├── upstreammock/               # 仅开发与测试使用：可进程内启动的外部服务
 │   ├── operations/                 # 受治理操作的共同流程：操作记录、同一操作者同一键的串行与重放、同一事务写记录、撤销与展示的 Kind 接口（不含业务表、规则与 HTTP）
 │   │   └── httpapi/                # 操作记录列表与撤销（不导入 catalog，各类型的撤销经 Kind 由 app 注入）
 │   └── catalog/                    # Release 图与有效值读取投影、版本对比、修正字段词表与修正意图读取
 │       ├── governance/             # 修正、人工归组、默认版本、问题核对与认领的执行器、逆执行器及治理读取 Store
 │       ├── ingest/                 # 观察合同、扫描暂存表、身份规划、organizer、来源身份与 Release 图写入（不导入 catalog 核心）
+│       ├── classical/、textnorm/   # 古典作品与乐章标题解析；搜索与身份匹配用的文本键
+│       ├── fieldresolve/           # 按字段声明推导各层取值（人工、模型、扫描、外部、程序）
+│       ├── maintenance/            # 投影版本登记与可取消的后台回填
+│       ├── internal/               # 仅 catalog 子树可导入：artistgraph、artistnames、fieldlayers、libraryfilter、projections、searchindex、writegate
 │       ├── internal/releasesql/    # 仅 catalog 子树可导入的共享 SQL 片段与纯格式化函数（依赖 artistgraph 与 textnorm 的当前版本）
 │       ├── metadata/               # 署名、空白规范化、有界文本、艺人名规则（叶子包）
 │       ├── artwork/                # 受管封面：校验、落盘、关联、读取
@@ -120,7 +161,7 @@ C2 的 B3 已将治理实现移到 `catalog/governance`，其 `Store` 经 `NewSt
   library 的读取侧仍通过 `catalog.SafeRelativeSourceRef` 等核心合同取值。M5 管理员报告另消费 `catalog.Store.ListScanAddedAlbums` 与 `catalog/governance.Store.LoadClaimHintsBatch` 的公开只读入口，共用library拥有的只读RR事务，不查询catalog/治理私表。
 - `playback` 拥有来源核对与安全打开、可渲染格式表、渲染来源入口 `OpenForRender` 与 Subsonic 用的原文件交付 `OpenSource`，经 catalog、library 公开合同读取来源；
   HTTP 层经 identity 鉴权。规则见[播放格式表与来源安全打开合同](./playback-contracts.md)。派生缓存已退役，`app.RemoveLegacyMediaCache` 在启动时删除旧 `media-cache`。
-  `zones` 是播放控制面，`playback/render` 实现它的渲染端口，`dsp/*` 是渲染用的纯算法；三者的依赖方向见下文“播放区”与“DSP”各节，对外协议见[播放区协议](./playback-zone-contracts.md)。
+  `zones` 是播放控制面，`playback/render` 实现它的渲染端口，`dsp/*` 是渲染用的纯算法；三者的依赖方向见[依赖方向与分包增量](./dependency-rules.md)的“播放区”与“DSP”各节，对外协议见[播放区协议](./playback-zone-contracts.md)。
   `playback/analysis_worker.go` 拥有后台音频分析的单线程调度（扫描让路、低优先级、失败不阻塞）、源文件安全打开与进度提供者，经 catalog 公开函数读写分析结果、
   经 library 公开合同核对目录；`playback/analysis` 是只管 ffmpeg 与 PCM 计算的叶子包，由 `app.OpenAnalysis` 探测并装配，见[后台音频分析合同](./audio-analysis-contracts.md)。
 - `catalog` 核心的 `track_analysis.go` 拥有表 `track_analyses`（2026-11-08，迁移 0033）：待分析候选、分析结果写入、按曲目读取（含按 Roon 的曲目与专辑增益）与进度计数；
@@ -144,43 +185,6 @@ Artwork discovery belongs to the library scan boundary; catalog owns the
 release-level association exposed to users. Managed thumbnail storage is a
 filesystem adapter writing only to ROOMusic's data directory, never the music
 root.
-
-## Dependency Rules
-
-Within a capability:
-
-```text
-transport -> application -> domain
-                  |
-                  v
-                ports <- adapters
-```
-
-Go construction reverses the runtime dependency: `app` creates an adapter and
-passes it through a consumer-owned port. Domain packages import only the standard
-library and their own domain vocabulary where practical.
-
-Across capabilities, call a published application contract or narrow port.
-Never import another capability's `adapters`, `transport`, persistence row
-types, or unexported policy package. Cross-capability orchestration belongs in a
-clearly named application service, not a circular callback chain.
-
-依赖方向由 `internal/app/dependency_rules_test.go` 强制：它读取每个 `internal/` 包的导入，要求
-每个包在 `packageRules` 中声明允许依赖的内部包，以及是否可以使用 `net/http`（能力核心 `catalog`、
-`library`、`parser` 不可以）。新增包必须先声明规则，测试才会通过；CI 的 `go test ./...` 会运行它。
-
-`platform/pathutil` 只依赖标准库；`app` 和 `library` 共用其对尚未创建目录的真实路径解析。
-
-`platform/workpool` 是只依赖标准库的机制包；`library` 与 `catalog/ingest` 可导入，不能把解析、诊断或 SQL 放入池实现。
-
-`platform/weborigin` 是只依赖标准库的平台叶子包；`identity` 与 `platform/config` 允许导入它，共用来源解析与规范化。
-
-C2 的 B3 拆包后，核心 `catalog` 只允许导入内部包 `catalog/internal/releasesql` 与 `platform/uuid`，
-不导入 `operations`、`catalog/metadata`、`catalog/ingest` 或 `catalog/governance`。
-`catalog/governance` 允许导入 `catalog`、`catalog/internal/releasesql`、`catalog/metadata`、`operations` 与 `platform/uuid`；
-`catalog/httpapi` 与 `app` 增加对治理包的依赖，五种操作的撤销与展示实现由 `app` 从治理包注册。
-`catalog/ingest` 的基础允许依赖为内部包 `catalog/metadata`、`platform/uuid` 与 `platform/workpool`（其余增量见下文），`library` 经它写入扫描结果。
-`catalog/internal/releasesql` 仅允许导入 `catalog/internal/artistgraph` 与 `catalog/textnorm`，用于读取统一版本常量。核心、治理、ingest 与 releasesql 均不允许使用 `net/http`。
 
 ## File And Package Naming
 
@@ -220,65 +224,3 @@ repositories directory.
 
 The capability map follows [Modular Design](../guides/modular-design.md) and the
 current Core 0 PRD（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-rebuild/prd.md`）.
-
-## M5 ④搜索包增量
-
-`catalog/textnorm` 是纯叶子；`catalog/internal/writegate` 只提供事务 gate；`catalog/internal/searchindex` 的历史 allowlist 允许 textnorm 与 releasesql（当前实际依赖 textnorm/metadata，不导入 releasesql）；`catalog/maintenance` 只依赖 textnorm、searchindex、writegate。catalog 核心增加 textnorm/searchindex，ingest 与 governance 增加 searchindex/writegate；app 增加 maintenance。逐包 allowlist 由依赖测试维护，不允许通配放开 catalog 子树，core 仍不得导入 metadata/ingest/governance。完整在线协议见[搜索合同](./search-contracts.md)。
-
-## M5 ⑤艺人包增量
-
-`catalog/internal/artistgraph`仅依赖textnorm、metadata、searchindex、uuid，负责事实和派生，扫描读意图但不写意图。catalog核心、ingest、governance、maintenance可依赖它；searchindex新增metadata以拆多值署名。catalog核心增加writegate供personal窄公开入口，governance增加textnorm用于范围验证；app注入personal刷新函数，catalog/governance不反向导入personal。精确allowlist见依赖规则测试。
-
-maintenance的原始名字工作量估计经`artistgraph.ArtistInputNameCost`窄端口，不能直接导入metadata或复制拆分算法。调整批处理时先跑`TestPackageDependencyDirections`，不得为纯函数复用扩张allowlist。
-
-## ⑧古典作品叶子包
-
-`catalog/classical` 只依赖标准库，公开作品编号解析、排序键、标题段切分与作品拆分纯函数；不读流派、数据库或容器。仅 `library/parser`（TIT1保护）和 `catalog/ingest`（候选作品分配）获准导入，精确登记于 `app/dependency_rules_test.go`，不扩大核心或其它能力的依赖范围。parser不再仅依赖metadata，作品标签读取仍在parser，扫描写入仍在ingest。
-
-## 播放区 B1 增量
-
-`zones/queue` 是只依赖标准库的队列叶子包；B1 在 `zones` 引入持久化，允许依赖 `catalog`、`platform/uuid`、`zones/queue`，不导入 listening 或 DSP。详见[播放区数据与队列合同](./zones-data-contracts.md)。
-
-## 播放区 B2 增量
-
-`zones` 增加控制 Service、渲染消费方端口、设备与命令、内部 hub；`zones/httpapi` 依赖 `identity`、`platform/httpserver`、`platform/uuid`、`zones`，负责控制接口、SSE、输出端认领/回报/释放与渲染流写出；在线租约、会话事件与计次策略仍属于 zones。
-`zones/zonestest` 只依赖 zones 与标准库，拥有静音 WAV 假渲染器；生产 `app` 不允许导入此测试辅助包。
-`app.New` 装配 Service 与路由，进程关停经 `WaitForZones` 等待 Service 关闭；真实 Renderer 未装配时不拿假渲染器顶替。服务端合同见[播放区服务端实现合同](./playback-zone-service-contracts.md)，对外协议见[播放区协议](./playback-zone-contracts.md)。
-
-## DSP 第一批纯包合同
-
-### 1. 范围
-
-`dsp/leveling`、`dsp/fade`、`dsp/dither` 是只依赖标准库的算法叶子包；`dsp/chain` 只允许导入这些算法包，精确 allowlist 见依赖方向测试。不接数据库、播放区或前端；由 `playback/render` 的渲染会话调用。
-
-### 2. 签名
-
-- `chain.Build(Spec) (*Chain, error)` 装配 Headroom 与独立量化出口；`Chain.Process(*Buffer) *Buffer`、`Drain() *Buffer`、`Quantize([]byte, *Buffer) ([]byte, int)`、`Reset()`、`Steps() []SignalStep`。
-- `chain.Wrap(Processor, Format, Format, SignalStep, bool) *Adapter`；适配器实现 `Node`，另提供 `Drain() *Buffer`。
-- `leveling.Apply(samples [][]float64, regions *[]GainRegion, exact *bool)`；`GainRegion` 定义于 leveling，`chain.GainRegion` 是别名。调用方式为 `leveling.Apply(b.Samples, &b.Regions, &b.Exact)`，避免 leveling 反向导入 chain。
-
-### 3. 合同
-
-样本为 planar float64。适配器按流内绝对帧号映射区域，丢弃流头固有延迟，流尾喂零至总输出为 `floor(总输入 × 输出率 / 输入率)`；输入元数据保留至对应输出产生，不能以当前输入块的 `Exact` 冒充延迟输出的属性。`Drain` 分块返回，调用至 nil；返回缓冲只在下次调用前有效。容量增长后复用，不逐块分配。
-
-增益由分析阶段算好，Choose 只选择、不再限峰值。Apply 清空区域，只有增益不等于 1 时清 Exact。Headroom 启用即清 Exact。量化直通条件为 `Exact && 0 < SourceBits && SourceBits <= OutputBits`，直通不推进 LFSR。Steps 只含构造时的节点，逐曲目的电平化/抖动显示由后续渲染会话添加。
-
-### 4. 校验与错误
-
-Build 的采样率/声道非正、输出位深非 0/16/24、启用的 Headroom 超出 −30…0 dB 或不符合 0.1 dB 步进，返回错误。共享链收到未施加区域、冲刷后未经 Reset 又 Process，以及纯算法的非法装配参数，视为程序错误并 panic；不作为用户输入边界使用。
-
-### 5. 正常、基准与错误案例
-
-正常：延迟处理器的输出沿用对应来源的元数据，尾部补齐真实输入的帧数。基准：16 位精确源经关闭 Headroom 的链输出 16/24 位时逐位还原。错误：在链头仍携带电平化区域，或把补零当成新输入计入长度。
-
-### 6. 必需测试
-
-独立测试 agent 补充：固定延迟与攒块冲刷、变率绝对边界、跨块 Exact/SourceBits、区域入口 panic、选择表与 Apply、淡化分块公式、LFSR/TPDF/量化、稳态分配。具体向量见三个任务设计的测试节；本次实现自查不代替算法单测验收。
-
-### 7. 错误与正确调用
-
-错误：循环复用未清空的 Regions，重复电平化；直接把 Exact 传给量化器而忽略降位深。正确：来源段先 Apply 清空区域，再进入共享链，使用 `Chain.Quantize` 判断逐位直通，流尾循环 Drain 并立即消费每块。
-
-## DSP 渲染骨架增量（P-c）
-
-`playback/render/ffmpeg` 是标准库叶子包；`playback/render` 只依赖 zones 端口、dsp 算法与 chain、ffmpeg 和 uuid，不反向导入 playback 或 catalog。app 通过 `OpenForRender` 与 catalog 的分析读取实现 TrackSource。生产装配使用真实 Renderer，测试假渲染器保留；关停先关闭 zones 再等待 Renderer 回收。派生已在 P-d 删除。详见[服务端渲染合同](./playback-render-contracts.md)。

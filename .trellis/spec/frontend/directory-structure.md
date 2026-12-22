@@ -37,6 +37,15 @@ frontend/
     │   ├── scrobbling/             # 听歌同步：账号页的 Last.fm 与 ListenBrainz 连接、Last.fm 授权回调（?lastfm=callback 完成后替换地址）、管理员的 Last.fm 应用密钥对话框；合同见 backend/scrobbling-contracts.md
     │   ├── subsonic/               # 第三方客户端（Subsonic）：账号页的连接方式、确认密码与点唱机控制（可选播放区由 app/routes/account-page 从播放器设备算出，subsonic 不导入 player）、设置 › 第三方客户端的实例开关（管理员）
     │   ├── steward/                # 管家（M6 C3/C4）：访问令牌、管家卡片与整页对话、运行 store、设置页 Agent 栏目；轻量入口 index.ts 与按需加载的 chat.ts
+    │   ├── curation/               # 自动整理：设置、进度、批次、全库处理与外部来源对照
+    │   ├── inbox/                  # 待处理页：元数据、外部匹配、待认领、重复艺人合在一处
+    │   ├── background/             # 后台处理页的队列表；各项开关由各自的功能模块提供
+    │   ├── recommendations/        # 每日推荐的管理员设置；推荐的展示在 personal
+    │   ├── lan-devices/            # 局域网设备设置（管理员）
+    │   ├── network/                # 出站代理设置（管理员）
+    │   ├── insights/               # 匿名统计与“关于”
+    │   ├── system/                 # 备份、运行版本、新版本检查与诊断信息
+    │   ├── tagwriteback/           # 写入文件标签：专辑页、列表与全库的写入和恢复
     │   ├── governance/             # 受治理操作（M3，管理员）：编辑发行信息、调整归组、设定默认版本（M4）、撤销、操作记录页与专辑详情的“修改记录”
     │   └── catalog/                # 专辑：列表（M1b）、详情（M1b）、封面、证据展示、默认版本标签与版本对比（M4），以及概览的计数（M1a）
     ├── shared/
