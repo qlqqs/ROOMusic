@@ -1009,3 +1009,29 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 ### Status
 
 [OK] **Completed**
+
+
+## Session 151: WAV/AIFF/DFF 无编码文本按旧编码处理
+<!-- trellis-session: v=2 fp=b54884ae591c5818 -->
+
+**Date**: 2026-12-22
+**Task**: WAV/AIFF/DFF 无编码文本按旧编码处理
+**Branch**: `qlqqs/riff-legacy-text`
+
+### Summary
+
+用户样本 WAV 的 GBK INFO 块让艺人证据校验失败、整个文件解析失败；无编码文本改走 ID3 编码字节 0 的旧编码路径，格式版本 wav/aif 3、dff 4。PR #32 合入（dfd6f7d9）。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6a02be55` | fix(parser): WAV/AIFF/DFF 无编码文本按旧编码处理 |
+
+### Testing
+
+- [OK] parser 整包、TestScannerRIFFLegacyInfoDecodesPerRelease、依赖方向门禁；CI 全绿（第 9 片 ArtistManualRejectConcurrentRevert 偶发失败，重跑通过）
+
+### Status
+
+[OK] **Completed**
