@@ -154,7 +154,6 @@ export const QUEUE_PAUSE_REASONS = [
   "waiting_for_scan",
   "waiting_for_stability",
   "waiting_for_fingerprint",
-  "waiting_retry",
   "source_disabled",
   "rate_limited",
   "source_unavailable",
