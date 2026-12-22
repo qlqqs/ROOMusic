@@ -331,6 +331,10 @@
     "sonos",
     "upnp"
   ],
+  "lan_device_volume": [
+    "fixed",
+    "number"
+  ],
   "locale": [
     "en",
     "zh-CN"
@@ -494,6 +498,9 @@
     "original",
     "original_index",
     "unchanged"
+  ],
+  "playlist_system_kind": [
+    "daily_mix"
   ],
   "plugin_capability": [
     "album_description",
@@ -760,10 +767,6 @@
     "none",
     "searxng",
     "tavily"
-  ],
-  "slimproto_volume": [
-    "fixed",
-    "number"
   ],
   "sonic_status": [
     "deployment_off",

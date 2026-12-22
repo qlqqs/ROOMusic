@@ -31,7 +31,9 @@ func loadEnumIndex(t *testing.T) *enumIndex {
 	loaded := false
 	index.migration = func() (map[string][]string, error) {
 		if !loaded {
-			checks, checksErr = migrationChecks(filepath.Join("..", "..", "migrations"))
+			var content string
+			content, checksErr = readMigrations(filepath.Join("..", "..", "migrations"))
+			checks = migrationChecksFromText(content)
 			loaded = true
 		}
 		return checks, checksErr
@@ -42,19 +44,15 @@ func loadEnumIndex(t *testing.T) *enumIndex {
 // TestAPIEnums 按 apiEnums 算出每个名称的取值，与 testdata/api-enums.json 比对。
 func TestAPIEnums(t *testing.T) {
 	index := loadEnumIndex(t)
-	debug := os.Getenv("ROOMUSIC_API_ENUMS_DEBUG")
 	got := map[string][]string{}
+	sources := map[string]map[string][]string{} // 名称 → 取值 → 位置
 	for _, name := range sortedKeys(apiEnums) {
 		values, positions, problems := collectEnum(index, apiEnums[name])
 		for _, problem := range problems {
 			t.Errorf("%s：%s", name, problem)
 		}
 		got[name] = values
-		if debug == "1" || debug == name {
-			for _, value := range values {
-				t.Logf("%s %s ← %s", name, value, strings.Join(slices.Compact(slices.Sorted(slices.Values(positions[value]))), "、"))
-			}
-		}
+		sources[name] = positions
 	}
 	if t.Failed() {
 		return
@@ -83,10 +81,13 @@ func TestAPIEnums(t *testing.T) {
 	}
 	var problems []string
 	for _, name := range sortedKeys(mergeKeys(got, want)) {
-		added := setDifference(got[name], want[name])
+		var added []string
+		for _, value := range setDifference(got[name], want[name]) {
+			added = append(added, fmt.Sprintf("%q（%s）", value, strings.Join(slices.Compact(slices.Sorted(slices.Values(sources[name][value]))), "、")))
+		}
 		removed := setDifference(want[name], got[name])
 		if len(added) > 0 || len(removed) > 0 {
-			problems = append(problems, fmt.Sprintf("%s：多了 %q，少了 %q", name, added, removed))
+			problems = append(problems, fmt.Sprintf("%s：多了 [%s]，少了 %q", name, strings.Join(added, " "), removed))
 		}
 	}
 	if len(problems) > 0 || !bytes.Equal(content, encoded.Bytes()) {
@@ -199,7 +200,12 @@ var apiEnums = map[string]enumEntry{
 	},
 
 	// ---- 管家 ----
-	"probe_step":            {sources: []enumSource{enumArgument{pkg: "steward/provider", callee: "addFailure", n: 0}}},
+	"probe_step": {
+		sources: []enumSource{
+			enumArgument{pkg: "steward/provider", callee: "addFailure", n: 0},
+			enumAssigned{pkg: "steward/httpapi", field: "Step", typ: "ProbeFailure"},
+		},
+	},
 	"model_protocol":        {sources: []enumSource{enumConsts{pkg: "steward/provider", typ: "Protocol"}}},
 	"tool_support":          {sources: []enumSource{enumConsts{pkg: "steward/provider", typ: "ToolSupport"}}},
 	"native_search_support": {sources: []enumSource{enumConsts{pkg: "steward/provider", typ: "NativeSearchSupport"}}},
@@ -240,7 +246,11 @@ var apiEnums = map[string]enumEntry{
 		exclude: map[string]string{"": "空串表示插件可用，接口给 null"},
 	},
 	"source_capability": {
-		sources: []enumSource{enumAssigned{pkg: "sources/...", field: "Capabilities"}, enumVar{"plugins", "supportedCapabilities"}},
+		sources: []enumSource{
+			enumAssigned{pkg: "sources/...", field: "Capabilities"},
+			enumAssigned{pkg: "app", field: "Capabilities"},
+			enumVar{"plugins", "supportedCapabilities"},
+		},
 	},
 	"source_order_capability": {sources: []enumSource{enumVar{"curation", "orderCapabilities"}}},
 	"source_key_status":       {sources: []enumSource{enumCheck{"curation_source_keys", "status"}}},
@@ -293,13 +303,14 @@ var apiEnums = map[string]enumEntry{
 		sources: []enumSource{
 			enumAssigned{pkg: "curation/program", field: "State", function: "QueueProgress"},
 			enumAssigned{pkg: "curation/program", field: "State", function: "queueSnapshot"},
-			enumAssigned{pkg: "curation", field: "State", typ: "QueueProgress"},
+			enumAssigned{pkg: "curation", field: "State", function: "readProgress"},
 			enumArgument{pkg: "curation/program", callee: "setQueueState", n: 1},
 			enumArgument{pkg: "curation/program", callee: "setState", n: 0},
 		},
 		covered: map[string]string{
 			"curation/program.Worker.State: w.state":         "整体状态，由 setState 的参数补上",
 			"curation/program.Worker.queueSnapshot: m.state": "队列状态，由 setQueueState 的第 2 个参数补上",
+			"curation.Writer.readProgress: status.State()":   "程序整理的整体状态，取自 curation/program.Worker.State，由 setState 的参数补上",
 		},
 	},
 	"program_queue_pause_reason": {
@@ -324,6 +335,7 @@ var apiEnums = map[string]enumEntry{
 			"curation/program.Worker.QueueProgress: active.Reason":       "来源暂停原因，由 sources 的 QueuePause 来源补上",
 			"curation/program.Worker.QueueProgress: *c.waitReason":       "库里 work.result 的 retry.reason，由 saveQueryFailure 与 processPluginRelease 的 Reason 补上",
 			"curation/program.Worker.drainQueues: pause.Reason":          "来源暂停原因，由 sources 的 QueuePause 来源补上",
+			"curation/program.Worker.queueSnapshot: m.reason":            "队列记下的原因，由 setQueueState 的第 3 个参数补上",
 			"curation/program.Worker.saveQueryFailure: pause.Reason":     "来源暂停原因，由 sources 的 QueuePause 来源补上",
 			"curation/program.Worker.processPluginRelease: pause.Reason": "来源暂停原因，由 sources 的 QueuePause 来源补上",
 			"sources.QueuePolicy.failed: reason":                         "由 failed 的第 2 个参数补上",
@@ -354,20 +366,24 @@ var apiEnums = map[string]enumEntry{
 	"match_entity": {
 		sources: []enumSource{enumAssigned{pkg: "curation/...", field: "Entity"}},
 		covered: map[string]string{
-			"curation/httpapi.Handlers.externalMatch: body.Entity":       "请求参数回显，接口先按同一组取值校验",
+			"curation/httpapi.Handlers.externalMatch: body.Entity":       "请求参数回显，接口只接受 release（不是 release 时直接报参数错误），由 Entity 字面量补上",
 			"curation/program.ModelMatcher.prepareSelected: match.Level": "已选匹配的层级，取值同 Entity 字面量",
 			"curation/program.externalCandidate: in.Entity":              "外部候选的层级，取值同 Entity 字面量",
 			"curation/program.recordPluginRequery: candidate.Entity":     "插件候选的层级，取值同 Entity 字面量",
 		},
 	},
-	"match_route": {
-		sources: []enumSource{enumAssigned{pkg: "curation/program", field: "Route", typ: "pluginEvidence"}},
-		covered: map[string]string{"curation/program.pluginAttempt.collectFileIDs: proof.Route": "同一份依据的复制，由 pluginEvidence 字面量补上"},
-	},
+	// 接口的匹配途径由读匹配详情的查询给出（库里插件搜索快照的 evidence.route）。
+	"match_route":  {sources: []enumSource{enumSQL{pkg: "curation", function: "readMatchDetails", alias: "route"}}},
 	"match_status": {sources: []enumSource{enumCheck{"curation_release_match_results", "status"}}},
 
 	// ---- 整理：艺人与其他 ----
-	"artist_web_queue_state": {sources: []enumSource{enumCheck{"curation_artist_web_queue", "state"}}},
+	"artist_web_queue_state": {
+		sources: []enumSource{
+			enumCheck{"curation_artist_web_queue", "state"},
+			// 读库后按队列进度改写状态。
+			enumAssigned{pkg: "curation", field: "State", function: "ArtistWebQueue"},
+		},
+	},
 	"artist_web_search_state": {
 		sources: []enumSource{
 			enumSQL{pkg: "curation", function: "ArtistWebSearch"},
@@ -565,14 +581,25 @@ var apiEnums = map[string]enumEntry{
 	},
 
 	// ---- 设备与网络 ----
-	"cast_codec":       {sources: []enumSource{enumCheck{"cast_device_formats", "codec"}}},
-	"slimproto_volume": {sources: []enumSource{enumCheck{"slimproto_device_formats", "volume"}}},
-	"lan_device_kind": {
-		sources: []enumSource{enumAssigned{pkg: "devices", field: "Kind"}, enumCheck{"playback_devices", "kind"}},
+	"cast_codec": {sources: []enumSource{enumCheck{"cast_device_formats", "codec"}}},
+	// 全部局域网设备的音量控制方式：库里登记的设备格式与发现到的设备各写一处。
+	"lan_device_volume": {
+		sources: []enumSource{
+			enumCheck{"slimproto_device_formats", "volume"},
+			enumAssigned{pkg: "devices", field: "Volume"},
+			enumAssigned{pkg: "devices/upnp", field: "Volume"},
+		},
 		covered: map[string]string{
-			"devices.Service.visibleDevices: d.Kind":     "库里的设备种类，由迁移约束 playback_devices.kind 补上",
-			"devices.airplayOutput.reportPosition: kind": "AirPlay 输出的种类，由 Kind 字面量补上",
-			"devices.upnpDevice: d.Kind":                 "发现到的设备种类，由迁移约束 playback_devices.kind 补上",
+			"devices.applyFormat: f.Volume":  "SlimProto 设备在库里登记的格式，由迁移约束 slimproto_device_formats.volume 与 Volume 字面量补上",
+			"devices.playbackCaps: c.Volume": "同一份能力的复制，由 Volume 字面量补上",
+		},
+	},
+	"lan_device_kind": {
+		sources: []enumSource{enumAssigned{pkg: "devices", field: "Kind"}, enumAssigned{pkg: "devices/upnp", field: "Kind", typ: "Device"}},
+		covered: map[string]string{
+			"devices.Service.visibleDevices: d.Kind":     "在线设备的种类，取自各协议发现到的设备，由 Kind 字面量补上",
+			"devices.airplayOutput.reportPosition: kind": "播放区输出事件的种类（status、ended），不是设备种类；enumAssigned 按字段名 Kind 收到它",
+			"devices.upnpDevice: d.Kind":                 "UPnP 发现到的设备种类，由 devices/upnp 的 Device 字面量补上",
 		},
 	},
 	"proxy_scheme": {sources: []enumSource{enumFunc{"apicontract.ProxySchemes", apicontract.ProxySchemes}}},
@@ -621,7 +648,12 @@ var apiEnums = map[string]enumEntry{
 
 	// ---- 收件箱 ----
 	"inbox_open_category": {sources: []enumSource{enumFunc{"apicontract.InboxOpenCategories", apicontract.InboxOpenCategories}}},
-	"inbox_done_category": {sources: []enumSource{enumFunc{"apicontract.InboxDoneCategories", apicontract.InboxDoneCategories}}},
+	"inbox_done_category": {
+		sources: []enumSource{
+			enumSQL{pkg: "curation", function: "InboxHandledSQL", alias: "category"},
+			enumSQL{pkg: "inbox", function: "indexCTE", alias: "category"},
+		},
+	},
 	"inbox_source_state": {
 		sources: []enumSource{
 			enumSQL{pkg: "curation", function: "InboxOpenSourcesSQL", alias: "state"},
@@ -629,8 +661,8 @@ var apiEnums = map[string]enumEntry{
 		},
 	},
 	"inbox_artwork_state": {sources: []enumSource{enumSQL{pkg: "inbox", function: "indexCTE", alias: "artwork"}}},
-	// 种类写在 indexCTE 各段 UNION ALL 的第 3 列，按位置读 SQL 不可靠；loadItems 按种类补全条目内容，用它的 case。
-	"inbox_item_kind": {sources: []enumSource{enumCase{pkg: "inbox", function: "loadItems", tag: "row.Kind"}}},
+	// 种类写在 indexCTE 各段 UNION ALL 的第 3 列，每段的字面量都写了 AS kind（列名由 queue(…) 的列表给出，别名只供这里收集）。
+	"inbox_item_kind": {sources: []enumSource{enumSQL{pkg: "inbox", function: "indexCTE", alias: "kind"}}},
 
 	// ---- 管家方案与报告（模型按工具合同填写，后端按合同校验）----
 	"plan_basis_source": {sources: []enumSource{enumSchema{pkg: "...", parent: "basis", property: "source"}}},
@@ -644,6 +676,7 @@ var apiEnums = map[string]enumEntry{
 	"report_fix_kind": {sources: []enumSource{enumSchema{pkg: "steward/reports", constant: "fileSchema", parent: "fix", property: "kind"}}},
 
 	// ---- 个人 ----
+	"playlist_system_kind": {sources: []enumSource{enumCheck{"personal_playlists", "system_kind"}}},
 	"playlist_restore_placement": {
 		sources: []enumSource{enumAssigned{pkg: "personal", field: "Placement"}},
 		exclude: map[string]string{"": "没有可恢复位置时接口不给 placement"},
