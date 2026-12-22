@@ -1,7 +1,7 @@
 import { type CorrectableField, type CorrectionFieldDTO, type CorrectionStateDTO, type FieldValue, MAX_GENRES } from "./api/decoders";
 import type { CorrectionChangeBody, CorrectionChanges } from "./api/endpoints";
 import { canBeEmpty, correctionFieldLabels } from "./labels";
-import { ALBUM_PRIMARY_TYPES, ALBUM_SECONDARY_TYPES } from "../catalog/format";
+import { ALBUM_PRIMARY_TYPES, ALBUM_SECONDARY_TYPES } from "../catalog";
 import { messagesFor } from "../../shared/i18n";
 import { governanceMessages } from "./messages";
 

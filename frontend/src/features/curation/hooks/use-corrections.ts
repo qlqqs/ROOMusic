@@ -3,12 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { newIdempotencyKey } from "../../../shared/lib/ids";
 import { useViewerScope } from "../../auth";
 import { governanceKeys } from "../../governance";
-import { fetchCorrectionSummary, fetchCorrections, refillCorrection, retryCorrections, revertCorrections, type CorrectionRevertTarget } from "../api/endpoints";
+import { fetchCorrectionSummary, fetchReleaseCorrections, refillCorrection, retryCorrections, revertCorrections, type CorrectionRevertTarget } from "../api/endpoints";
 import type { CorrectionRevertDTO } from "../api/decoders";
 import { curationKeys } from "../query-keys";
 import { usePagedRevert } from "./use-paged-revert";
-
-export const CORRECTION_PAGE_SIZE = 20;
 
 /**
  * 仍生效的修正总数（设置 › 自动整理的“模型修正”一行）。打开时读取一次；撤销会让它随 corrections 一起失效；
@@ -34,7 +32,7 @@ export function useReleaseCorrections(releaseId: string) {
   const { generation } = useViewerScope();
   return useQuery({
     queryKey: curationKeys.correctionRelease(generation, releaseId),
-    queryFn: ({ signal }) => fetchCorrections(1, CORRECTION_PAGE_SIZE, signal, "active", releaseId),
+    queryFn: ({ signal }) => fetchReleaseCorrections(releaseId, signal),
     select: (response) => response.data.items.find((item) => item.release_id === releaseId) ?? null,
     staleTime: 0,
   });

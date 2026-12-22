@@ -24,7 +24,7 @@ export const decodeProxySettings = d.defineDecoder(proxyDecoder);
 /** 测试连接的结果：成功时 code 为 null；失败时 latency_ms 可能为空。 */
 const testDecoder = d.object({
   ok: d.boolean(),
-  code: d.nullable(d.oneOf(PROXY_TEST_CODES)),
+  code: d.nullable(d.oneOfOrOther(PROXY_TEST_CODES)),
   latency_ms: d.nullable(d.integer({ min: 0 })),
 });
 export type ProxyTestDTO = d.Infer<typeof testDecoder>;

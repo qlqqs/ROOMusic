@@ -1,14 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, utf8ByteLength, validateNewAccount, validateNewPassword, validatePasswordChange } from "./account-rules";
-
-describe("utf8ByteLength", () => {
-  it("按 UTF-8 字节计算：英文 1 字节、中文 3 字节、emoji 4 字节", () => {
-    expect(utf8ByteLength("abc")).toBe(3);
-    expect(utf8ByteLength("密码")).toBe(6);
-    expect(utf8ByteLength("😀")).toBe(4);
-    expect(utf8ByteLength("")).toBe(0);
-  });
-});
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, validateNewAccount, validateNewPassword, validatePasswordChange } from "./account-rules";
 
 describe("validateNewAccount", () => {
   const valid = { username: "curator", password: "a-long-enough-password", confirmation: "a-long-enough-password" };

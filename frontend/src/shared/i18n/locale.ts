@@ -5,7 +5,8 @@ import { useSyncExternalStore } from "react";
  * index.html 的内联脚本在首屏前按同一规则写好 <html lang>；切换语言写入偏好后整页重载，
  * 这样模块里缓存的格式化器和已经拼好的文字都会换掉。
  */
-export type Locale = "zh-CN" | "en";
+export const LOCALES = ["zh-CN", "en"] as const;
+export type Locale = (typeof LOCALES)[number];
 export type LocalePreference = Locale | "system";
 
 export const LOCALE_STORAGE_KEY = "roomusic:locale";

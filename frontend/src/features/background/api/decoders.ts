@@ -34,7 +34,7 @@ const count = () => d.integer({ min: 0 });
 const queueDecoder = d.object({
   id: d.oneOf(BACKGROUND_QUEUE_IDS),
   state: d.oneOf(BACKGROUND_QUEUE_STATES),
-  reason: d.nullable(d.oneOf(BACKGROUND_QUEUE_REASONS)),
+  reason: d.nullable(d.oneOfOrOther(BACKGROUND_QUEUE_REASONS)),
   remaining: count(),
   eta_seconds: d.nullable(count()),
   retry_at: d.nullable(d.timestamp()),

@@ -10,6 +10,7 @@ describe("匹配说明", () => {
   it.each<{ role: MatchRole; label: string }>([
     { role: "composer", label: "作曲" }, { role: "conductor", label: "指挥" },
     { role: "performer", label: "演奏" }, { role: "producer", label: "制作人" },
+    { role: "other", label: "署名" },
   ])("$role 显示角色与原文，不自行规范化", ({ role, label }) => {
     expect(matchNote(match({ role }), ["Summer"])).toBe(`${label}：久石譲`);
   });
@@ -43,6 +44,10 @@ describe("匹配说明", () => {
       expect(matchNote(match({ field, role: null, original: "Teresa Teng", alias: "Teresa Teng" }), ["邓丽君"])).toBeNull();
     },
   );
+
+  it("不认识的命中字段不写说明", () => {
+    expect(matchNote(match({ field: "other", role: null }), [])).toBeNull();
+  });
 
   it.each<MatchRole>(["release_artist", "album_artist", "track_artist"])("艺人署名 %s 不写命中说明", (role) => {
     expect(matchNote(match({ field: "credit", role, original: "Teresa Teng" }), [])).toBeNull();

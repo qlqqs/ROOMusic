@@ -1,7 +1,7 @@
 import { Search, X } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { Button, LoadFailure, QueryFailure, Skeleton, TextField } from "../../../shared/ui";
-import { utf8ByteLength } from "../../auth";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, type ReleaseGroupSummaryDTO, type ReleaseSummaryDTO, useAlbum, useAlbumSearchResults } from "../../catalog";
 import type { ClaimSuggestionDTO } from "../api/decoders";
 import { suggestionReasonText } from "../claim-text";

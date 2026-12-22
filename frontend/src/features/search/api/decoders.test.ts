@@ -22,10 +22,14 @@ describe("搜索响应 decoder", () => {
     expect(() => decodeTrackResults(without(tracks, ["items", 0, "match", field]))).toThrow(d.DecodeError);
   });
   it.each([
-    ["kind", "fuzzy"], ["field", "path"], ["role", "singer"], ["original", null],
+    ["kind", "fuzzy"], ["field", null], ["role", 1], ["original", null],
     ["artist_id", "bad-id"], ["alias", 1], ["release_id", "bad-id"], ["track_id", "bad-id"],
   ])("拒绝非法 Match.%s", (field, value) => {
     expect(() => decodeTrackResults(withValue(tracks, ["items", 0, "match", String(field)], value))).toThrow(d.DecodeError);
+  });
+  it("不认识的命中字段与署名角色读成 other，结果照常显示", () => {
+    const body = withValue(withValue(tracks, ["items", 0, "match", "field"], "path"), ["items", 0, "match", "role"], "singer");
+    expect(decodeTrackResults(body).items[0]?.match).toMatchObject({ field: "other", role: "other" });
   });
   it("拒绝错误的类别、身份及安全音频事实", () => {
     expect(() => decodeAlbumResults(tracks)).toThrow(d.DecodeError);

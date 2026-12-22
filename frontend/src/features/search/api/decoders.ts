@@ -1,5 +1,5 @@
 import { decode as d } from "../../../shared/api";
-import { utf8ByteLength } from "../../auth/account-rules";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { artistSummaryDecoder } from "../../catalog/api/artist-summary";
 import { catalogStateDecoder, releaseGroupSummaryDecoder } from "../../catalog/api/decoders";
 import { trackSummaryDecoder, type TrackSummaryDTO } from "../../catalog/api/track-summary";
@@ -31,6 +31,8 @@ function utf8String(maxBytes: number): d.Decoder<string> {
 export const searchTypes = ["artists", "albums", "tracks"] as const;
 export type SearchType = (typeof searchTypes)[number];
 
+export const matchKinds = ["exact", "prefix", "contains"] as const;
+
 export const matchFields = [
   "release_title",
   "release_artist",
@@ -45,7 +47,7 @@ export const matchFields = [
   "artist_name",
   "artist_alias",
 ] as const;
-export type MatchField = (typeof matchFields)[number];
+export type MatchField = (typeof matchFields)[number] | "other";
 
 export const matchRoles = [
   "release_artist",
@@ -58,14 +60,14 @@ export const matchRoles = [
   "performer",
   "producer",
 ] as const;
-export type MatchRole = (typeof matchRoles)[number];
+export type MatchRole = (typeof matchRoles)[number] | "other";
 
 // 一条结果为什么被找到：实际命中的字段与它的原文（不是查询词，也不是规范化后的内部值）。所有字段都必传，允许 null 的不省略。
 // ④ 的 artist_id 与 alias 总是 null；⑤ 的别名命中带上有效艺人与匹配到的别名。
 const matchDecoder = d.object({
-  kind: d.oneOf(["exact", "prefix", "contains"]),
-  field: d.oneOf(matchFields),
-  role: d.nullable(d.oneOf(matchRoles)),
+  kind: d.oneOf(matchKinds),
+  field: d.oneOfOrOther(matchFields),
+  role: d.nullable(d.oneOfOrOther(matchRoles)),
   original: utf8String(MAX_MATCH_ORIGINAL_BYTES),
   artist_id: d.nullable(d.uuid()),
   alias: d.nullable(utf8String(MAX_MATCH_ORIGINAL_BYTES)),

@@ -13,6 +13,7 @@ export function operationOriginLabel(origin: OperationOriginDTO | null | undefin
   const m = messagesFor(governanceMessages);
   if (origin === null || origin === undefined || origin.source === "web") return null;
   if (origin.source === "mcp") return "MCP";
+  if (origin.source === "other") return m.originOther;
   if (origin.source === "curation") return origin.provider === null || origin.provider === undefined || origin.provider === "" ? m.curation : m.curationFrom(sourceName(origin.provider));
   const reviewed = origin.review_id !== null && origin.review_id !== undefined && (origin.review_decision ?? "approved") === "approved";
   if (reviewed) return m.stewardReviewed;
@@ -228,8 +229,8 @@ function trackAutoText(auto: HistoryIntent | null, field: string): string {
   return auto.mode === "null" || auto.value === undefined ? m.leftBlank : displayValue(auto.value, field);
 }
 
-// 匹配依据的中文名：程序层的六种依据；以后新增的（如模型判断）按标识原样显示。
-const linkMethodLabels: Record<string, string> = {
+// 匹配依据的名称；不认识的依据写标识本身。
+export const linkMethodLabels: Readonly<Record<string, string>> = {
   get tag_id() { return messagesFor(governanceMessages).linkTagId; },
   get barcode() { return messagesFor(governanceMessages).linkBarcode; },
   get catalog_number() { return messagesFor(governanceMessages).linkCatalog; },
@@ -238,6 +239,10 @@ const linkMethodLabels: Record<string, string> = {
   get acoustid() { return messagesFor(governanceMessages).linkAcoustid; },
   get search() { return messagesFor(governanceMessages).linkSearch; },
   get model() { return messagesFor(governanceMessages).linkModel; },
+  get album_structure() { return messagesFor(governanceMessages).linkAlbumStructure; },
+  get independent_review() { return messagesFor(governanceMessages).linkReview; },
+  get artist_credit() { return messagesFor(governanceMessages).linkArtistCredit; },
+  get split_credit() { return messagesFor(governanceMessages).linkSplitCredit; },
 };
 
 /** 外部发行的一行说明：《标题》— 艺人（年份 · 地区），空的部分不写。 */

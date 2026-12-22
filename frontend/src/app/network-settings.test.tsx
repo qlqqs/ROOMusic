@@ -178,12 +178,15 @@ describe("设置 › 网络", () => {
     expect(api.requestsTo("POST", testPath).map(({ body }) => body)).toEqual([{ scheme: "http", host: "proxy.lan", port: 3128, username: "u", password: "new-pass" }]);
   });
 
-  it("测试失败按原因给出一句话", async () => {
+  it.each([
+    ["proxy_auth_failed", "代理服务器拒绝了用户名或密码。"],
+    ["brand_new_code", "代理连接失败。"],
+  ])("测试失败按原因给出一句话：%s", async (code, message) => {
     const user = userEvent.setup();
-    setup({ enabled: true, host: "proxy.lan", port: 8080 }, { ok: false, code: "proxy_auth_failed", latency_ms: null });
+    setup({ enabled: true, host: "proxy.lan", port: 8080 }, { ok: false, code, latency_ms: null });
     await openPage();
     await user.click(screen.getByRole("button", { name: "测试连接" }));
-    expect(await screen.findByText("代理服务器拒绝了用户名或密码。")).toBeTruthy();
+    expect(await screen.findByText(message)).toBeTruthy();
   });
 
   it("别处改过（409）时提示刷新", async () => {

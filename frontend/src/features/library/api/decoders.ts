@@ -170,7 +170,7 @@ function refine<T>(inner: d.Decoder<T>, check: (value: T) => string | null): d.D
  */
 export const scanProgressPhases = ["counting", "reading_tags", "organizing", "saving"] as const;
 export type ScanProgressPhase = (typeof scanProgressPhases)[number];
-const scanProgressUnits = ["files", "roots", "scopes"] as const;
+export const scanProgressUnits = ["files", "roots", "scopes"] as const;
 const phaseUnits: Record<ScanProgressPhase, (typeof scanProgressUnits)[number]> = {
   counting: "roots",
   reading_tags: "files",

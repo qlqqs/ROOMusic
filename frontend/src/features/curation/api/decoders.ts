@@ -1,11 +1,11 @@
 import { artworkDecoder, fieldJSONDecoder } from "../../catalog/api/decoders";
 import { decode as d } from "../../../shared/api";
 import { handledByDecoder } from "../../governance/api/decoders";
-import { stewardModes } from "../../steward/api/decoders";
+import { runStatuses, stewardModes } from "../../steward/api/decoders";
 import { PLUGIN_CAPABILITIES } from "./plugins";
 
 // 自动整理的管理员接口（M7 A、B1、C、D；合同 .trellis/spec/backend/curation-admin-contracts.md）。
-// 枚举用 oneOf：后端新增取值时样本契约测试先失败，在这里补上才算确认前端已经知道。
+// 后端多出一个取值时 src/test/api-enums.test.ts 失败，在这里补上，并给它写界面文字。
 
 const MAX_PAGE_ITEMS = 100;
 const paginationDecoder = d.object({
@@ -15,6 +15,8 @@ const paginationDecoder = d.object({
 });
 
 const userRefDecoder = d.object({ id: d.uuid(), username: d.string({ max: 200 }) });
+
+export const CURATION_INACTIVE_REASONS = ["disabled", "enabler_unavailable"] as const;
 
 // 总开关：enabled 是开关本身，active 是“现在自动写入会不会被接受”；enabled_at 在从未打开过时为 null，关掉之后保留打开时的值。
 // model 是整理用的模型（空串 = 开启者的对话模型）；daily_token_limit 是整理与艺人联网共用的每天 token 上限（null = 不限，默认 1000 万；ADR 0009 第 6 节）。
@@ -31,7 +33,7 @@ const settingsDecoder = d.object({
   enabled: d.boolean(),
   enabled_at: d.nullable(d.timestamp()),
   enabled_by: d.nullable(userRefDecoder),
-  inactive_reason: d.nullable(d.oneOf(["disabled", "enabler_unavailable"] as const)),
+  inactive_reason: d.nullable(d.oneOf(CURATION_INACTIVE_REASONS)),
   paused: d.boolean(),
   // 模型各层的开关与暂停（修正与判断见迁移 0184，补全见 0190）：关着或暂停时调度不领这一层的任务；本地归组与整理艺人不受影响。
   correction_enabled: d.boolean(),
@@ -47,7 +49,9 @@ export const SOURCE_CAPABILITIES = ["release_lookup", "recording_lookup", "artis
 export type SourceCapability = (typeof SOURCE_CAPABILITIES)[number];
 
 export const SOURCE_INACTIVE_REASONS = ["curation_disabled", "enabler_unavailable", "source_disabled", "fingerprint_unavailable", "bundled_key_rejected", "key_missing", "key_invalid", "search_unconfigured"] as const;
-export type SourceInactiveReason = (typeof SOURCE_INACTIVE_REASONS)[number];
+export type SourceInactiveReason = (typeof SOURCE_INACTIVE_REASONS)[number] | "other";
+export const SOURCE_KEY_STATUSES = ["unchecked", "valid", "invalid"] as const;
+export const SOURCE_REQUIREMENTS = ["model", "search"] as const;
 
 // 需要密钥的源（AcoustID：发布镜像内置应用密钥时只有用户密钥，自行构建的没有内置时是应用密钥与用户密钥）才有 keys，按声明顺序每把一项：只给出有没有、末四位与服务端用过之后的结论（unchecked 是还没用过）。
 const sourceKeyDecoder = d.object({
@@ -56,7 +60,7 @@ const sourceKeyDecoder = d.object({
   name: d.string({ min: 1, max: 32, pattern: /^[a-z_]+$/ }),
   // 可选的密钥（Fanart.tv 的个人密钥；发布镜像内置了项目密钥时项目密钥也是）：不填也能用。
   optional: d.optional(d.boolean()),
-  status: d.oneOf(["unchecked", "valid", "invalid"] as const),
+  status: d.oneOf(SOURCE_KEY_STATUSES),
 });
 
 // 一个外部源：enabled 是它自己的开关，active 是“后台现在能不能用它”；不能用时 inactive_reason 依次是总开关、开启者、源自己的开关、
@@ -67,11 +71,11 @@ const sourceDecoder = d.object({
   enabled: d.boolean(),
   // 插件源的标识是 plugin:<插件 id>（M8）。
   id: d.string({ min: 1, max: 64, pattern: /^[a-z0-9._:-]+$/ }),
-  inactive_reason: d.nullable(d.oneOf(SOURCE_INACTIVE_REASONS)),
+  inactive_reason: d.nullable(d.oneOfOrOther(SOURCE_INACTIVE_REASONS)),
   keys: d.optional(d.array(sourceKeyDecoder, { min: 1, max: 8 })),
   name: d.string({ min: 1, max: 200 }),
   // 网络搜索才有：它依赖的对话模型与搜索来源（都在开启者的管家设置里）是否就绪。
-  requirements: d.optional(d.nullable(d.array(d.object({ kind: d.oneOf(["model", "search"] as const), ready: d.boolean() }), { min: 1, max: 4 }))),
+  requirements: d.optional(d.nullable(d.array(d.object({ kind: d.oneOf(SOURCE_REQUIREMENTS), ready: d.boolean() }), { min: 1, max: 4 }))),
   // 插件源才有：插件会访问的上游地址（来自它的清单）。
   upstreams: d.optional(d.array(d.string({ min: 1, max: 2048 }), { max: 16 })),
 });
@@ -97,7 +101,7 @@ export const MODEL_UNAVAILABLE_REASONS = [
   "provider_quota",
   "empty_replies",
 ] as const;
-export type ModelUnavailableReason = (typeof MODEL_UNAVAILABLE_REASONS)[number];
+export type ModelUnavailableReason = (typeof MODEL_UNAVAILABLE_REASONS)[number] | "other";
 /**
  * 模型暂停的原因（ADR 0009 第 6.5 节）：configuration 是配置被拒（密钥、模型名、不支持工具），改配置或手动测试成功才恢复；
  * provider_quota 是上游额度或余额不足，每小时自动探测一次；temporary 是上游临时出错，按退避或上游给的时刻再试；
@@ -124,7 +128,7 @@ const modelProgressDecoder = d.object({
   model: d.string({ max: 200 }),
   state: d.oneOf(MODEL_STATES),
   today: usageDecoder,
-  unavailable_reason: d.nullable(d.oneOf(MODEL_UNAVAILABLE_REASONS)),
+  unavailable_reason: d.nullable(d.oneOfOrOther(MODEL_UNAVAILABLE_REASONS)),
   // 有没有可用的模型配置（开关状态另看 state）。
   configured: d.boolean(),
   pause_kind: d.nullable(d.oneOf(MODEL_PAUSE_KINDS)),
@@ -162,7 +166,7 @@ export const QUEUE_PAUSE_REASONS = [
 ] as const;
 const rate = () => d.nullable(d.number({ min: 0 }));
 const queueDecoder = d.object({
-  inactive_reason: d.optional(d.oneOf(SOURCE_INACTIVE_REASONS)),
+  inactive_reason: d.optional(d.oneOfOrOther(SOURCE_INACTIVE_REASONS)),
   missing_key: d.optional(d.string()),
   id: d.oneOf(PROGRAM_QUEUE_IDS),
   state: d.oneOf(QUEUE_STATES),
@@ -171,7 +175,7 @@ const queueDecoder = d.object({
   successful_requests_per_second: rate(),
   completed_items_per_second: rate(),
   eta_seconds: d.nullable(count()),
-  pause_reason: d.nullable(d.oneOf(QUEUE_PAUSE_REASONS)),
+  pause_reason: d.nullable(d.oneOfOrOther(QUEUE_PAUSE_REASONS)),
   source: d.nullable(d.string({ min: 1, max: 64 })),
   retry_at: d.nullable(d.timestamp()),
 });
@@ -186,15 +190,18 @@ export const REDO_RUN_MODES = ["keep_settled", "redo_settled"] as const;
 export type RedoRunMode = (typeof REDO_RUN_MODES)[number];
 export const REDO_STAGES = ["backup", "reset", "scan", "corrections", "query", "judgement"] as const;
 export type RedoStage = (typeof REDO_STAGES)[number];
+export const REDO_RUN_STAGES = [...REDO_STAGES, "done"] as const;
+export const REDO_STATES = ["running", "succeeded", "failed", "canceled"] as const;
+export const REDO_STAGE_STATES = ["pending", "running", "done", "skipped"] as const;
 const redoRunDecoder = d.object({
   id: d.uuid(),
   mode: d.oneOf(REDO_RUN_MODES),
-  state: d.oneOf(["running", "succeeded", "failed", "canceled"] as const),
-  stage: d.oneOf([...REDO_STAGES, "done"] as const),
+  state: d.oneOf(REDO_STATES),
+  stage: d.oneOf(REDO_RUN_STAGES),
   stage_index: count(),
   // 各阶段的状态与剩余数（还没开始或没有可数的时为 null）；reason 是模型某层关闭而跳过时的说明（按请求语言，不可信文本）。
   stages: d.array(
-    d.object({ name: d.oneOf(REDO_STAGES), state: d.oneOf(["pending", "running", "done", "skipped"] as const), remaining: d.nullable(count()), reason: d.optional(d.string({ max: 2000 })) }),
+    d.object({ name: d.oneOf(REDO_STAGES), state: d.oneOf(REDO_STAGE_STATES), remaining: d.nullable(count()), reason: d.optional(d.string({ max: 2000 })) }),
     { max: REDO_STAGES.length },
   ),
   reason: d.nullable(d.string({ max: 2000 })),
@@ -247,6 +254,8 @@ const progressDecoder = d.object({
 /** 一张发行在各来源的识别结论（ADR 0009 第 4.6 节）：各来源各记各的，互不覆盖。 */
 export const MATCH_RESULT_STATUSES = ["matched", "unmatched", "conflict"] as const;
 export type MatchResultStatus = (typeof MATCH_RESULT_STATUSES)[number];
+export const MATCH_ENTITIES = ["release", "release_group", "recording"] as const;
+export const MATCH_ROUTES = ["file_id"] as const;
 const matchText = d.string({ max: d.unbounded });
 const matchStrings = d.array(matchText, { max: d.unbounded });
 // checked_at 是最近一次成功查询的时刻（UTC），历史记录不知道时为 null；reason 为 candidates_revoked 时表示候选都被撤销或被别的专辑占用；
@@ -255,7 +264,7 @@ const matchStrings = d.array(matchText, { max: d.unbounded });
 const matchCandidateDecoder = d.object({
   source: d.string({ min: 1, max: 100 }),
   // 单曲专辑的冲突候选是录音（recording），挑选时直接写到该曲目。
-  entity: d.oneOf(["release", "release_group", "recording"] as const),
+  entity: d.oneOf(MATCH_ENTITIES),
   // MusicBrainz 是 UUID；插件来源是插件自己的编号（如 tw:910001），最长 128 个字符。
   external_id: d.string({ min: 1, max: 128 }),
   title: d.string({ max: 1000 }),
@@ -304,7 +313,7 @@ const matchDismissalDecoder = d.object({ operation_id: d.uuid(), reason: d.strin
 // source_name：插件来源的显示名（插件作者写的不可信文本）；version_uncertain：插件只对上一部分曲目或同组有几版都对得上，只补了封面、年份与专辑艺人（ADR 0012 D13）。
 // route：插件按文件里的编号查到的（ADR 0012 D14）；名字搜索的省略。
 const matchResultShape = {
-  route: d.optional(d.oneOf(["file_id"] as const)),
+  route: d.optional(d.oneOfOrOther(MATCH_ROUTES)),
   source_name: d.optional(d.string({ max: 200 })),
   version_uncertain: d.optional(d.boolean()),
   dismissal: d.optional(d.nullable(matchDismissalDecoder)),
@@ -366,7 +375,6 @@ export const decodePluginCandidates = d.defineDecoder(pluginCandidatesDecoder);
 export type PluginCandidatesDTO = d.Infer<typeof pluginCandidatesDecoder>;
 /** POST /admin/curation/releases/{id}/match-selection：挑选成功后这一来源的结论（通常为 matched，带 selection）。 */
 export const decodeMatchSelection = d.defineDecoder(matchResultDecoder);
-export type CorrectionState = "active" | "inactive";
 
 const localMatchFieldsDecoder = d.object({
   title: d.optional(matchText), album_artist: d.optional(matchText), artist: d.optional(matchText),
@@ -384,7 +392,7 @@ const localMatchEvidenceDecoder = d.object({
 });
 
 // 模型修正的记录（ADR 0010 第 3 节）：按发行分页，同一发行的字段新的在前。field 是修正层的字段名（album 是专辑名，track_id 不为 null 的 title、artist 是曲目的）；
-// before、after 是修正前后的文字（不可信文本）；active 为 false 时这条已不再生效，inactive_reason 写明是哪一种（见 CORRECTION_INACTIVE_REASONS），生效时为 null。
+// before、after 是修正前后的文字（不可信文本）；active 为 false 时 inactive_reason 写明为什么不再生效，页面只请求仍生效的。
 // sources 是逐字出处，四种之一：文件标签（file_id、path、tag，旧编码另有 encoding）、文件路径段（file_id、path、segment）、
 // CUE 路径段（file_id、path、cue、cue_segment）、目录路径段（directory、segment）；都带引文 quote。
 export const CORRECTION_FIELDS = ["album", "album_artist", "year", "release_date", "label", "genre", "edition", "catalog_number", "barcode", "title", "artist", "isrc", "album_type", "region", "medium", "alias", "group", "lyricist", "composer", "arranger", "conductor", "performer", "producer"] as const;
@@ -392,7 +400,6 @@ export type CorrectionField = (typeof CORRECTION_FIELDS)[number];
 // 不再生效的原因，多条同时成立时后端按此顺序取第一条：已撤销、有了人工修改、本地文字变了（含目录不在、所在专辑成员变了）、
 // 原有依据已失效（同一轮，但扫描依据不符、旧值不过现行字段规则或同字段另一条修正胜出）、这个目录后来又修正了一轮。
 export const CORRECTION_INACTIVE_REASONS = ["reverted", "manual", "local_changed", "basis_invalid", "superseded"] as const;
-export type CorrectionInactiveReason = (typeof CORRECTION_INACTIVE_REASONS)[number];
 const correctionCitationShape = {
   file_id: d.optional(d.string({ min: 1, max: 200 })),
   quote: d.string({ max: d.unbounded }),
@@ -423,7 +430,7 @@ const correctionEntryDecoder = d.object({
   directory_key: d.string({ min: 1, max: 200 }),
   operation_id: d.uuid(),
   active: d.boolean(),
-  inactive_reason: d.nullable(d.oneOf(CORRECTION_INACTIVE_REASONS)),
+  inactive_reason: d.nullable(d.oneOfOrOther(CORRECTION_INACTIVE_REASONS)),
   sources: d.array(correctionSourceDecoder, { max: 50 }),
 });
 const correctionPageDecoder = d.object({
@@ -576,6 +583,7 @@ const suppressionValueDecoder: d.Decoder<SuppressionValue> = (input, path) => {
   return jsonValue(input, path, 0) as SuppressionValue;
 };
 
+export const SUPPRESSION_TARGETS = ["release", "track", "release_group", "artist"] as const;
 const suppressionDecoder = d.object({
   created_at: d.timestamp(),
   created_by: d.uuid(),
@@ -583,12 +591,13 @@ const suppressionDecoder = d.object({
   operation_id: d.nullable(d.uuid()),
   subject: d.string({ min: 1, max: 64, pattern: /^[a-z0-9_]+$/ }),
   target_id: d.uuid(),
-  target_type: d.oneOf(["release", "track", "release_group", "artist"] as const),
+  target_type: d.oneOf(SUPPRESSION_TARGETS),
   value: suppressionValueDecoder,
   value_hash: d.string({ min: 1, max: 128 }),
 });
 const suppressionPageDecoder = d.object({ items: d.array(suppressionDecoder, { max: MAX_PAGE_ITEMS }), pagination: paginationDecoder });
 
+export const BACKGROUND_CONVERSATION_KINDS = ["curation", "diagnosis"] as const;
 
 // 后台会话（M7 D）：自动整理会话归当前管理员、模式固定 steward；问题调查会话（diagnosis）由管理员共享，模式可改。
 // 打开、接回与续聊用管家的会话接口。item_counts 是这个会话领取过的待定项按状态的数目（没有的状态不出现，调查会话为空对象）。
@@ -597,13 +606,13 @@ const curationConversationDecoder = d.object({
   created_at: d.timestamp(),
   id: d.uuid(),
   item_counts: d.object({ in_progress: itemCount(), resolved: itemCount(), shelved: itemCount(), waiting_human: itemCount(), waiting_model: itemCount() }),
-  kind: d.oneOf(["curation", "diagnosis"] as const),
+  kind: d.oneOf(BACKGROUND_CONVERSATION_KINDS),
   last_read_at: d.nullable(d.timestamp()),
   last_run_finished_at: d.nullable(d.timestamp()),
   mode: d.oneOf(stewardModes),
   model: d.string(),
   pending_item_count: count(),
-  run_status: d.oneOf(["idle", "running", "awaiting_confirmation"] as const),
+  run_status: d.oneOf(runStatuses),
   status: d.oneOf(["idle", "running"] as const),
   title: d.string(),
   unread: d.boolean(),

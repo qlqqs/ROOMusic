@@ -41,7 +41,6 @@ import {
   type CurationConversationPageDTO,
   type CurationModelProgressDTO,
   type ArtistWebQueueDTO,
-  type CorrectionState,
   type CurationProgressDTO,
   type ReleaseMatchResultDTO,
   type CurationSettingsDTO,
@@ -286,11 +285,9 @@ export function retryCuration(target: string, idempotencyKey: string) {
 
 // ---- 模型修正（ADR 0010 第 3 节）----
 
-/** 模型修正过的发行，分页；每页至多 100 张。 */
-export function fetchCorrections(page: number, pageSize: number, signal?: AbortSignal, state?: CorrectionState, releaseId?: string): Promise<ApiResponse<CorrectionPageDTO>> {
-  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
-  if (state) query.set("state", state);
-  if (releaseId !== undefined) query.set("release_id", releaseId);
+/** 一张发行仍生效的模型修正。 */
+export function fetchReleaseCorrections(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<CorrectionPageDTO>> {
+  const query = new URLSearchParams({ state: "active", release_id: releaseId });
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/corrections?${query.toString()}`, signal }, decodeCorrectionPage);
 }
 

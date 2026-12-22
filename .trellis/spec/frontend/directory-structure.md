@@ -162,15 +162,13 @@ features/governance/
 
 ## Import Rules
 
-- `app` may compose feature public surfaces.
-- Features may import `shared` and a deliberately published contract from
-  another feature. They do not import another feature's private component, hook,
-  API endpoint, or state.
-- `shared` never imports `features` or `app`.
-- Feature-to-feature cycles are forbidden. Move orchestration to `app` or
-  publish a smaller typed contract.
-- Avoid deep relative imports across boundaries. A public entry is narrow; it is
-  not a barrel that re-exports the whole feature.
+前三条由 lint 检查：`frontend/eslint/module-boundaries.js`，规则名 `roomusic/module-boundaries`。它按解析后的真实路径判断，动态 `import()` 也管；测试与 `src/test/` 不受限。
+
+- 引用别的 feature，只能经它的 `index` 或 `api/decoders`。另外开放三个模块：catalog 的 `api/artist-summary`、`api/track-summary`（给别的解码器复用），steward 的 `chat`（按需加载）。需要的内容没有导出时，加到对方的 `index`。
+- feature 不引用 `app`：需要多个 feature 配合的流程放在 `app`。
+- `shared` 不引用 `app` 和 feature。几个 feature 都要用的通用函数放 `shared/lib`（如 `bytes.ts` 的 `utf8ByteLength`）。
+
+另外两条靠审查：feature 之间不能循环引用；公开入口保持窄，只导出别处真正用到的内容。
 
 ### 按需加载与 `sideEffects`（2026-11-15）
 

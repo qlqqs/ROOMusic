@@ -1,6 +1,6 @@
 import { parsePageParam } from "../../shared/lib/pagination";
 import { MAX_SEARCH_BYTES, parseSearchText } from "../catalog";
-import { utf8ByteLength } from "../auth";
+import { utf8ByteLength } from "../../shared/lib/bytes";
 
 /** 结果页的类别：缺省是“全部”（总览），其余三类各自显示完整列表并分页。 */
 export const searchCategories = ["artists", "albums", "tracks"] as const;

@@ -62,16 +62,14 @@ export function ReleaseCorrections({ releaseId, refresh }: { releaseId: string; 
             key={`${entry.operation_id}:${entry.track_id ?? ""}:${entry.field}:${entry.after}`}
             entry={entry}
             action={
-              entry.active ? (
-                <Button
-                  variant="icon"
-                  icon={<Undo2 size={16} />}
-                  label={m.revertThis}
-                  tooltip={m.revertThis}
-                  busy={revertOne.isPending && revertOne.variables === entry.operation_id}
-                  onClick={() => revertOne.mutate(entry.operation_id)}
-                />
-              ) : null
+              <Button
+                variant="icon"
+                icon={<Undo2 size={16} />}
+                label={m.revertThis}
+                tooltip={m.revertThis}
+                busy={revertOne.isPending && revertOne.variables === entry.operation_id}
+                onClick={() => revertOne.mutate(entry.operation_id)}
+              />
             }
           />
         ))}

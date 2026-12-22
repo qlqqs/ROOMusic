@@ -79,6 +79,8 @@ export function sourceInactiveText(reason: SourceInactiveReason | null): string 
       return m.inactiveKeyInvalid;
     case "search_unconfigured":
       return m.inactiveSearchUnconfigured;
+    case "other":
+      return m.inactiveOther;
     default:
       return null;
   }
@@ -221,6 +223,8 @@ export function modelUnavailableText(reason: ModelUnavailableReason, mine: boole
       return m.providerQuota;
     case "empty_replies":
       return m.emptyReplies;
+    case "other":
+      return m.modelUnavailableFailure;
   }
 }
 
