@@ -110,7 +110,7 @@ G-2 在同一 PCM 入口接入无缝、交叉淡化、就绪超时与静音间�
 
 ### P-g 粗定位的临时验证（2026-11-09）
 
-- 固定 `ROOMUSIC_TEST_FFMPEG=/home/qlqq/.cache/roomusic/ffmpeg-11a44711684c/ffmpeg`（7.1.1）。WAV、FLAC、ALAC、AIFF、WavPack × 32/44.1/96 kHz × 16/24 bit 共 30 组，原近零切点及实际触发粗定位的非零切点均逐字节相等；同时核对相邻区间拼接、无结束帧到 EOF、非整样本秒数的曲内 seek。全部使用临时合成素材，未新增仓库测试。
+- 固定 `ROOMUSIC_TEST_FFMPEG="$(scripts/ffmpeg-pinned.sh)"`（7.1.1）。WAV、FLAC、ALAC、AIFF、WavPack × 32/44.1/96 kHz × 16/24 bit 共 30 组，原近零切点及实际触发粗定位的非零切点均逐字节相等；同时核对相邻区间拼接、无结束帧到 EOF、非整样本秒数的曲内 seek。全部使用临时合成素材，未新增仓库测试。
 - 性能素材为 70 分钟、44.1 kHz/16 bit 双声道的合成正弦加噪声 WAV，编码为 APE 3990、extra-high（4000），每压缩块 294912 样本。目标起点为第 60 分钟。新命令另外核对了该位置的相邻区间、曲内 seek 以及接近整轨结尾的无结束帧截取，均逐字节等于 WAV 对应区间。
 - 测量口径为打开源文件至固定 ffmpeg 输出首个完整 32 KiB PCM 块，包含子进程启动，不包含 catalog 查询和进程名额等待。改前/改后交替各运行三次，不清除系统文件缓存；直接运行解码命令，不套生产 10 秒超时，以便测出旧命令的真实等待时间（生产旧路径会先超时）。预缓冲列表示读出 3.3 秒 PCM，而不是数据库/API 端到端耗时。
 
@@ -137,7 +137,7 @@ G-2 在同一 PCM 入口接入无缝、交叉淡化、就绪超时与静音间�
 ## 12. SRC 后端接入（2026-11-09）
 
 - `renderPlan` 保存 `src.Plan` 与滤波器，不生成核；`sourcePCM` 使用源采样率、源声道与源布局，`outputPCM` 与交付格式同率同声道。需要 SRC 的计划在会话 `run` 开头调用 `buildChain` 生成核，不能在 zones 控制锁内生成最小相位核。
-- 顺序为 Headroom → `Spec.Stages` 中的 `chain.Wrap(src.New(...), in, out, step, true)` → 后续用户节点 → 量化。无变率不插节点；DSD 保留策略显式按 `none` 重新规划。输入提交、事件映射及 Drain 沿用骨架两套帧域，不再次补偿延迟。
+- 顺序为 Headroom → `Spec.Stages` 中的 `chain.Wrap(src.New(...), in, out, step, true)` → 后续用户节点 → 量化。无变率不插节点。输入提交、事件映射及 Drain 沿用骨架两套帧域，不再次补偿延迟。
 - 有损交付覆盖用户目标：Opus 固定 48000，AAC/HLS-AAC 保留符合设备上限的 44100/48000 来源率，否则以 `none` 策略按 C2 兼容回退选择，Compatibility 直接使用 Choose 结果；低于 44100 无合法转换目标，Negotiate 阶段就排除该 AAC 能力，不改 Open 错误映射。编码器仅接收最终 PCM，不设 aresample；输出 `-ar` 与输入率相同。解码保持源声道，不设置 `-ac`，只保留 CUE 的绝对 PTS 截取。
 - `sample_rate.params = {from_rate:int,to_rate:int,filter:string}`；用户转换为 `enhanced/compat=false`，兼容回退或有损约束转换为 `high/compat=true`；旧 `convert` 不再生成。无转换保持既有 MD5；有损接入验证输出格式、唯一 SRC 步骤、实际编码流采样率和事件时长，不读取 `/proc`。
 

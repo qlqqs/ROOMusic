@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { FilterChip } from "../../../shared/ui";
-import { ALBUM_PRIMARY_TYPES, ALBUM_SECONDARY_TYPES } from "../../catalog/format";
+import { ALBUM_PRIMARY_TYPES, ALBUM_SECONDARY_TYPES } from "../../catalog";
 import { isPrimaryAlbumType, sortAlbumTypes } from "../field-draft";
 import styles from "./album-type-input.module.css";
 import { useMessages } from "../../../shared/i18n";

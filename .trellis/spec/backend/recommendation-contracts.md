@@ -23,7 +23,7 @@
 - 调度在应用启动、开启设置后的异步唤醒、实例本地午夜补齐当天缺项。实例时区取 `ROOMUSIC_TIMEZONE`，默认 `Asia/Shanghai`。活跃账号须未停用，且近 60 天有计次播放，或至少有一项曲目、专辑或艺人收藏或评分。任意登录账号都可经 GET 按需补生成。
 - 每账号每本地日期保存一份结果，首次成功的 `generation=1`。同日再次读取返回已保存的曲序。一次换批排除本次开始时保存的当日结果，成功时将 `generation` 加一并替换当日结果与系统歌单。若换批不足 10 首，返回空并保留已有结果和版本。首次生成不足 10 首时清理该账号遗留的系统歌单。读、换批与调度对同一账号串行，推荐结果与歌单条目同事务写入。
 - 每日结果写入时清理本人早于 `date-7` 的记录，调度也按此口径清理全库。调度移除不活跃账号且没有当天结果的遗留系统歌单。开关关闭后，所有每日记录和系统歌单在设置写入的同一事务内删除。开关仍开启但声音分析不可用时，调度清理系统歌单，保留每日记录；清理在锁定 `recommendation_settings` 行的事务里进行并再核对一次可用性，等待在途的生成事务提交（2026-12-11）。音频分析恢复后可从当天记录重建歌单。
-- 每人至多一份 `system_kind="daily_mix"` 的本人只读系统歌单。连续更新沿用歌单 ID 并递增 `revision`。系统歌单可以读取及播放。普通歌单命令的限制、本地化与配额见[本人收藏与歌单合同](./personal-contracts.md)，Subsonic 扩展字段见[Subsonic 合同](./subsonic-contracts.md#45-收藏歌单与歌词)。
+- 每人至多一份 `system_kind="daily_mix"` 的本人只读系统歌单。连续更新沿用歌单 ID 并递增 `revision`。系统歌单可以读取及播放。普通歌单命令的限制、本地化与配额见[本人收藏与歌单合同](./personal-contracts.md)，Subsonic 扩展字段见[Subsonic 合同](./subsonic-endpoints-contracts.md#45-收藏歌单与歌词)。
 
 ### 选曲边界
 
@@ -65,13 +65,13 @@
 `find_tracks` 与 `similar_tracks` 共用以下可选输入。
 
 - `tags` 至多 6 项 `{key,min?,max?}`。`key` 取词表完整键，至少提供一个上下限，区间 `[0,1]` 含端点且 `min ≤ max`。条件同时成立才匹配。
-- `where` 沿用 `search_library` 的曲目条件语法及字段权限，支持如 `{field:"album.genre",op:"contains",value:"Ambient"}` 的显示流派条件。匹配曲目须在活动根目录、在场且属于当前代表发行版，所有条件在同一代表版上评估。见[管家运行时合同](./steward-runtime-contracts.md#3-工具清单)。
+- `where` 沿用 `search_library` 的曲目条件语法及字段权限，支持如 `{field:"album.genre",op:"contains",value:"Ambient"}` 的显示流派条件。匹配曲目须在活动根目录、在场且属于当前代表发行版，所有条件在同一代表版上评估。见[管家运行时合同](./steward-tool-contracts.md#3-工具清单)。
 - `listening` 只读本人的计次播放、曲目收藏与评分。`play_count_min`、`play_count_max` 是 `0` 至 `9007199254740991` 的整数，未播放计 0。`played_within_days`、`not_played_within_days` 为 1–3650 的整数，以当前时间向前按 24 小时计算，恰在分界的播放属于 `played_within_days`，未播放者属于 `not_played_within_days`。`favorite` 为布尔值。`rating_min`、`rating_max` 为 1–5 的整数，指定评分条件时排除未评分曲目。次数和评分均包含端点，下限不得大于上限。
 - `exclude_track_ids` 可传至多 500 个曲目 UUID。
 
 结果 `tracks` 的每项为 `{track_id,title,artist,album,year,duration_seconds,scores?}`，`year` 与 `duration_seconds` 可为 `null`，`scores` 仅在有标签条件时输出并按条件顺序排列。`find_tracks` 的 `sort` 可为 `tag_score`（第一项标签分数降序，有标签时默认）、`random`（无标签条件时默认）、`most_played`（累计次数降序）、`least_recently_played`（最久未播优先，未播放最先）。`tag_score` 要求有标签，非随机排序同分按 ID 升序。两个工具各有 512 KiB JSON 输出预算。
 
-草稿逐首校验在场、根目录活动，且来源和编码在本实例的渲染格式表内。允许非代表发行版。工具只校验并返回完整草稿，歌单和草稿均无业务落库，聊天工具结果可随会话保存。`playlist-generation` 技能要求从工具结果取曲目，默认约 30 首，追问沿用 `draft_id`。用户在草稿卡片上保存或播放，也可在对话中明确要求管家使用现有写入或播放工具。技能可见性见[管家运行时合同](./steward-runtime-contracts.md#内置技能)。
+草稿逐首校验在场、根目录活动，且来源和编码在本实例的渲染格式表内。允许非代表发行版。工具只校验并返回完整草稿，歌单和草稿均无业务落库，聊天工具结果可随会话保存。`playlist-generation` 技能要求从工具结果取曲目，默认约 30 首，追问沿用 `draft_id`。用户在草稿卡片上保存或播放，也可在对话中明确要求管家使用现有写入或播放工具。技能可见性见[管家运行时合同](./steward-tool-contracts.md#内置技能)。
 
 | 条件 | 工具错误码与结果 |
 | --- | --- |

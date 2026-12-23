@@ -988,8 +988,8 @@ describe("专辑详情：外部识别", () => {
   it("在外部识别的冲突来源行列出供挑选的候选并允许重新查询", async () => {
     const album = symphonies();
     const { api } = setup({ groups: [album] });
-    const { next: item } = seedMatches(curationDataOf(), catalogDataOf());
-    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([item], true)));
+    const { next } = seedMatches(curationDataOf(), catalogDataOf());
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([next.result], true)));
     const recheck = `/api/v1/admin/curation/releases/${album.representative.id}/recheck`;
     api.on("POST", recheck, () => new Response(null, { status: 202, headers: { "Content-Length": "0" } }));
 
@@ -1000,7 +1000,7 @@ describe("专辑详情：外部识别", () => {
     const row = source.closest("li");
     if (row === null) throw new Error("缺少冲突来源行");
     expect(within(row).getByText("MusicBrainz")).toBeTruthy();
-    for (const candidate of item.candidates) {
+    for (const candidate of next.result.candidates) {
       expect(within(row).getByRole("button", { name: `选择此候选：${candidate.title}` })).toBeTruthy();
     }
     await user.click(within(row).getByRole("button", { name: "重新查询" }));

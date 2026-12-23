@@ -94,7 +94,8 @@ func TestCorrectionFingerprintCoversTheCompleteSemantics(t *testing.T) {
 	base := CorrectionRequest{ReleaseID: "01234567-89ab-cdef-0123-456789abcdef", ExpectedRevision: 1, Changes: map[string]CorrectionChange{
 		"title": {Mode: "set", Text: "标题"}, "year": {Mode: "set", Year: 1990}, "genre": {Mode: "null"}, "label": {Mode: "clear"},
 	}}
-	if base.Fingerprint() != base.Fingerprint() || len(base.Fingerprint()) != 64 {
+	firstFingerprint, secondFingerprint := base.Fingerprint(), base.Fingerprint()
+	if firstFingerprint != secondFingerprint || len(firstFingerprint) != 64 {
 		t.Fatal("the fingerprint is not stable SHA-256 hex")
 	}
 	upper := base

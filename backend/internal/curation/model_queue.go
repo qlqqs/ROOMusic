@@ -15,8 +15,7 @@ const QueueRankSQL = `CASE WHEN s.manual_requested_at=s.redo_requested_at THEN 5
 
 // SQL 分类与调度器的模型任务一一对应。
 const modelKindSQL = `CASE WHEN p.kind='rejudge' THEN 'rejudge' WHEN p.artist_web_generation IS NOT NULL THEN 'artist_web'
- WHEN p.kind IN ` + descriptionKinds + ` THEN 'description_model' WHEN p.kind='local_cleanup' THEN 'local' WHEN p.kind IN ('release_merge','verify_artist_credit','verify_artist_merge','verify_name') THEN 'verify'
- WHEN p.kind IN ('release_match','recording_match') THEN 'select' END`
+ WHEN p.kind IN ` + descriptionKinds + ` THEN 'description_model' WHEN p.kind='local_cleanup' THEN 'local' WHEN p.kind IN ('release_merge','verify_artist_credit','verify_artist_merge','verify_name') THEN 'verify' END`
 
 const modelQueueFromSQL = ` FROM curation_pending_items p
  LEFT JOIN curation_work_states work ON

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../shared/api";
 import { deferred } from "../../test/deferred";
-import { createUploadQueue, type BatchStatus, type ChunkResult, type UploadApi, type UploadFileState, type UploadManifest } from "./upload-queue";
+import { createUploadQueue, type BatchStatus, type ChunkResult, type UploadApi, type UploadFileState, type UploadManifest, type UploadQueue } from "./upload-queue";
 
 const pick = (relativePath: string, size: number) => ({ file: new File([new Uint8Array(size)], relativePath.split("/").pop() ?? relativePath), relativePath });
 
@@ -48,6 +48,34 @@ function fakeApi(options: { conclusions?: Record<string, UploadFileState>; statu
   };
   return { api, received, calls };
 }
+
+/** 第一块停在发送中，直到这个文件被中断；返回的 Promise 在它开始发送时完成。 */
+function holdFirstChunk(api: UploadApi): Promise<AbortSignal> {
+  const started = deferred<AbortSignal>();
+  vi.mocked(api.putChunk).mockImplementationOnce(async (_batch, _file, _offset, _chunk, signal) => {
+    started.resolve(signal);
+    return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true }));
+  });
+  return started.promise;
+}
+
+/** 换上会让出一轮的发送，并记录同时在发送的文件数。 */
+function countSending(api: UploadApi, put: UploadApi["putChunk"]) {
+  const load = { active: 0, most: 0 };
+  vi.mocked(api.putChunk).mockImplementation(async (...args) => {
+    load.active += 1;
+    load.most = Math.max(load.most, load.active);
+    try {
+      await new Promise((resolve) => setTimeout(resolve));
+      return await put(...args);
+    } finally {
+      load.active -= 1;
+    }
+  });
+  return load;
+}
+
+const networkError = () => new ApiError({ kind: "network", requestId: "r" });
 
 describe("upload queue", () => {
   it("带目标目录分块上传文件夹与零散文件，全部有结论后等服务端结束并通知、清空清单", async () => {
@@ -123,7 +151,7 @@ describe("upload queue", () => {
     expect(finished).not.toHaveBeenCalled();
 
     vi.mocked(api.putChunk).mockImplementation(put);
-    await queue.retry("A/01.flac");
+    await queue.retryGroup("A");
     expect(calls).toEqual(["id:A/01.flac@0+4", "id:A/01.flac@4+4"]);
     expect(finished).toHaveBeenCalledTimes(1);
   });
@@ -200,15 +228,105 @@ describe("upload queue", () => {
 
     await queue.cancelGroup(null);
     expect(api.cancelFolder).toHaveBeenCalledWith("b1", "f2");
-    expect(queue.snapshot().groups.map((group) => [group.name, group.cancelled])).toEqual([
-      ["A", false],
-      ["B", false],
-      [null, true],
+    expect(queue.snapshot().groups.map((group) => [group.name, group.state])).toEqual([
+      ["A", "active"],
+      ["B", "active"],
+      [null, "cancelled"],
     ]);
 
     await queue.cancelAll();
     expect(api.cancelBatch).toHaveBeenCalledWith("b1");
-    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], batchId: null, rootId: "root-1" });
+    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: "root-1" });
+  });
+
+  it("取消一组：服务端确认前不算已取消，也不发送这一组；确认后其余照常结束", async () => {
+    const { api, calls } = fakeApi();
+    const sending = holdFirstChunk(api);
+    const confirmed = deferred<void>();
+    vi.mocked(api.cancelFolder).mockImplementationOnce(() => confirmed.promise);
+    const queue = createUploadQueue(api, { window: undefined, chunkBytes: 4, pollMs: 0, retryDelaysMs: [] });
+    const finished = vi.fn();
+    queue.onFinished(finished);
+    queue.setRoot("root-1");
+    queue.add([pick("A/01.flac", 8), pick("A/02.flac", 8), pick("B/01.flac", 2)]);
+    const started = queue.start();
+    await sending;
+    const cancelled = queue.cancelGroup("A");
+    await started;
+    expect(queue.snapshot().groups.map((group) => [group.name, group.state])).toEqual([
+      ["A", "cancelling"],
+      ["B", "active"],
+    ]);
+    expect(finished).not.toHaveBeenCalled();
+    const sent = calls.length;
+
+    confirmed.resolve();
+    await cancelled;
+    expect(calls).toHaveLength(sent);
+    expect(finished).toHaveBeenCalledWith(expect.objectContaining({ folders: 1, tracks: 1 }));
+  });
+
+  it("取消请求失败：这一组接着上传到结束，错误交给界面", async () => {
+    const { api, calls } = fakeApi();
+    const sending = holdFirstChunk(api);
+    const error = networkError();
+    vi.mocked(api.cancelFolder).mockRejectedValueOnce(error);
+    const queue = createUploadQueue(api, { window: undefined, chunkBytes: 4, pollMs: 0, retryDelaysMs: [] });
+    const finished = vi.fn();
+    queue.onFinished(finished);
+    queue.setRoot("root-1");
+    queue.add([pick("A/01.flac", 8)]);
+    void queue.start();
+    await sending;
+    await expect(queue.cancelGroup("A")).rejects.toBe(error);
+    await vi.waitFor(() => expect(finished).toHaveBeenCalledWith(expect.objectContaining({ folders: 1, tracks: 1 })));
+    expect(calls).toEqual(["id:A/01.flac@0+4", "id:A/01.flac@4+4"]);
+  });
+
+  it("重试一组：失败的文件全部重传，同时发送的不超过两个", async () => {
+    const { api } = fakeApi();
+    const put = vi.mocked(api.putChunk).getMockImplementation() as UploadApi["putChunk"];
+    vi.mocked(api.putChunk).mockRejectedValue(networkError());
+    const queue = createUploadQueue(api, { window: undefined, chunkBytes: 4, pollMs: 0, retryDelaysMs: [] });
+    const finished = vi.fn();
+    queue.onFinished(finished);
+    queue.setRoot("root-1");
+    queue.add(Array.from({ length: 20 }, (_, i) => pick(`A/${i}.flac`, 2)));
+    await queue.start();
+    expect(queue.snapshot().groups[0]?.files.every((file) => file.state === "failed")).toBe(true);
+
+    const load = countSending(api, put);
+    await queue.retryGroup("A");
+    expect(finished).toHaveBeenCalledWith(expect.objectContaining({ tracks: 20 }));
+    expect(load.most).toBe(2);
+  });
+
+  it("另一组还在发送时重试：等空出来再传，同时发送的仍不超过两个", async () => {
+    const { api, received } = fakeApi();
+    const put = vi.mocked(api.putChunk).getMockImplementation() as UploadApi["putChunk"];
+    const release = deferred<void>();
+    const load = countSending(api, async (batch, fileId, ...rest) => {
+      if (fileId.startsWith("id:B/")) await release.promise;
+      else if (!retried) throw networkError();
+      return put(batch, fileId, ...rest);
+    });
+    let retried = false;
+    const queue = createUploadQueue(api, { window: undefined, chunkBytes: 4, pollMs: 0, retryDelaysMs: [] });
+    const finished = vi.fn();
+    queue.onFinished(finished);
+    queue.setRoot("root-1");
+    queue.add([pick("A/01.flac", 2), pick("B/01.flac", 2), pick("B/02.flac", 2)]);
+    const started = queue.start();
+    await vi.waitFor(() => expect(load.active).toBe(2));
+    expect(queue.snapshot().groups[0]?.files[0]?.state).toBe("failed");
+
+    retried = true;
+    await queue.retryGroup("A");
+    expect(received.get("id:A/01.flac")).toBe(0);
+    release.resolve();
+    await started;
+    expect(finished).toHaveBeenCalledWith(expect.objectContaining({ tracks: 3 }));
+    expect(load.most).toBe(2);
   });
 
   it("建批次失败时留在选择阶段并保留原因", async () => {
@@ -272,7 +390,7 @@ describe("upload queue", () => {
     await queue.start();
     expect(api.batchStatus).toHaveBeenCalledTimes(1);
     expect(finished).not.toHaveBeenCalled();
-    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], batchId: null, rootId: "root-1", startError: error });
+    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: "root-1", startError: error });
     expect(win.removeEventListener).toHaveBeenCalledWith("beforeunload", expect.any(Function));
   });
 
@@ -311,13 +429,13 @@ describe("upload queue", () => {
     queue.add([pick("A/01.flac", 2)]);
     const started = queue.start();
     queue.endSession();
-    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null, batchId: null, startError: null });
+    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null, startError: null });
     expect(win.removeEventListener).toHaveBeenCalledWith("beforeunload", expect.any(Function));
 
     pending.resolve();
     await started;
     expect(calls).toEqual([]);
-    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null, batchId: null });
+    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null });
   });
 
   it("会话在建批次失败前结束：失败原因不带进下一个会话", async () => {
@@ -339,30 +457,78 @@ describe("upload queue", () => {
 
   it("会话在上传中结束：中止正在发送的块，之后不再发送，队列清空", async () => {
     const { api, calls } = fakeApi();
-    const put = vi.mocked(api.putChunk).getMockImplementation() as UploadApi["putChunk"];
-    const signals: AbortSignal[] = [];
-    const firstChunk = deferred<void>();
-    vi.mocked(api.putChunk).mockImplementation(async (batch, fileId, offset, chunk, signal, onProgress) => {
-      signals.push(signal);
-      if (signals.length === 1) {
-        firstChunk.resolve();
-        await new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true }));
-      }
-      return put(batch, fileId, offset, chunk, signal, onProgress);
-    });
+    const sending = holdFirstChunk(api);
     const queue = createUploadQueue(api, { window: undefined, chunkBytes: 4, pollMs: 0, retryDelaysMs: [] });
     const finished = vi.fn();
     queue.onFinished(finished);
     queue.setRoot("root-1");
     queue.add([pick("A/01.flac", 8)]);
     const started = queue.start();
-    await firstChunk.promise;
+    const signal = await sending;
     queue.endSession();
-    expect(signals[0]?.aborted).toBe(true);
+    expect(signal.aborted).toBe(true);
     await started;
     expect(calls).toEqual([]);
     expect(api.batchStatus).not.toHaveBeenCalled();
     expect(finished).not.toHaveBeenCalled();
-    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null, batchId: null });
+    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null });
+  });
+
+  it.each<[string, () => BatchStatus]>([
+    ["批次结论", () => ({ status: "finished", scanId: "scan-1", files: [{ fileId: "id:A/01.flac", state: "skipped", received: 2 }] })],
+    [
+      "登录失效的错误",
+      () => {
+        throw new ApiError({ kind: "http", status: 401, code: "unauthorized", message: "", requestId: "r" });
+      },
+    ],
+  ])("会话结束后才返回的%s：丢弃，不改下一位用户的清单", async (_name, reply) => {
+    const { api } = fakeApi();
+    const asked = deferred<void>();
+    const answer = deferred<void>();
+    vi.mocked(api.batchStatus).mockImplementationOnce(async () => {
+      asked.resolve();
+      await answer.promise;
+      return reply();
+    });
+    const queue = createUploadQueue(api, { window: undefined, chunkBytes: 4, pollMs: 0, retryDelaysMs: [] });
+    const finished = vi.fn();
+    queue.onFinished(finished);
+    queue.setRoot("root-1");
+    queue.add([pick("A/01.flac", 2)]);
+    const started = queue.start();
+    await asked.promise;
+
+    queue.endSession();
+    queue.setRoot("root-2");
+    queue.add([pick("B/01.flac", 2)]);
+    const next = queue.snapshot();
+    answer.resolve();
+    await started;
+    expect(queue.snapshot()).toBe(next);
+    expect(finished).not.toHaveBeenCalled();
+  });
+
+  it.each<["cancelFolder" | "cancelBatch", (queue: UploadQueue) => Promise<void>]>([
+    ["cancelFolder", (queue) => queue.cancelGroup("A")],
+    ["cancelBatch", (queue) => queue.cancelAll()],
+  ])("会话结束后才失败的 %s：不再报给界面", async (request, cancel) => {
+    const { api } = fakeApi();
+    const sending = holdFirstChunk(api);
+    const answer = deferred<void>();
+    vi.mocked(api[request]).mockImplementationOnce(async () => {
+      await answer.promise;
+      throw networkError();
+    });
+    const queue = createUploadQueue(api, { window: undefined, chunkBytes: 4, pollMs: 0, retryDelaysMs: [] });
+    queue.setRoot("root-1");
+    queue.add([pick("A/01.flac", 8)]);
+    void queue.start();
+    await sending;
+    const cancelled = cancel(queue);
+    queue.endSession();
+    answer.resolve();
+    await expect(cancelled).resolves.toBeUndefined();
+    expect(queue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null });
   });
 });

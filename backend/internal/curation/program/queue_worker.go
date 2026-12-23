@@ -326,7 +326,8 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 				parked[item.Subject] = true
 				w.setQueueState(item.Subject, "paused", "source_disabled", nil)
 			case errors.Is(err, errAlbumWaiting):
-				w.setQueueState(item.Subject, "idle", "waiting_retry", nil)
+				// 等重试的原因与时刻由 QueueProgress 从库里读。
+				w.setQueueState(item.Subject, "idle", "", nil)
 			case errors.Is(err, errWaitingForPrints):
 				w.setQueueState(item.Subject, "idle", "waiting_for_fingerprint", nil)
 			case errors.Is(err, errQueueUnchanged):

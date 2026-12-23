@@ -4,7 +4,6 @@ import type { MediaLang } from "../../../shared/api/media-text";
 import type { ReleaseDescriptionDTO } from "../../catalog/api/decoders";
 import {
   decodeCorrectionRetry,
-  decodeArtistCandidatePage,
   decodeIdentityDecision,
   decodeVerificationDecision,
   decodeArtistIgnoreResult,
@@ -36,8 +35,6 @@ import {
   decodeReleaseDescriptionByLang,
   decodeReleaseDescriptionResult,
   decodeRevertResult,
-  type ArtistCandidateKind,
-  type ArtistCandidatePageDTO,
   type BatchRevertDTO,
   type OperationGroupPageDTO,
   type ArtistIgnoreResultDTO,
@@ -407,17 +404,6 @@ export function ignoreArtistCandidate(
   );
 }
 
-/**
- * “重复艺人”的候选，一页（管理员）。待处理的按证据数降序；ignored 为 true 时是已忽略的，最近忽略的在前。
- * 艺人数据还在整理时返回 503 artist_catalog_preparing。
- */
-export function fetchArtistCandidates(params: { page: number; pageSize: number; ignored: boolean; kind?: ArtistCandidateKind | undefined; signal?: AbortSignal | undefined }): Promise<ApiResponse<ArtistCandidatePageDTO>> {
-  const query = new URLSearchParams({ page: String(params.page), page_size: String(params.pageSize) });
-  if (params.kind !== undefined && params.kind !== "name") query.set("kind", params.kind);
-  if (params.ignored) query.set("ignored", "true");
-  return apiRequest({ method: "GET", path: `/api/v1/artist-candidates?${query}`, signal: params.signal }, decodeArtistCandidatePage);
-}
-
 /** 一个曲目字段的修改：set 写人工修正，clear 去掉人工修正（显示回到自动补全的值或扫描值）。两个字段都不能留空。 */
 /** 曲目字段的一项修改：set 带统一编码的值（文字、整数、署名或作品数组），null 是明确留空，clear 去掉人工修正。 */
 export type TrackCorrectionChange = { mode: "set"; value: unknown } | { mode: "null" } | { mode: "clear" };
@@ -448,11 +434,6 @@ export function decideIdentitySuggestion(exceptionId: string, decision: "accept"
 /** 对拿不准或搁置的署名、合并核对下结论：same 只建立关联或合并，different 记为不同，keep 保持现状；都能从操作记录撤销。 */
 export function decideVerification(pendingItemId: string, verdict: "same" | "different" | "keep", reason: string, idempotencyKey: string) {
   return apiRequest({ method: "POST", path: `/api/v1/admin/curation/verifications/${pendingItemId}/decision`, body: { verdict, reason }, idempotencyKey }, decodeVerificationDecision);
-}
-
-/** 识别不了的专辑重新查询一次（只走程序）：受理即 202，结果由后台写回。 */
-export function recheckReleaseMatch(releaseId: string): Promise<ApiResponse<null>> {
-  return apiRequest({ method: "POST", path: `/api/v1/admin/curation/releases/${encodeURIComponent(releaseId)}/recheck` }, () => null);
 }
 
 /** 修正搁置的专辑重新修正：把它所在的搁置目录放回模型修正的队列，返回放回的目录数。 */

@@ -1,7 +1,5 @@
-// 直接取 catalog 的格式化模块：这个文件也被 Playwright（Node）里的受控后端间接导入，公开入口连带组件与 CSS 加载不了。
-import { fieldValueText, formatAlbumTypes, formatGenres } from "../catalog/format";
+import { creditRoleLabel, evidenceFieldLabel, fieldValueText, formatAlbumTypes, formatGenres } from "../catalog";
 import type { FieldJSON } from "../catalog/api/decoders";
-import { evidenceFieldLabel } from "../catalog/labels";
 import { CORRECTABLE_FIELDS, type CorrectableField, type FieldValue, type ReviewableIssue, TRACK_CORRECTABLE_FIELDS, type TrackCorrectableField } from "./api/decoders";
 import { messagesFor } from "../../shared/i18n";
 import { governanceMessages } from "./messages";
@@ -106,6 +104,47 @@ export function releaseFieldLabel(field: string): string {
 export function trackFieldLabel(field: string): string {
   const m = messagesFor(governanceMessages);
   return trackFieldLabels[field] ?? m.trackFieldFallback(evidenceFieldLabel(field));
+}
+
+/** “已忽略”的类别里不是字段名的几种。 */
+const suppressionSubjects: Readonly<Record<string, string>> = {
+  get artwork() { return messagesFor(governanceMessages).supArtwork; },
+  get lyrics() { return messagesFor(governanceMessages).supLyrics; },
+  get artwork_source() { return messagesFor(governanceMessages).supArtworkSource; },
+  get lyrics_source() { return messagesFor(governanceMessages).supLyricsSource; },
+  get artist_image() { return messagesFor(governanceMessages).supArtistImage; },
+  get artist_bio() { return messagesFor(governanceMessages).supArtistBio; },
+  get album_description() { return messagesFor(governanceMessages).supAlbumDescription; },
+  get external_link() { return messagesFor(governanceMessages).supExternalLink; },
+  get group_join() { return messagesFor(governanceMessages).supGroupJoin; },
+  get local_model_grouping() { return messagesFor(governanceMessages).opModelGrouping; },
+  get artist_merge() { return messagesFor(governanceMessages).supArtistMerge; },
+  get release_merge() { return messagesFor(governanceMessages).supReleaseMerge; },
+  get split_credit() { return messagesFor(governanceMessages).supSplitCredit; },
+};
+
+/** 撤销模型修正与署名拆分留下的字段：多出别名、共同专辑名和署名角色，它们不是发行或曲目的显示字段。 */
+function correctedFieldName(field: string, target: string | undefined): string {
+  const m = messagesFor(governanceMessages);
+  if (field === "alias") return m.supAlias;
+  if (field === "group") return m.supSharedAlbum;
+  const role = creditRoleLabel(field);
+  return role === field ? fieldNameOf(field, target) : role;
+}
+
+const fieldNameOf = (field: string, target: string | undefined) => (target === "track" ? trackFieldLabel(field) : releaseFieldLabel(field));
+
+/**
+ * “已忽略”的类别：字段名（target 是曲目时用曲目的叫法），或封面、外部匹配、归组等；修正与署名拆分写成“模型修正的别名”“作曲的署名拆分”。
+ * 认领预览与自动整理的列表共用。
+ */
+export function suppressionSubjectName(subject: string, target: string | undefined): string {
+  const m = messagesFor(governanceMessages);
+  const known = suppressionSubjects[subject];
+  if (known !== undefined) return known;
+  if (subject.startsWith("correction_")) return m.supModelCorrection(correctedFieldName(subject.slice("correction_".length), target));
+  if (subject.startsWith("credit_parts_")) return m.supCreditParts(correctedFieldName(subject.slice("credit_parts_".length), target));
+  return fieldNameOf(subject, target);
 }
 
 /** 问题里的字段名（证据字段）对应的可修正字段；不能在“编辑发行信息”里直接修改的字段为 null。 */

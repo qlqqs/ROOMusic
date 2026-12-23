@@ -2,8 +2,12 @@ import { decode as d } from "../../../shared/api";
 
 // 匿名统计的管理员接口与公开的“关于”接口（合同见 .trellis/spec/backend/insights-contracts.md）。纯类型与解码器。
 
-const libraryBucket = d.oneOf(["0", "1-999", "1k-10k", "10k-50k", "50k+"] as const);
-const smallBucket = d.oneOf(["0", "1", "2-5", "6+"] as const);
+export const libraryBuckets = ["0", "1-999", "1k-10k", "10k-50k", "50k+"] as const;
+export const smallBuckets = ["0", "1", "2-5", "6+"] as const;
+export const memberBuckets = ["1", "2-5", "6-20", "21+"] as const;
+
+const libraryBucket = d.oneOf(libraryBuckets);
+const smallBucket = d.oneOf(smallBuckets);
 
 /** 将要发送的心跳：字段与后端载荷一一对应，数字都是分档。 */
 const payloadDecoder = d.object({
@@ -14,7 +18,7 @@ const payloadDecoder = d.object({
   arch: d.string({ min: 1, max: 32 }),
   container: d.boolean(),
   library: d.object({ tracks: libraryBucket, releases: libraryBucket }),
-  members: d.oneOf(["1", "2-5", "6-20", "21+"] as const),
+  members: d.oneOf(memberBuckets),
   features: d.object({
     auto_curation: d.boolean(),
     steward_model: d.boolean(),

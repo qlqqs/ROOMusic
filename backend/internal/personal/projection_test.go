@@ -73,33 +73,6 @@ func TestPersonalAlbumProjection(t *testing.T) {
 	}
 }
 
-func TestPersonalPlaylistStatistics(t *testing.T) {
-	summary := PlaylistSummary{CoverGroups: []CoverGroup{}}
-	values := []float64{12, 0, -1, math.NaN(), math.Inf(1), 3}
-	for i, value := range values {
-		fact := catalog.TrackFact{GroupID: fmt.Sprint(i % 5), Present: i%2 == 0, DurationSeconds: &value}
-		if err := accumulatePlaylist(&summary, fact); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := accumulatePlaylist(&summary, catalog.TrackFact{GroupID: "later", Present: true}); err != nil {
-		t.Fatal(err)
-	}
-	if summary.DurationSeconds != 15 || summary.UnknownDurationCount != 5 || summary.MissingCount != 3 || len(summary.CoverGroups) != 4 {
-		t.Fatalf("statistics: %+v", summary)
-	}
-	for i, group := range summary.CoverGroups {
-		if group.GroupID != fmt.Sprint(i) || group.Artwork != nil {
-			t.Fatalf("cover order: %+v", summary.CoverGroups)
-		}
-	}
-	overflow := math.MaxFloat64
-	summary.DurationSeconds = overflow
-	if err := accumulatePlaylist(&summary, catalog.TrackFact{DurationSeconds: &overflow}); err == nil {
-		t.Fatal("accepted duration overflow")
-	}
-}
-
 func TestPersonalQueueSelectionBoundaries(t *testing.T) {
 	for _, count := range []int{0, 1, 1000, 1001, 10000, 10001, 12005} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {

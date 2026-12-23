@@ -14,7 +14,7 @@ import { isUsableTarget, readControlTarget, writeControlTarget, controlTargetSto
 import type { ClaimResult, CommandResult, DeviceResult, GroupVolumeResult, RegisterResult, ReportResult, StreamEvent } from "./decoders";
 import { deviceStorageKey, readDeviceId, registerBodyOf, withRegistrationLock, writeDeviceId, type LockManagerLike } from "./device";
 import { EventStream, type EventStreamDeps } from "./event-stream";
-import { requestOutputLock } from "./output-lock";
+import { requestOutputLock, waitForTakeover, type TakeoverDeps } from "./output-lock";
 import { CLIENT_DEVICE_KIND, type CommandRejection, type Device, type PlaybackFailureReason, type PlaybackSettings, type PlayerEvent, type PlayerFault, type PlayerStatus, type Snapshot, type Zone, type ZoneQueue } from "./model";
 import { ThrottledWrites } from "./throttled-writes";
 import { ZoneStore } from "./zone-store";
@@ -166,6 +166,8 @@ export class PlayerController {
   private chain: Promise<unknown> = Promise.resolve();
   private output: OutputEndpoint | null = null;
   private releaseOutputLock: (() => void) | null = null;
+  /** 输出权在别的标签页、本页正等着接回时，放弃等待的函数。 */
+  private stopWaiting: (() => void) | null = null;
   private snapshot: PlayerSnapshot;
   private progress: PlayerProgress = idleProgress;
   private progressTimer: ReturnType<typeof setInterval> | null = null;
@@ -343,32 +345,40 @@ export class PlayerController {
   }
 
   /**
-   * 排队拿本设备的输出锁：立即拿到的是普通认领，排队等到或抢到的是接替（takeover）。没有 Web Locks 时直接出声。
+   * 拿本机设备的输出权：有 Web Locks 时排队拿锁，立即拿到的是普通认领，排队等到或抢到的是接替（takeover）；没有时直接出声。
    * 持锁的页面被冻结、设备一直离线时，可见的排队页抢锁接管（output-lock.ts）。
    */
-  private requestOutput(deviceId: string, signal: AbortSignal): void {
+  private requestOutput(deviceId: string, signal: AbortSignal, takeover = false): void {
     if (this.deps.createAudio === null) return;
     const locks = this.deps.locks;
     if (locks === null) {
-      this.startOutput(deviceId, false);
+      void this.startOutput(deviceId, takeover);
       return;
     }
     requestOutputLock({
+      ...this.takeoverOf(deviceId, signal),
       locks,
       name: `roomusic:output:${deviceId}`,
-      signal,
-      hold: (takeover) => {
+      hold: (queued) => {
         if (this.deviceId !== deviceId) return Promise.resolve();
         return new Promise<void>((resolve) => {
           this.releaseOutputLock = resolve;
-          this.startOutput(deviceId, takeover);
+          void this.startOutput(deviceId, queued || takeover);
         });
       },
       // 锁被另一个标签页抢走：停声，排到它后面。旧会话已被新认领顶掉，释放请求服务端不处理。
       onLost: () => {
+        if (signal.aborted || this.deviceId !== deviceId) return;
         this.stopOutput();
-        if (!signal.aborted && this.deviceId === deviceId) this.requestOutput(deviceId, signal);
+        this.requestOutput(deviceId, signal);
       },
+    });
+  }
+
+  /** 接管本机输出的条件：本页没在出声、可见，而设备离线。 */
+  private takeoverOf(deviceId: string, signal: AbortSignal): TakeoverDeps {
+    return {
+      signal,
       canTakeOver: () => this.output === null && this.deps.visibility?.hidden() !== true && this.store.device(deviceId)?.online === false,
       subscribe: (listener) => {
         const unsubscribeStore = this.store.subscribe(listener);
@@ -378,12 +388,13 @@ export class PlayerController {
           unsubscribeVisibility?.();
         };
       },
-    });
+    };
   }
 
-  private startOutput(deviceId: string, takeover: boolean): void {
+  /** 创建输出端并认领；第一次认领有结果时返回。 */
+  private startOutput(deviceId: string, takeover: boolean): Promise<void> {
     const createAudio = this.deps.createAudio;
-    if (createAudio === null) return;
+    if (createAudio === null) return Promise.resolve();
     const api = this.deps.api;
     const output = new OutputEndpoint({
       claim: (body) => api.claimOutput(deviceId, body),
@@ -396,7 +407,7 @@ export class PlayerController {
       },
       onSession: (sessionId) => this.events.setOutputSession(sessionId),
       onDeviceMissing: () => this.onDeviceMissing(deviceId),
-      onSuperseded: () => this.stopOutput(),
+      onSuperseded: () => this.yieldOutput(),
       createAudio,
       mediaSession: this.mediaSession,
       commands: this.localCommands,
@@ -406,17 +417,48 @@ export class PlayerController {
     this.output = output;
     this.alignedZone = null;
     this.appliedVolume = null;
-    output.start(takeover);
+    const claimed = output.start(takeover);
     this.syncOutput();
     this.rebuild();
+    return claimed;
   }
 
   private stopOutput(): void {
+    this.stopWaiting?.();
+    this.stopWaiting = null;
     this.output?.stop();
     this.output = null;
     this.events.setOutputSession(null);
     this.releaseOutputLock?.();
     this.releaseOutputLock = null;
+  }
+
+  /** 输出权到了别的标签页：停声让出，那一页离开后再接回。 */
+  private yieldOutput(): void {
+    this.stopOutput();
+    const deviceId = this.deviceId;
+    const signal = this.abort?.signal;
+    if (deviceId === null || signal === undefined || signal.aborted) return;
+    this.stopWaiting = waitForTakeover(this.takeoverOf(deviceId, signal), () => {
+      this.stopWaiting = null;
+      this.requestOutput(deviceId, signal, true);
+    });
+  }
+
+  /**
+   * 用户在本机点了播放类按钮（playNow）或把播放转到本机：在这次点击里解锁元素。
+   * 正等着接回而本机设备离线时不再等，在点击里建好输出端并认领，随后的命令排在认领之后；要放什么由那条命令决定，所以是普通认领。
+   * 有锁时要先异步拿锁，赶不上这次点击，照旧等待。
+   */
+  private unlockLocal(playNow: boolean): void {
+    const deviceId = this.deviceId;
+    if (deviceId !== null && this.stopWaiting !== null && this.deps.locks === null && this.localDevice()?.online === false) {
+      this.stopWaiting();
+      this.stopWaiting = null;
+      const claimed = this.startOutput(deviceId, false);
+      this.chain = this.chain.then(() => claimed);
+    }
+    this.output?.unlock(playNow);
   }
 
   /** 认领或事件流确认本机设备已被删除，重新登记后再拿输出锁。 */
@@ -451,12 +493,13 @@ export class PlayerController {
   private readonly onStreamEvent = (event: StreamEvent, session: string | null): void => {
     switch (event.type) {
       case "snapshot": {
-        // 带着本标签页的输出会话连上，快照却说设备不在线或会话不是它：会话已失效（服务重启）。
+        // 带着本标签页的输出会话连上，快照却说设备离线：会话已失效（服务重启）。
         // 先重新认领（此时取正在放的条目与位置），再应用快照；认领前输出端不对齐，不会因快照里的 stream: null 卸载媒体。
+        // 设备在别的会话上则是被另一页接走，应用快照后由 syncOutput 让出。
         const output = this.output;
         const localId = this.deviceId;
         const device = event.snapshot.devices.find((item) => item.deviceId === localId);
-        if (output !== null && session !== null && session === output.session && device !== undefined && (!device.online || device.outputSessionId !== session)) output.reclaim();
+        if (output !== null && session !== null && session === output.session && device !== undefined && !device.online) output.reclaim();
         this.store.applySnapshot(event.snapshot);
         if (localId !== null && device === undefined) this.onDeviceMissing(localId);
         return;
@@ -482,17 +525,21 @@ export class PlayerController {
     this.rebuild();
   };
 
-  /** 把本机播放区的最新状态交给输出端对齐，设备音量写进元素（拖动后 1 秒内以本地值为准）。 */
+  /** 把本机播放区的最新状态交给输出端对齐，设备音量写进元素（拖动后 1 秒内以本地值为准）。设备已在别的标签页的会话上时让出。 */
   private syncOutput(): void {
     const output = this.output;
+    const device = this.localDevice();
+    if (output === null || device === undefined) return;
+    if (output.session !== null && device.online && device.outputSessionId !== output.session) {
+      this.yieldOutput();
+      return;
+    }
     const zone = this.localZone();
-    if (output === null || zone === undefined) return;
+    if (zone === undefined) return;
     if (zone !== this.alignedZone) {
       this.alignedZone = zone;
       output.align(zone);
     }
-    const device = this.localDevice();
-    if (device === undefined) return;
     const volume = this.effectiveVolume(device);
     if (this.appliedVolume?.volume !== volume.volume || this.appliedVolume.muted !== volume.muted) {
       this.appliedVolume = volume;
@@ -746,7 +793,7 @@ export class PlayerController {
    */
   async transfer(sourceZoneId: string, targetZoneId: string): Promise<void> {
     if (this.lifecycle === "ended") return;
-    if (targetZoneId === this.localDevice()?.zoneId) this.output?.unlock();
+    if (targetZoneId === this.localDevice()?.zoneId) this.unlockLocal(false);
     // 转移失败由设备列表就近提示，不记成被拒的命令。
     await this.enqueueCommand(sourceZoneId, { command: "transfer", target_zone_id: targetZoneId }, false);
     this.setControlTarget(targetZoneId);
@@ -858,9 +905,9 @@ export class PlayerController {
     writeControlTarget(this.deps.localStorage, this.deps.userId, null);
   }
 
-  /** 播放类命令的点击：本机是输出端时在这次点击里解锁元素、直接 play() 暂停中的当前流。 */
+  /** 播放类命令的点击：控制本机时在这次点击里解锁元素、直接 play() 暂停中的当前流。 */
   private gesture(): void {
-    if (this.isControllingLocal()) this.output?.unlock(true);
+    if (this.isControllingLocal()) this.unlockLocal(true);
   }
 
   /** 媒体键与系统暂停：总是发给本机播放区。 */

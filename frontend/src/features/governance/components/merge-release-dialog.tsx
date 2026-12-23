@@ -2,7 +2,7 @@ import { type FormEvent, type RefObject, useId, useRef, useState } from "react";
 import { isHttpFailure } from "../../../shared/api";
 import { formatCount } from "../../../shared/lib/number";
 import { Button, DialogBody, DialogHeader, FailureNotice, LoadFailure, ModalDialog, Notice, QueryFailure, Skeleton, TextField } from "../../../shared/ui";
-import { utf8ByteLength } from "../../auth";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { albumArtistOf, albumMeta, Cover, MAX_SEARCH_BYTES, parseSearchText, type ReleaseGroupSummaryDTO, useAlbum, useAlbumSearchResults } from "../../catalog";
 import type { MergePreviewDTO } from "../api/decoders";
 import { useMergePreview } from "../hooks/use-merge-preview";

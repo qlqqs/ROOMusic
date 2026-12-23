@@ -84,8 +84,8 @@ func TestProgramAlbumGroupSummary(t *testing.T) {
 					got.Status, got.Level, got.Rule, f.releaseReads, got.Conflicts, err, tc.status, tc.level, tc.rule, tc.reads)
 			}
 			if tc.level == "release_group" && (got.GroupID != base.Group.ID || got.GroupFirstReleaseDate != "1998-04-03" ||
-				got.Release != nil || len(got.Pairs) != 0 || got.Route != "") {
-				t.Fatalf("组级结果含版级对应、录音或待定路线，或缺少组首发：%+v", got)
+				got.Release != nil || len(got.Pairs) != 0) {
+				t.Fatalf("组级结果含版级对应或录音，或缺少组首发：%+v", got)
 			}
 			switch tc.name {
 			case "barcode_mismatch", "catalog_mismatch":
@@ -205,9 +205,9 @@ func TestProgramAlbumGroupAlignment(t *testing.T) {
 				if got.Level != "release_group" || got.Rule != "group_alignment" || got.GroupID != base.Group.ID ||
 					!got.MultipleEditions || !got.reviewEdition() || !slices.Equal(got.AcceptedDifferences, []string{"track_count"}) ||
 					got.Release != nil || len(got.Pairs) != 0 || len(got.TrackTitles) != 0 ||
-					got.RepresentativeID != "" || got.Verification != nil || got.Route != "" {
-					t.Errorf("应只认组、接受曲数差异且标记版本存疑，实际 %s/%s/%s，组 %q，差异 %v，路线 %q",
-						got.Status, got.Level, got.Rule, got.GroupID, got.AcceptedDifferences, got.Route)
+					got.RepresentativeID != "" || got.Verification != nil {
+					t.Errorf("应只认组、接受曲数差异且标记版本存疑，实际 %s/%s/%s，组 %q，差异 %v",
+						got.Status, got.Level, got.Rule, got.GroupID, got.AcceptedDifferences)
 				}
 			}
 		})

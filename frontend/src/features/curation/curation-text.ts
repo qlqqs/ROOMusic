@@ -1,8 +1,7 @@
-import { type CorrectableField, correctionFieldLabels, displayValue, sourceName, trackFieldLabels } from "../governance";
-import { formatCount } from "../../shared/lib/number";
+import type { FieldJSON } from "../catalog/api/decoders";
+import { displayValue, localGroupingText, sourceName } from "../governance";
 import { formatDateTime } from "../../shared/lib/time";
 import type {
-  ConflictCategory,
   CorrectionEntryDTO,
   CorrectionField,
   CorrectionSourceDTO,
@@ -10,7 +9,6 @@ import type {
   CurationSourceDTO,
   MatchResultStatus,
   ModelPauseKind,
-  ModelState,
   ModelUnavailableReason,
   ProgramState,
   SourceCapability,
@@ -41,65 +39,6 @@ export const queueNames: Record<CurationQueueDTO["id"], string> = {
   get album_description() { return messagesFor(curationMessages).queueAlbumDescription; },
 };
 
-const queuePauseText: Record<NonNullable<CurationQueueDTO["pause_reason"]>, string> = {
-  get disabled() { return messagesFor(curationMessages).pauseDisabled; },
-  get paused() { return messagesFor(curationMessages).pausePaused; },
-  get waiting_for_scan() { return messagesFor(curationMessages).pauseWaitingForScan; },
-  get waiting_for_stability() { return messagesFor(curationMessages).pauseWaitingForStability; },
-  get waiting_for_fingerprint() { return messagesFor(curationMessages).pauseWaitingForFingerprint; },
-  get source_disabled() { return messagesFor(curationMessages).pauseSourceDisabled; },
-  get rate_limited() { return messagesFor(curationMessages).pauseRateLimited; },
-  get source_unavailable() { return messagesFor(curationMessages).pauseSourceUnavailable; },
-  get invalid_response() { return messagesFor(curationMessages).pauseInvalidResponse; },
-  get invalid_query() { return messagesFor(curationMessages).pauseInvalidQuery; },
-  get fingerprint_failed() { return messagesFor(curationMessages).pauseFingerprintFailed; },
-};
-
-/** 专辑专属错误：等的是这一张的重试，不是整个来源恢复。 */
-const albumRetryReasons = new Set<NonNullable<CurationQueueDTO["pause_reason"]>>(["invalid_response", "invalid_query", "fingerprint_failed"]);
-
-/** 预计时间：不到一分钟写“不到 1 分钟”，一小时内按分钟，再长按小时（保留一位小数）。 */
-export function etaText(seconds: number): string {
-  const m = messagesFor(curationMessages);
-  if (seconds < 60) return m.etaUnderMinute;
-  if (seconds < 3600) return m.etaMinutes(Math.round(seconds / 60));
-  const hours = seconds / 3600;
-  return m.etaHours(hours < 10 ? hours.toFixed(1).replace(/\.0$/, "") : formatCount(Math.round(hours)));
-}
-
-/**
- * 一条队列的一句话：暂停时写原因（来源限流或连不上时带来源与恢复时刻）；排空写“已完成”；
- * 否则写剩余、实测速度（每分钟多少项）与预计时间，没有速度样本时只写剩余。
- */
-export function queueText(queue: CurationQueueDTO, formatTime: (iso: string) => string): string {
-  const m = messagesFor(curationMessages);
-  if (queue.inactive_reason !== undefined) {
-    if (queue.inactive_reason === "key_missing") {
-      const name = queue.missing_key === "application" ? m.appKey : queue.missing_key === "user" ? m.userKey : m.key;
-      return m.offMissing(name);
-    }
-    if (queue.inactive_reason === "source_disabled") return m.offSourceSwitch;
-    return m.offReason(sourceInactiveText(queue.inactive_reason) ?? m.curationOff);
-  }
-  if (queue.pause_reason !== null) {
-    const reason = queuePauseText[queue.pause_reason];
-    const albumRetry = albumRetryReasons.has(queue.pause_reason);
-    // 本机算声纹失败时来源是内部的 local_fingerprint，不写出来。
-    const source = queue.source === null || queue.pause_reason === "fingerprint_failed" ? "" : `${sourceName(queue.source)} `;
-    const until = queue.retry_at === null ? "" : albumRetry ? m.retryAlbumAt(formatTime(queue.retry_at)) : m.resumeAt(formatTime(queue.retry_at));
-    const left = queue.remaining > 0 ? m.remainingSuffix(queue.remaining) : "";
-    return `${source}${reason}${until}${left}`;
-  }
-  if (queue.remaining === 0) return m.done;
-  const parts = [m.remaining(queue.remaining)];
-  if (queue.completed_items_per_second !== null) {
-    const perMinute = queue.completed_items_per_second * 60;
-    parts.push(m.perMinute(perMinute >= 10 ? formatCount(Math.round(perMinute)) : perMinute.toFixed(1).replace(/\.0$/, "")));
-  }
-  if (queue.eta_seconds !== null) parts.push(etaText(queue.eta_seconds));
-  return parts.join(" · ");
-}
-
 const capabilityText: Record<SourceCapability, string> = {
   get release_lookup() { return messagesFor(curationMessages).capabilityReleaseLookup; },
   get recording_lookup() { return messagesFor(curationMessages).capabilityRecordingLookup; },
@@ -124,7 +63,7 @@ export function capabilitiesText({ capabilities }: Pick<CurationSourceDTO, "capa
 
 /**
  * 各行自己的不生效原因（总开关关着、启用者不可用写在分组层面，这里返回 null）。
- * 指纹工具、内置应用密钥与密钥几条只对 AcoustID 出现。
+ * 指纹工具、内置应用密钥与密钥几条只对 AcoustID 出现，文件被修改与清单无效只对插件出现。
  */
 export function sourceInactiveText(reason: SourceInactiveReason | null): string | null {
   const m = messagesFor(curationMessages);
@@ -141,6 +80,12 @@ export function sourceInactiveText(reason: SourceInactiveReason | null): string 
       return m.inactiveKeyInvalid;
     case "search_unconfigured":
       return m.inactiveSearchUnconfigured;
+    case "hash_changed":
+      return m.hashChanged;
+    case "invalid_manifest":
+      return m.manifestInvalid;
+    case "other":
+      return m.inactiveOther;
     default:
       return null;
   }
@@ -208,68 +153,74 @@ export function skippedSummary(skipped: readonly { code: string }[]): string[] {
   return [...counts].map(([reason, count]) => m.skippedItem(reason, count));
 }
 
-const targetText: Record<SuppressionDTO["target_type"], string> = { get release() { return messagesFor(curationMessages).targetRelease; }, get track() { return messagesFor(curationMessages).targetTrack; }, get release_group() { return messagesFor(curationMessages).targetReleaseGroup; }, get artist() { return messagesFor(curationMessages).targetArtist; } };
+const targetText: Record<SuppressionDTO["target_type"], string> = {
+  get release() { return messagesFor(curationMessages).targetRelease; },
+  get release_group_match() { return messagesFor(curationMessages).targetRelease; },
+  get track() { return messagesFor(curationMessages).targetTrack; },
+  get release_group() { return messagesFor(curationMessages).targetReleaseGroup; },
+  get artist() { return messagesFor(curationMessages).targetArtist; },
+  get library_root() { return messagesFor(curationMessages).targetLibraryRoot; },
+  get other() { return messagesFor(curationMessages).targetOther; },
+};
 
 /** 标记的对象类型。 */
-export function suppressionTargetText(item: SuppressionDTO): string {
+export function suppressionTargetText(item: Pick<SuppressionDTO, "target_type">): string {
   return targetText[item.target_type];
 }
 
-const subjectText: Record<string, string> = {
-  get artwork() { return messagesFor(curationMessages).subjectArtwork; },
-  get lyrics() { return messagesFor(curationMessages).subjectLyrics; },
-  get external_link() { return messagesFor(curationMessages).subjectExternalLink; },
-  get group_join() { return messagesFor(curationMessages).subjectGroupJoin; },
-  // 自动合并的两位艺人（M7 G）：撤销之后不再自动合并。
-  get artist_merge() { return messagesFor(curationMessages).subjectArtistMerge; },
-  // 自动合并的两个发行（M7 H）：撤销或不采纳之后不再自动提出合并它们。
-  get release_merge() { return messagesFor(curationMessages).subjectReleaseMerge; },
-};
-
-/** 标记的类别：字段名，或封面、歌词、外部对应、归组；曲目上的标题与艺人（M7 I）写“曲目标题”“曲目艺人”。 */
-export function suppressionSubjectText(item: SuppressionDTO): string {
-  if (item.target_type === "track" && trackFieldLabels[item.subject] !== undefined) return trackFieldLabels[item.subject] ?? item.subject;
-  if (item.subject in correctionFieldLabels) return correctionFieldLabels[item.subject as CorrectableField];
-  return subjectText[item.subject] ?? item.subject;
-}
-
 /** 列表里隐藏成对标记里按外部编号的那一半（封面、歌词各写两条，清除时一起清除）。 */
-export function isPairedIdentityMarker(item: SuppressionDTO): boolean {
+export function isPairedIdentityMarker(item: Pick<SuppressionDTO, "subject">): boolean {
   return item.subject === "artwork_source" || item.subject === "lyrics_source";
 }
 
-/** 标记的值（不可信文本）：字段的意图写值或“留空”，归组写“归入另一张专辑”，其余写来源与外部编号。 */
-export function suppressionValueText(item: SuppressionDTO): string {
+const UNKNOWN_VALUE = "—";
+
+const recordOf = (value: FieldJSON | undefined): Readonly<Record<string, FieldJSON>> => (typeof value === "object" && value !== null && !Array.isArray(value) ? value : {});
+const listOf = (value: FieldJSON | undefined): readonly FieldJSON[] => (Array.isArray(value) ? value : []);
+const textOf = (value: FieldJSON | undefined): string | null => (typeof value === "string" ? value : null);
+
+/** 几个文件共同所在的目录；没有共同的目录时是空串。 */
+function commonDirectory(paths: readonly string[]): string {
+  const [first = [], ...others] = paths.map((path) => path.split("/").slice(0, -1));
+  const end = first.findIndex((part, index) => others.some((parts) => parts[index] !== part));
+  return (end === -1 ? first : first.slice(0, end)).join("/");
+}
+
+/**
+ * 标记的值（不可信文本），形状由类别决定：字段写值或“留空”，合并写另一方的名字，署名拆分写拆成的名字，模型归组写目录与文件数，
+ * 其余写来源与外部编号；认不出的写“—”。
+ */
+export function suppressionValueText({ subject, value }: Pick<SuppressionDTO, "subject" | "value">): string {
   const m = messagesFor(curationMessages);
-  const value = item.value;
-  if (item.subject === "group_join") return m.joinedOtherAlbum;
-  if (item.subject === "artist_merge") return typeof value["name"] === "string" ? m.mergedWithArtist(value["name"]) : m.mergedWithAnotherArtist;
-  if (item.subject === "release_merge") return typeof value["title"] === "string" ? m.mergedWithRelease(value["title"]) : m.mergedWithAnotherRelease;
-  if (item.subject in correctionFieldLabels) {
-    if (value["mode"] === "null") return m.leftBlank;
-    const raw = value["value"];
-    if (typeof raw === "string" || typeof raw === "number") return displayValue(raw);
-    if (Array.isArray(raw) && raw.every((part) => typeof part === "string")) return displayValue(raw as string[], item.subject);
-    return "—";
+  const fields = recordOf(value);
+  if (subject === "group_join") return m.joinedOtherAlbum;
+  if (subject === "artist_merge") {
+    const name = textOf(fields["name"]);
+    return name === null ? m.mergedWithAnotherArtist : m.mergedWithArtist(name);
   }
-  const source = typeof value["source"] === "string" ? sourceName(value["source"]) : null;
-  const external = typeof value["external_id"] === "string" ? value["external_id"] : null;
-  return [source, external].filter((part) => part !== null).join(" · ") || "—";
+  if (subject === "release_merge") {
+    const title = textOf(fields["title"]);
+    return title === null ? m.mergedWithAnotherRelease : m.mergedWithRelease(title);
+  }
+  if (subject === "local_model_grouping") {
+    const rows = listOf(value).map(recordOf);
+    const directory = commonDirectory(rows.map((row) => textOf(row["path"]) ?? ""));
+    return [directory, localGroupingText(rows)].filter((part) => part !== "").join(" · ");
+  }
+  if (subject === "split_credit") {
+    const names = listOf(fields["credits"]).map((credit) => textOf(recordOf(credit)["Name"])).filter((name) => name !== null);
+    return m.creditSplitInto(textOf(fields["local_text"]) ?? UNKNOWN_VALUE, names.join(m.listJoin));
+  }
+  // 撤销署名拆分留下 [各个名字, 名字之间的连接文字]。
+  if (subject.startsWith("credit_parts_")) return listOf(listOf(value)[0]).map(textOf).filter((name) => name !== null).join(m.listJoin) || UNKNOWN_VALUE;
+  if (typeof value === "string") return displayValue(value);
+  if (fields["mode"] === "null") return m.leftBlank;
+  if (fields["mode"] === "set") return displayValue(fields["value"] ?? null, subject);
+  const source = textOf(fields["source"]);
+  return [source === null ? null : sourceName(source), textOf(fields["external_id"])].filter((part) => part !== null).join(" · ") || UNKNOWN_VALUE;
 }
 
 // ---- 模型判断（M7 D）----
-
-/** 模型层状态的一句话。 */
-export const modelStateText: Record<ModelState, string> = {
-  get idle() { return messagesFor(curationMessages).modelIdle; },
-  get running() { return messagesFor(curationMessages).modelRunning; },
-  get waiting_review() { return messagesFor(curationMessages).modelWaitingReview; },
-  get paused() { return messagesFor(curationMessages).modelPaused; },
-  get disabled() { return messagesFor(curationMessages).modelDisabled; },
-  get waiting_for_scan() { return messagesFor(curationMessages).modelWaitingForScan; },
-  get limit_reached() { return messagesFor(curationMessages).modelLimitReached; },
-  get unavailable() { return messagesFor(curationMessages).modelUnavailable; },
-};
 
 /** 模型层不可用的原因；mine 表示当前管理员就是启用者（原因说的是他自己的设置）。 */
 export function modelUnavailableText(reason: ModelUnavailableReason, mine: boolean): string {
@@ -285,8 +236,6 @@ export function modelUnavailableText(reason: ModelUnavailableReason, mine: boole
       return mine ? m.toolOverrideMine : m.toolOverride;
     case "enabler_unavailable":
       return m.enablerUnavailable;
-    case "source_disabled":
-      return m.mbDisabledForModel;
     case "provider_error":
       return m.providerError;
     case "configuration":
@@ -295,6 +244,8 @@ export function modelUnavailableText(reason: ModelUnavailableReason, mine: boole
       return m.providerQuota;
     case "empty_replies":
       return m.emptyReplies;
+    case "other":
+      return m.modelUnavailableFailure;
   }
 }
 
@@ -352,9 +303,6 @@ export const matchMethodText: Record<string, string> = {
   get file_id() { return messagesFor(curationMessages).methodFileId; },
 };
 
-/** 未匹配专辑的声纹一步：没走到、用不了、用过（后端结论的原始值）。 */
-export const fingerprintStepText: Record<string, string> = { get not_reached() { return messagesFor(curationMessages).fpStepNotReached; }, get unavailable() { return messagesFor(curationMessages).fpStepUnavailable; }, get used() { return messagesFor(curationMessages).fpStepUsed; } };
-
 // 冲突码与放行时接受的软差异码共用一张表（软差异见 design.md 1.2）。
 const matchConflictTexts: Record<string, string> = {
   get track_count() { return messagesFor(curationMessages).conflictTrackCount; },
@@ -398,30 +346,6 @@ const matchConflictTexts: Record<string, string> = {
 export function matchConflictText(code: string): string {
   const m = messagesFor(curationMessages);
   return matchConflictTexts[code] ?? m.otherDifference;
-}
-
-/** 冲突类别（外部匹配页的筛选）：短名放在悬停提示与读屏名里，图标由组件给。 */
-export const conflictCategoryLabels: Readonly<Record<ConflictCategory, string>> = {
-  get structure() { return messagesFor(curationMessages).categoryStructure; },
-  get duration() { return messagesFor(curationMessages).categoryDuration; },
-  get text() { return messagesFor(curationMessages).categoryText; },
-  get identifier() { return messagesFor(curationMessages).categoryIdentifier; },
-  get grouping() { return messagesFor(curationMessages).categoryGrouping; },
-  get other() { return messagesFor(curationMessages).categoryOther; },
-};
-
-const conflictReasonTexts: Record<string, string> = {
-  get ambiguous_editions() { return messagesFor(curationMessages).reasonAmbiguousEditions; },
-  get different_release_groups() { return messagesFor(curationMessages).reasonDifferentReleaseGroups; },
-};
-
-/** 有冲突的原因：已知的写成一句，其余按冲突代码写“冲突在哪”。 */
-export function conflictReasonText(reason: string, conflicts: readonly string[]): string {
-  const m = messagesFor(curationMessages);
-  const known = conflictReasonTexts[reason];
-  if (known !== undefined) return known;
-  if (conflicts.length > 0) return m.conflictList([...new Set(conflicts.map(matchConflictText))]);
-  return m.differsFromLocal;
 }
 
 export function shelvedReasonText(code: string, detail: string): string {
@@ -500,12 +424,5 @@ export function correctionSourceText(source: CorrectionSourceDTO): string {
   }
   const { path, where, quote } = correctionSourceParts(source);
   return m.fileSource(path, where, quote);
-}
-
-/** 修正层暂停的原因。rate 是最近完成范围的拒绝率（0–1）。 */
-export function correctionPauseText(rate: number | null): string {
-  const m = messagesFor(curationMessages);
-  const share = rate === null ? "" : m.because(`${Math.round(rate * 100)}%`);
-  return m.correctionPaused(share);
 }
 

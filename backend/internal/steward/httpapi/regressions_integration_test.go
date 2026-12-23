@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -314,10 +315,14 @@ func TestPostgreSQLStewardHTTPAllowlistNormalization(t *testing.T) {
 		if got.Host != tc.want || got.Port != tc.port {
 			t.Errorf("条目=%+v", got)
 		}
+		entries, err := f.store.ListAllowlist(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, port := range []int{tc.port, tc.port - 1} {
-			allowed, err := f.store.IsEgressAllowed(context.Background(), tc.want, port)
-			if err != nil || allowed != (port == tc.port) {
-				t.Errorf("端口 %d: %v %v", port, allowed, err)
+			stored := slices.ContainsFunc(entries, func(e runtime.AllowlistEntry) bool { return e.Host == tc.want && e.Port == port })
+			if stored != (port == tc.port) {
+				t.Errorf("端口 %d: 名单 %+v", port, entries)
 			}
 		}
 		apiStatus(t, f.request("admin", "DELETE", "admin/steward/egress-allowlist", map[string]any{"host": tc.want, "port": tc.port}), 200, "")
@@ -611,7 +616,7 @@ func TestPostgreSQLStewardHTTPOutboundRedirectDoesNotForwardCustomKey(t *testing
 		if r.Header.Get("X-Api-Key") != apiSyntheticKey {
 			t.Error("源端点未收到自定义密钥头")
 		}
-		http.Redirect(w, r, target.URL, 307)
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
 	}))
 	defer source.Close()
 	// 本地兼容端点使用 Bearer；自定义头通过 HTTP API 实际使用的出站客户端另行验证。

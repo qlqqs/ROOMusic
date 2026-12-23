@@ -148,7 +148,7 @@ func TestPostgreSQLCurationPendingUpsert(t *testing.T) {
 				requirePendingRefreshOK(t, err)
 			}
 			// 写入非零的重试字段与原因，确保刷新时能区分保留和清空。
-			f.exec(t, `UPDATE curation_pending_items SET status=$2,route=CASE WHEN $2='waiting_route' THEN 'lookup' END,attempts=2,review_retries=1,
+			f.exec(t, `UPDATE curation_pending_items SET status=$2,route=CASE WHEN $2='waiting_route' THEN 'lookup' END,attempts=2,
 				next_attempt_at=now()+interval '1 hour',shelved_reason='unhandled',updated_at=now()-interval '1 day' WHERE id=$1`,
 				id, tc.status)
 			before, err := f.writer.PendingItem(ctx, id)
@@ -191,7 +191,7 @@ func TestPostgreSQLCurationPendingUpsert(t *testing.T) {
 			want.Status, want.InputDigest, want.RuleVersion, want.UpdatedAt = tc.wantStatus, item.InputDigest, item.RuleVersion, got.UpdatedAt
 			want.Evidence, want.Candidates, want.Conflicts = got.Evidence, got.Candidates, got.Conflicts
 			if tc.status != "in_progress" {
-				want.ConversationID, want.ClaimedAt, want.ReviewRetries, want.ShelvedReason = "", nil, 0, nil
+				want.ConversationID, want.ClaimedAt, want.ShelvedReason = "", nil, nil
 			}
 			if tc.status == "shelved" {
 				want.Attempts, want.NextAttemptAt = 0, nil
@@ -276,11 +276,6 @@ func TestPostgreSQLCurationModelPlanAfterClaimRefresh(t *testing.T) {
 	fresh := seed(after[release])
 	if fresh.ID == claimed.ID || fresh.InputDigest != after[release].InputDigest || fresh.IdentityDigest != claimed.IdentityDigest {
 		t.Fatalf("新领取项应与当前发行依据一致：%+v", fresh)
-	}
-	plan, err := NewModelMatcher(f.db, f.writer, gate).Plan(ctx, fresh, remote.ID)
-	requirePendingRefreshOK(t, err)
-	if plan.Target != remote.Title || len(plan.Changes) == 0 {
-		t.Fatalf("新会话未生成发行 %q 的匹配预览，得到 %+v", remote.Title, plan)
 	}
 }
 
@@ -370,7 +365,7 @@ func TestPostgreSQLCurationNoResultRuleUpgradeRound2(t *testing.T) {
 				TargetID: release, Kind: tc.kind, RuleVersion: tc.version, MatchRuleVersion: tc.version,
 				InputDigest: "合成摘要", IdentityDigest: "合成身份", Evidence: json.RawMessage(`{}`), Route: tc.route,
 			}))
-			f.exec(t, `UPDATE curation_pending_items SET status='shelved',empty_count=3,attempts=2,review_retries=1,
+			f.exec(t, `UPDATE curation_pending_items SET status='shelved',empty_count=3,attempts=2,
 				model_stop_code=$2,shelved_reason='合成原因',next_attempt_at=now()+interval '1 hour' WHERE target_id=$1`, release, tc.code)
 			var id string
 			requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT id FROM curation_pending_items WHERE target_id=$1`, release).Scan(&id))
@@ -414,7 +409,7 @@ func TestPostgreSQLCurationNoResultRuleUpgradeRound2(t *testing.T) {
 			}
 			if got.Status != tc.want || got.Route != tc.route || got.MatchRuleVersion != current || got.RuleVersion != before.RuleVersion ||
 				got.InputDigest != before.InputDigest || got.EmptyCount != 0 || got.Attempts != 0 ||
-				got.ReviewRetries != 0 || got.NextAttemptAt != nil || got.ShelvedReason != nil {
+				got.NextAttemptAt != nil || got.ShelvedReason != nil {
 				t.Fatalf("新版本应重开空答项并清除计数和退避，实际 %+v", got)
 			}
 			states, err := curation.LoadWorkStates(ctx, f.db, "release", []string{release})

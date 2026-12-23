@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { formatTokens } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast } from "../../../shared/ui";
-import { utf8ByteLength } from "../../auth";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelUnavailableText, needsAgentSettings } from "../curation-text";
 import { type CurationSettingsChange, useCurationConversations, useCurationProgress, useCurationSettings, useCurationSources, useRetryCurationModel, useUpdateCurationSettings } from "../hooks/use-curation";

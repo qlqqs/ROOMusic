@@ -4,6 +4,7 @@
 
 Core 0 将结构化 JSON 日志写入 stdout/stderr，供容器运行时采集。当前使用 Go
 标准库 `log/slog` 的 JSON handler；事件 schema 和脱敏规则独立于具体实现。
+`roomusic serve` 启动时用 `slog.SetDefault` 把应用日志器设为默认，没有注入日志器的代码和标准库 `log` 的输出也进“系统日志”。
 
 日志用于解释运行时行为，不替代扫描运行历史、来源观测、Change Set 或
 Operation Journal。这些内容都是可查询的业务记录，并各自拥有保留与恢复语义。

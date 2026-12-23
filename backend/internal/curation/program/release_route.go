@@ -16,15 +16,16 @@ import (
 
 // 重查期间仍保留首次未收录的时间，来源退避后从同一模式接上。
 type releaseReviewState struct {
-	FullRequery         *time.Time            `json:"full_requery,omitempty"`
-	VersionCluesChanged bool                  `json:"version_clues_changed,omitempty"`
-	Method              string                `json:"method,omitempty"`
-	Judge               *curation.JudgeCursor `json:"judge,omitempty"`
-	Retry               *matchRetry           `json:"retry,omitempty"`
-	Manual              bool                  `json:"manual_recheck,omitempty"`
-	UnlistedSince       *time.Time            `json:"unlisted_since,omitempty"`
-	RecheckedAt         *time.Time            `json:"rechecked_at,omitempty"`
-	Reason              string                `json:"reason,omitempty"`
+	FullRequery         *time.Time  `json:"full_requery,omitempty"`
+	VersionCluesChanged bool        `json:"version_clues_changed,omitempty"`
+	Method              string      `json:"method,omitempty"`
+	Retry               *matchRetry `json:"retry,omitempty"`
+	Manual              bool        `json:"manual_recheck,omitempty"`
+	UnlistedSince       *time.Time  `json:"unlisted_since,omitempty"`
+	RecheckedAt         *time.Time  `json:"rechecked_at,omitempty"`
+	Reason              string      `json:"reason,omitempty"`
+	// 旧版识别判断留下的游标，带它的发行要重新处理一次。
+	Judge json.RawMessage `json:"judge,omitempty"`
 }
 
 func stateFullRequery(s curation.WorkState, review releaseReviewState) bool {
@@ -66,12 +67,6 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		return MatchResult{}, err
 	}
 	u.fullRequery = stateFullRequery(u.releaseState, review)
-	if c := review.Judge; !u.fullRequery && c != nil && c.Files == e.FileDigest && c.Version == MatchRuleVersion && c.Generation == u.releaseState.Generation && u.releaseState.IdentityDigest == u.identityDigest {
-		cursor.Step = "model_hints"
-		u.programOnly = true
-		u.judge = c
-		return w.runJudge(ctx, e, c)
-	}
 	if previous := review.Retry; previous != nil && u.releaseState.MatchRuleVersion == MatchRuleVersion && previous.Files == e.FileDigest && u.releaseState.IdentityDigest == u.identityDigest {
 		*cursor = *previous
 		cursor.resume = previous.Step
@@ -182,7 +177,7 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationEvidence, m MatchResult) (out outcome, err error) {
 	out.match = m
 	if m.Status == "matched" {
-		if !u.offline && u.judge == nil {
+		if !u.offline {
 			if err = supplementGroup(ctx, w.sources, "musicbrainz", &m); err != nil {
 				return out, err
 			}
@@ -206,7 +201,6 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 	case "no_usable_candidates":
 		out.status = "unmatched"
 		out.matchReason = "candidates_revoked"
-		out.match.Route = ""
 	case "uncertain":
 		out.status = "conflict"
 		if m.Method == "search" {
@@ -235,7 +229,6 @@ func (w *Worker) concludeMatch(ctx context.Context, u *unit, e catalog.CurationE
 	if slices.Contains(out.match.Conflicts, "ambiguous_editions") {
 		out.matchReason = "ambiguous_editions"
 	}
-	out.match.Route = ""
 	return out, nil
 }
 

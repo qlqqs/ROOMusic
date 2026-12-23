@@ -7,7 +7,6 @@ import (
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -177,112 +176,11 @@ func sameArtistSamples(stored map[string]json.RawMessage, current artistEvidence
 	return true
 }
 
-func (m *ModelMatcher) Plan(ctx context.Context, item curation.PendingItem, externalID string) (MatchPlan, error) {
-	if !uuid.Valid(externalID) {
-		return MatchPlan{}, operations.Invalid("invalid_input", i18n.T("MusicBrainz 编号无效。", "The MusicBrainz ID is invalid."))
-	}
-	externalID = strings.ToLower(externalID)
-	e, err := m.evidence(ctx, m.db, item.TargetID)
-	if err != nil {
-		return MatchPlan{}, err
-	}
-	if ReleaseDigest(e) != item.InputDigest {
-		return MatchPlan{}, staleItem()
-	}
-	snapshot, err := m.modelRecordingSnapshot(ctx, e, item)
-	if err != nil {
-		return MatchPlan{}, err
-	}
-	match, err := m.readMatch(ctx, item.Kind, e, externalID, snapshot)
-	if err != nil {
-		return MatchPlan{}, err
-	}
-	if conflicts := linkConflicts(e, "release", e.ID, e.ExternalID, externalID); match.Mode == "album" && len(conflicts) > 0 {
-		return MatchPlan{}, matchConflict(conflicts[0])
-	}
-	match, err = m.checkModelEditions(ctx, e, item, match)
-	if err != nil {
-		return MatchPlan{}, err
-	}
-	if err := supplementGroup(ctx, m.sources, "musicbrainz", &match); err != nil {
-		return MatchPlan{}, err
-	}
-	p, err := planMatch(ctx, m.db, e, match)
-	if err != nil {
-		return MatchPlan{}, err
-	}
-	plan := MatchPlan{Verification: *match.Verification, write: p, match: match, item: item, Target: e.Title}
-	before := e.ExternalID
-	if match.Mode == "single" {
-		before = e.Tracks[0].ExternalID
-	}
-
-	linked := 0
-	trackLinks := map[string]string{}
-	for _, t := range e.Tracks {
-		trackLinks[t.ID] = t.ExternalID
-	}
-	for _, pair := range match.Pairs {
-		existing := trackLinks[pair.TrackID]
-		if conflicts := linkConflicts(e, "track", pair.TrackID, existing, pair.RecordingID); len(conflicts) > 0 {
-			return MatchPlan{}, matchConflict(conflicts[0])
-		}
-		if existing != "" {
-			linked++
-		}
-	}
-	groupID := match.GroupID
-	if match.Release != nil {
-		groupID = match.Release.Group.ID
-	}
-	if p.group.result == "conflict" && groupID != "" && e.GroupExternalID != "" && e.GroupExternalID != groupID {
-		return MatchPlan{}, matchConflict("existing_link")
-	}
-	if p.group.result == "suppressed" {
-		return MatchPlan{}, matchConflict("suppressed")
-	}
-	if !linkNeeded(e, p.links.Links) {
-		return MatchPlan{}, operations.Conflict("nothing_to_apply", i18n.T("已有相同的外部对应。", "The same external match already exists."))
-	}
-	if match.Level == "release_group" {
-		plan.Changes = []MatchChange{{Field: "release_group_match", Before: optionalText(e.ReleaseGroupMatchID), After: groupID}}
-		for _, track := range p.tracks {
-			plan.Changes = append(plan.Changes, MatchChange{Field: "track_title/" + track.TrackID, Before: track.ExpectedScan["title"], After: track.Fields["title"].Value})
-		}
-	} else {
-		plan.Changes = []MatchChange{{Field: "external_link", Before: optionalText(before), After: externalID}, {Field: "track_links", Before: linked, After: len(match.Pairs)}}
-	}
-	for _, field := range catalog.CorrectableFields {
-		if intent, ok := p.fields[field.Name]; ok {
-			var old any
-			switch field.Name {
-			case "title":
-				old = e.Title
-			case "album_artist":
-				old = albumArtist(e)
-			}
-			plan.Changes = append(plan.Changes, MatchChange{Field: field.Name, Before: old, After: intent.Value})
-		}
-	}
-	if p.group.link {
-		plan.Changes = append(plan.Changes, MatchChange{Field: "group_external_link", Before: nil, After: groupID})
-	}
-	if p.group.joinID != "" {
-		plan.Changes = append(plan.Changes, MatchChange{Field: "group", Before: e.GroupID, After: p.group.joinID})
-	}
-	return plan, nil
-}
-func optionalText(value string) any {
-	if value == "" {
-		return nil
-	}
-	return value
-}
 func matchConflict(code string) error {
 	return operations.Conflict(code, i18n.T("所选外部信息与本地曲目或已有对应冲突。", "The selected external information conflicts with local tracks or existing matches."))
 }
 
-func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.CurationEvidence, id string, snapshot MatchSnapshot) (MatchResult, error) {
+func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.CurationEvidence, id string) (MatchResult, error) {
 	e.Compilation = curation.CompilationEvidence(e)
 	switch kind {
 	case "recording_match":
@@ -321,7 +219,7 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		if release.ID != id {
 			return r, matchConflict("external_id_mismatch")
 		}
-		c := modelAlbumComparison(e, release, snapshot)
+		c := modelAlbumComparison(e, release, MatchSnapshot{})
 		if slices.Contains(c.conflicts, "position_conflict") || slices.ContainsFunc(c.pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {
 			return r, matchConflict("position_conflict")
 		}
@@ -343,7 +241,6 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		if !c.countEqual || len(c.pairs) == 0 {
 			return r, matchConflict("track_count")
 		}
-		r.Snapshot = snapshot
 		r.Verification, err = m.verifyAlbum(ctx, e, release, c)
 		if err != nil {
 			return r, err
@@ -543,9 +440,6 @@ func (m *ModelMatcher) Apply(ctx context.Context, plan MatchPlan, opt ApplyOptio
 		return MatchApplied{}, err
 	}
 	if opt.ConfirmedBy == "" {
-		if err := curation.FinishFactualSuggestions(ctx, tx, plan.item.ID, conversation); err != nil {
-			return MatchApplied{}, err
-		}
 		if err := curation.ResolvePendingItem(ctx, tx, plan.item.ID, conversation, "model_matched"); err != nil {
 			return MatchApplied{}, err
 		}

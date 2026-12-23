@@ -12,7 +12,6 @@ import (
 type unit struct {
 	descriptions           descriptionProviders
 	skippedSources         map[string]string
-	judge                  *curation.JudgeCursor
 	w                      *Worker
 	subject, id, provider  string
 	ruleVersion            int16

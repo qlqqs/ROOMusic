@@ -49,9 +49,6 @@ func (v VerificationCandidate) NameLinkTarget() (subject, id string) {
 
 func normalizedName(name string) string { return textnorm.Loose(textnorm.Text(name)) }
 
-// quotedNameKey 用于在网页引文里找名字：标点改作分隔，词边界判断才不会被所有格等连写挡住。
-func quotedNameKey(text string) string { return textnorm.SearchLoose(textnorm.Text(text)) }
-
 func (v VerificationCandidate) NearbyName() bool {
 	return v.nearbyName(true)
 }
@@ -128,16 +125,10 @@ func (w *Writer) MaterializeVerificationItems(ctx context.Context) error {
 	return err
 }
 
-type VerificationCitation struct {
-	URL   string `json:"url"`
-	Quote string `json:"quote"`
-}
-
 type VerificationInput struct {
-	ItemID   string                `json:"item_id"`
-	Verdict  string                `json:"verdict"`
-	Reason   string                `json:"reason"`
-	Citation *VerificationCitation `json:"citation,omitempty"`
+	ItemID  string `json:"item_id"`
+	Verdict string `json:"verdict"`
+	Reason  string `json:"reason"`
 }
 type LibrarySupport struct {
 	Basis   string   `json:"basis"`
@@ -169,12 +160,10 @@ type VerificationPlan struct {
 	NameMatch *NameMatchEvidence `json:"name_match,omitempty"`
 	Support   *LibrarySupport    `json:"library_support,omitempty"`
 
-	nameProof    *VerifiedName
-	citationPage string
-	Candidate    VerificationCandidate `json:"candidate"`
-	Method       string                `json:"method"`
-	Revision     int64                 `json:"revision,omitempty"`
-	Citation     *VerificationCitation `json:"citation,omitempty"`
+	nameProof *VerifiedName
+	Candidate VerificationCandidate `json:"candidate"`
+	Method    string                `json:"method"`
+	Revision  int64                 `json:"revision,omitempty"`
 }
 
 func noEvidence() error {
@@ -256,26 +245,11 @@ func readCreditPremise(ctx context.Context, q operations.Queryer, item PendingIt
 	return v, creditStale, nil
 }
 
-func (w *Writer) VerificationPlan(ctx context.Context, item PendingItem, in VerificationInput, nameProof *VerifiedName) (VerificationPlan, error) {
-	var citationPage string
-	if in.Citation != nil {
-		run, ok := ModelRunFrom(ctx)
-		if !ok || run.EvidencePage == nil || item.Route != "web" || strings.TrimSpace(in.Citation.Quote) == "" {
-			return VerificationPlan{}, noEvidence()
-		}
-		body, _, err := run.EvidencePage(ctx, item.ID, in.Citation.URL)
-		if err != nil {
-			return VerificationPlan{}, err
-		}
-		if !strings.Contains(body, in.Citation.Quote) {
-			return VerificationPlan{}, noEvidence()
-		}
-		citationPage = body
-	}
-	return verificationPlan(ctx, w.db, item, in.Citation, citationPage, false, nameProof)
+func (w *Writer) VerificationPlan(ctx context.Context, item PendingItem, nameProof *VerifiedName) (VerificationPlan, error) {
+	return verificationPlan(ctx, w.db, item, false, nameProof)
 }
 
-func verificationPlan(ctx context.Context, q operations.Queryer, item PendingItem, cite *VerificationCitation, citationPage string, manual bool, nameProof *VerifiedName) (VerificationPlan, error) {
+func verificationPlan(ctx context.Context, q operations.Queryer, item PendingItem, manual bool, nameProof *VerifiedName) (VerificationPlan, error) {
 	var p VerificationPlan
 	if item.Kind == "verify_artist_credit" {
 		v, err := creditCandidate(ctx, q, item, manual)
@@ -338,11 +312,6 @@ func verificationPlan(ctx context.Context, q operations.Queryer, item PendingIte
 		majority, err := nameMajority(ctx, q, *v)
 		if err != nil {
 			return p, err
-		}
-		if cite != nil && normalizedName(v.ExternalValue) != "" && normalizedName(v.ExternalValue) != normalizedName(v.Before) && ContainsBounded(quotedNameKey(cite.Quote), quotedNameKey(v.After)) {
-			p.Method = "web_name"
-			p.Citation = cite
-			return p, nil
 		}
 		if majority == nil {
 			return p, noEvidence()
@@ -438,16 +407,16 @@ func nameMajority(ctx context.Context, q operations.Queryer, v VerificationCandi
 }
 
 type verificationWrite struct {
-	item                  PendingItem
-	plan                  VerificationPlan
-	key, actor, exception string
-	decisionFingerprint   string
+	item                PendingItem
+	plan                VerificationPlan
+	key, actor          string
+	decisionFingerprint string
 }
 
 func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
 	manual := v.actor != ""
 	if v.decisionFingerprint == "" {
-		if err := CheckMatchItem(ctx, tx, v.item, v.item.ConversationID, manual); err != nil {
+		if err := CheckMatchItem(ctx, tx, v.item, v.item.ConversationID, false); err != nil {
 			return err
 		}
 	}
@@ -470,7 +439,7 @@ func (v verificationWrite) check(ctx context.Context, tx *sql.Tx) error {
 			return staleVerification()
 		}
 	}
-	fresh, err := verificationPlan(ctx, tx, v.item, v.plan.Citation, v.plan.citationPage, manual, v.plan.nameProof)
+	fresh, err := verificationPlan(ctx, tx, v.item, manual, v.plan.nameProof)
 	if err != nil {
 		return err
 	}
@@ -502,9 +471,6 @@ func (v verificationWrite) finish(ctx context.Context, tx *sql.Tx, operationID s
 	if v.decisionFingerprint != "" {
 		return nil
 	}
-	if v.actor != "" {
-		return FinishException(ctx, tx, v.exception, v.actor, "accepted", []string{operationID})
-	}
 	return ResolvePendingItem(ctx, tx, v.item.ID, v.item.ConversationID, "model_verified")
 }
 
@@ -513,9 +479,6 @@ func (p VerificationPlan) source(model string) Source {
 	switch p.Method {
 	case "library_identity", "library_majority":
 		s.Provider = "library_evidence"
-		s.WriterLevel = catalog.LevelModelReference
-	case "web_identity", "web_name":
-		s.Provider = "web_search"
 		s.WriterLevel = catalog.LevelModelReference
 	}
 	return s
@@ -571,39 +534,6 @@ func (w *Writer) applyVerification(ctx context.Context, write verificationWrite,
 		return out.OperationID, err
 	}
 	return "", operations.Invalid("invalid_input", i18n.T("没有可应用的核对项。", "There are no verification items to apply."))
-}
-
-func (w *Writer) AcceptVerification(ctx context.Context, e ModelException, actor, key string) error {
-	item, err := w.PendingItem(ctx, e.PendingItemID)
-	if err != nil {
-		return err
-	}
-	var in VerificationInput
-	if err = json.Unmarshal(e.Input, &in); err != nil {
-		return err
-	}
-	if item.ID != in.ItemID || (item.Kind != "verify_artist_merge" && item.Kind != "verify_artist_credit") {
-		return staleVerification()
-	}
-	p, err := verificationPlan(ctx, w.db, item, nil, "", true, nil)
-
-	if err != nil {
-		return err
-	}
-	var saved struct {
-		Changes []struct {
-			Field         string
-			Before, After string
-		}
-	}
-	if err = json.Unmarshal(e.Preview, &saved); err != nil {
-		return err
-	}
-	if len(saved.Changes) != 1 || saved.Changes[0].Field != p.Candidate.Field || saved.Changes[0].Before != p.Candidate.Before || saved.Changes[0].After != p.Candidate.After {
-		return staleVerification()
-	}
-	_, err = w.applyVerification(ctx, verificationWrite{item: item, plan: p, key: key, actor: actor, exception: e.ID}, "", e.Provider)
-	return err
 }
 
 // HandleStaleVerification 只在依据仍然有效时按当前输入重新排队一次。

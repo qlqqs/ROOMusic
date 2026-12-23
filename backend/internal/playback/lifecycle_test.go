@@ -18,8 +18,8 @@ func TestLifecycleReaderReadsAndSeeks(t *testing.T) {
 		t.Fatalf("Seek to 4 = %d, %v", position, err)
 	}
 	got, err := io.ReadAll(reader)
-	if err != nil || string(got) != "456789" || reader.Aborted() {
-		t.Fatalf("ReadAll = %q, %v; aborted=%v", got, err, reader.Aborted())
+	if err != nil || string(got) != "456789" {
+		t.Fatalf("ReadAll = %q, %v", got, err)
 	}
 }
 
@@ -34,8 +34,8 @@ func TestLifecycleReaderAbortsAndStaysAbortedOnShutdown(t *testing.T) {
 	}
 	cancel()
 	for range 2 {
-		if n, err := reader.Read(buffer); n != 0 || !errors.Is(err, context.Canceled) || !reader.Aborted() {
-			t.Fatalf("read after shutdown = %d, %v; aborted=%v", n, err, reader.Aborted())
+		if n, err := reader.Read(buffer); n != 0 || !errors.Is(err, context.Canceled) {
+			t.Fatalf("read after shutdown = %d, %v", n, err)
 		}
 	}
 	if position, err := file.Seek(0, io.SeekCurrent); position != 2 || err != nil {
@@ -88,8 +88,8 @@ func TestLifecycleReaderDiscardsBytesWhenShutdownOccursDuringRead(t *testing.T) 
 			close(file.release)
 			select {
 			case got := <-done:
-				if got.n != 0 || !errors.Is(got.err, context.Canceled) || !reader.Aborted() {
-					t.Fatalf("read canceled while blocked = %d, %v; aborted=%v", got.n, got.err, reader.Aborted())
+				if got.n != 0 || !errors.Is(got.err, context.Canceled) {
+					t.Fatalf("read canceled while blocked = %d, %v", got.n, got.err)
 				}
 			case <-time.After(5 * time.Second):
 				t.Fatal("read did not return after the underlying reader was released")
@@ -103,7 +103,7 @@ func TestLifecycleReaderPreservesReadErrorsWithoutReportingShutdown(t *testing.T
 	close(release)
 	file := &blockedAudioReader{Reader: bytes.NewReader([]byte("audio")), entered: make(chan struct{}), release: release, err: io.ErrUnexpectedEOF}
 	reader := NewLifecycleReader(file, context.Background())
-	if n, err := reader.Read(make([]byte, 16)); n != 5 || !errors.Is(err, io.ErrUnexpectedEOF) || reader.Aborted() {
-		t.Fatalf("read error = %d, %v; aborted=%v", n, err, reader.Aborted())
+	if n, err := reader.Read(make([]byte, 16)); n != 5 || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Fatalf("read error = %d, %v", n, err)
 	}
 }

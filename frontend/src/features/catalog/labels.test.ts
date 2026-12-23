@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import { listApiSampleNames, loadApiSample } from "../../test/api-samples";
 import { decodeReleaseComparison, decodeReleaseDetail, decodeReleaseEvidence } from "./api/decoders";
 import {
-  candidateKindLabel,
   codecLabel,
-  confidenceLabel,
   creditRoleLabel,
   evidenceFieldLabel,
   evidenceSourceLabel,
@@ -19,12 +17,9 @@ describe("词表标签", () => {
     ["证据字段", evidenceFieldLabel, "catalog_number", "编号"],
     ["证据来源", evidenceSourceLabel, "filename_fallback", "文件名（推断）"],
     ["证据来源", evidenceSourceLabel, "compilation", "合辑"],
-    ["可信度", confidenceLabel, "medium", "中"],
     ["取值层", fieldLayerName, "program", "程序推断"],
     ["未用上的原因", layerReasonLabel, "stale", "文件已更改，此值已过期"],
     ["原因码", reasonCodeLabel, "inconsistent_candidates", "候选值互相不一致"],
-    ["归组方式", candidateKindLabel, "box_leaf", "套装里的子目录"],
-    ["归组方式", candidateKindLabel, "format_split", "同一目录按格式分开"],
     ["音频编码", codecLabel, "alac", "ALAC"],
   ] as const;
 
@@ -67,9 +62,7 @@ describe("词表标签", () => {
           check(fieldLayerName, field.layer, "layer");
           if (field.reason !== undefined) check(layerReasonLabel, field.reason, "reason");
           if (field.evidence.source_kind !== undefined) check(evidenceSourceLabel, field.evidence.source_kind, "source");
-          if (field.evidence.confidence !== undefined) check(confidenceLabel, field.evidence.confidence, "confidence");
         }
-        if (evidence.grouping !== null) check(candidateKindLabel, evidence.grouping.candidate_kind, "candidate_kind");
         continue;
       }
       const release = decodeReleaseDetail(body);

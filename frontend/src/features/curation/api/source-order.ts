@@ -1,7 +1,7 @@
 import type { ApiResponse } from "../../../shared/api";
 import { apiRequest, decode as d } from "../../../shared/api";
 
-// 外部来源先后（管理员，ADR 0012 D6；合同见 .trellis/spec/backend/curation-contracts.md）。
+// 外部来源先后（管理员，ADR 0012 D6；合同见 .trellis/spec/backend/curation-artist-contracts.md 第 6.3 节）。
 // 每种能力一列，按先后依次询问；识别里 MusicBrainz 与插件一样可调，只决定外部值显示的先后。插件名是插件作者写的不可信文本，只按纯文本显示。
 
 export const SOURCE_ORDER_CAPABILITIES = ["identification", "cover_art", "lyrics", "artist_image", "artist_bio", "album_description"] as const;

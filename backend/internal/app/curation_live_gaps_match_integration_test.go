@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,15 +8,14 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/curation/model"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/curation/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/upstreammock"
 )
 
-// 模型先提交线索，测试推进程序时钟后才开始核对外部目录。
-func newJudgeProgramFixture(t *testing.T, source http.Handler) (*schedulerFixture, *programClock) {
+// 程序在测试推进时钟后才开始核对外部目录。
+func newClockedProgramFixture(t *testing.T, source http.Handler) (*schedulerFixture, *programClock) {
 	t.Helper()
 	clock := newProgramClock()
 	f := newSchedulerFixtureWithSources(t, nil, source, WithCurationProgram(true, clock.options()), func(o *options) { o.music.Now = clock.options().Now })
@@ -28,32 +26,14 @@ func newJudgeProgramFixture(t *testing.T, source http.Handler) (*schedulerFixtur
 	return f, clock
 }
 
-func judgeFixtureItem(t *testing.T, f *schedulerFixture, target string, candidates ...program.Candidate) curation.PendingItem {
+// 给每首曲目写入外部发行编号，程序按标签编号读取发行详情。
+func tagFixtureRelease(t *testing.T, f *schedulerFixture, target string, tracks []string, remote string) {
 	t.Helper()
-	p := modelRouteFixture(t, f, f.pending(t, target), "")
-	if candidates == nil {
-		candidates = []program.Candidate{}
+	for _, track := range tracks {
+		programTag(t, f.application, track, "mb_release", remote)
 	}
-	raw, err := json.Marshal(candidates)
-	requireCurationOK(t, err)
-	mustExec(t, f.application, `UPDATE curation_pending_items SET candidates=$2,match_rule_version=$3 WHERE id=$1`, p.ID, raw, program.MatchRuleVersion)
-	return p
-}
-
-func judgeFixtureAnswer(t *testing.T, f *schedulerFixture, p curation.PendingItem, answer curation.JudgeAnswer) {
-	t.Helper()
+	refreshFixtureLayers(t, f.application, target)
 	f.enable(t)
-	submitLegacyJudge(t, f, p, answer)
-}
-
-func submitLegacyJudge(t *testing.T, f *schedulerFixture, p curation.PendingItem, answer curation.JudgeAnswer) {
-	t.Helper()
-	conversation := modelConversation(t, f.curationFixture)
-	p = modelClaim(t, f.curationFixture, conversation, p)
-	answer.ItemID, answer.Decision = p.ID, "judge"
-	ctx := curation.WithModelRun(t.Context(), &curation.ModelRun{Model: "test-main", ConversationID: conversation})
-	requireCurationOK(t, f.writer.SubmitJudge(ctx, p, answer))
-	modelWaitResolution(t, f, p.ID, "judge_submitted")
 }
 
 // 两个版本共享标题、曲序和时长，各自有独立版本和录音编号。
@@ -177,36 +157,12 @@ func TestPostgreSQLLiveGapsGroupTitle(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLLiveGapsReviewedEditions(t *testing.T) {
-	t.Run("提交说明", func(t *testing.T) {
-		prompt := backgroundPrompt(model.SelectCandidate)
-		if !strings.Contains(prompt, "selected_id") || !strings.Contains(prompt, "groups") {
-			t.Fatal(prompt)
+func TestLiveGapsNoLegacyMatchTool(t *testing.T) {
+	for _, tdef := range stewardtools.StewardTools(nil, nil) {
+		if tdef.Name == "resolve_release_match" {
+			t.Fatal("后台仍开放旧版匹配工具")
 		}
-		for _, tdef := range stewardtools.StewardTools(nil, nil) {
-			if tdef.Name == "resolve_release_match" {
-				t.Fatal("后台仍开放旧版匹配工具")
-			}
-		}
-
-	})
-	t.Run("三首曲目无法区分同组版本", func(t *testing.T) {
-		s := liveGapsEditions(3)
-		f, clock := newJudgeProgramFixture(t, liveGapsSource(t, s))
-		target, tracks := liveGapsLocal(t, f, s, s.Local.Album)
-		p := judgeFixtureItem(t, f, target)
-		judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{Groups: []curation.JudgeGroup{{Name: curation.JudgeName{Release: s.Local.Album, Artist: s.Local.Artist}}}})
-		clock.advance(t, 0)
-		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_release_match_results
-			WHERE release_id=$1 AND source='musicbrainz' AND status='matched' AND multiple_editions AND found_via_hint`, target)
-		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM external_links
-			WHERE object_type='release_group_match' AND object_id=$1 AND external_id=$2`, target, s.External.Releases[0].Group)
-		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links
-			WHERE (object_type='release' AND object_id=$1) OR (object_type='track' AND object_id=ANY($2::uuid[]))`, target, tracks)
-		b3RequireCount(t, f.application, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND year=2019`, target)
-		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM (SELECT * FROM catalog_automatic_values WHERE track_id IS NULL)
-			WHERE release_id=$1 AND field IN ('barcode','label','catalog_number','edition')`, target)
-	})
+	}
 }
 
 func TestPostgreSQLLiveGapsSelection(t *testing.T) {

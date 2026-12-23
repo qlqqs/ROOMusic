@@ -20,8 +20,13 @@ export type LanDeviceSettingsDTO = d.Infer<typeof lanDeviceSettingsDecoder>;
 /** 可写的开关：只读的 slimproto_unavailable 不随请求发送。 */
 export type LanDeviceSettingsChange = Partial<Omit<LanDeviceSettingsDTO, "slimproto_unavailable">>;
 
+export const lanDeviceKinds = ["upnp", "cast", "airplay", "slimproto", "sonos"] as const;
+export const castCodecs = ["mp3", "aac", "flac"] as const;
+/** 音量可调或固定。 */
+export const volumeModes = ["number", "fixed"] as const;
+
 /** Google Cast 设备的编码设置（管理员按设备设定）：编码与采样率上限；FLAC 最高 96 kHz，其余 48 kHz。 */
-export const castFormatDecoder = d.object({ codec: d.oneOf(["mp3", "aac", "flac"] as const), max_sample_rate: d.integer({ min: 1 }) });
+export const castFormatDecoder = d.object({ codec: d.oneOf(castCodecs), max_sample_rate: d.integer({ min: 1 }) });
 export type CastFormatDTO = d.Infer<typeof castFormatDecoder>;
 
 /** AirPlay 设备的音质（管理员按设备设定）：ALAC，44.1 kHz/16 位，AirPlay 2 设备另可 48 kHz/24 位。 */
@@ -29,7 +34,7 @@ export const airPlayFormatDecoder = d.object({ codec: d.literal("alac"), max_sam
 export type AirPlayFormatDTO = d.Infer<typeof airPlayFormatDecoder>;
 
 /** SlimProto 播放器的音质（管理员按设备设定）：FLAC；采样率上限为 null 时跟随播放器声明；音量可调或固定。 */
-export const slimProtoFormatDecoder = d.object({ codec: d.literal("flac"), max_sample_rate: d.nullable(d.integer({ min: 1 })), volume: d.oneOf(["number", "fixed"] as const) });
+export const slimProtoFormatDecoder = d.object({ codec: d.literal("flac"), max_sample_rate: d.nullable(d.integer({ min: 1 })), volume: d.oneOf(volumeModes) });
 export type SlimProtoFormatDTO = d.Infer<typeof slimProtoFormatDecoder>;
 
 /** SlimProto 播放器自报的信息。名称与固件来自播放器，按不可信文本显示。 */
@@ -64,7 +69,7 @@ export type AirPlayInfoDTO = d.Infer<typeof airPlayInfoDecoder>;
 
 const lanDeviceBaseDecoder = d.object({
   udn: d.string({ min: 1, max: 256 }),
-  kind: d.oneOf(["upnp", "cast", "airplay", "slimproto", "sonos"] as const),
+  kind: d.oneOf(lanDeviceKinds),
   name: d.string({ max: 256 }),
   model: d.string({ max: 256 }),
   address: d.string({ min: 1, max: 2048 }),
@@ -73,7 +78,7 @@ const lanDeviceBaseDecoder = d.object({
   user_ids: d.array(d.uuid(), { max: 10_000 }),
   capabilities: d.object({
     pause: d.boolean(),
-    volume: d.oneOf(["number", "fixed"] as const),
+    volume: d.oneOf(volumeModes),
     stream_formats: d.array(d.string({ min: 1, max: 32 }), { max: 8 }),
     format_declared: d.boolean(),
     max_sample_rate: d.integer({ min: 1 }),

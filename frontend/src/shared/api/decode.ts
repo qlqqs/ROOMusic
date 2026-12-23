@@ -147,6 +147,17 @@ export function oneOf<const V extends readonly string[]>(values: V): Decoder<V[n
   };
 }
 
+/**
+ * 只用来显示的取值：不认识的统一写成 `other`，由界面给通用说明，不让整块内容读不出来。
+ * 代码要拿它决定流程的字段用 oneOf，不认识就明确失败。
+ */
+export function oneOfOrOther<const V extends readonly string[]>(values: V): Decoder<V[number] | "other"> {
+  return (input, path) => {
+    if (typeof input !== "string") throw new DecodeError(path, "应为字符串");
+    return values.find((value) => value === input) ?? "other";
+  };
+}
+
 /** 后端没有给列表设置上限时使用（目录、成员）：显式写出“无上限”，让这一后端缺口留在代码里。 */
 export const unbounded = Number.POSITIVE_INFINITY;
 

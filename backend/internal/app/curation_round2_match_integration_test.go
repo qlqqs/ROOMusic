@@ -101,22 +101,6 @@ func TestPostgreSQL整理匹配地区版保留本地条码(t *testing.T) {
 		requireEdition(t, app, f.a, r.ID, r.Labels[0].Name)
 	})
 
-	t.Run("管家点名", func(t *testing.T) {
-		s := liveGapsEditions(3)
-		r := &s.External.Releases[0]
-		r.Barcode = remoteBarcode
-		r.Tracks[0].ISRC = "USABC2300001"
-		f, clock := newJudgeProgramFixture(t, liveGapsSource(t, s))
-		app := f.application
-		target, tracks := liveGapsLocal(t, f, s, s.Local.Album)
-		mustExec(t, app, `UPDATE releases SET barcode=$2 WHERE id=$1`, target, localBarcode)
-		programTag(t, app, tracks[0], "isrc", r.Tracks[0].ISRC)
-		refreshFixtureLayers(t, app, target)
-		p := judgeFixtureItem(t, f, target, program.Candidate{Source: "musicbrainz", ExternalID: r.ID, Entity: "release", Method: "search"})
-		judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{SelectedID: r.ID})
-		clock.advance(t, 0)
-		requireEdition(t, app, target, r.ID, r.Label)
-	})
 }
 
 func TestPostgreSQL整理匹配使用扫描版本词(t *testing.T) {

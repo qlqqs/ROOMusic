@@ -1,4 +1,5 @@
 import { decode as d } from "../../../shared/api";
+import { LOCALES } from "../../../shared/i18n";
 
 export const userRoles = ["admin", "user"] as const;
 export type UserRole = (typeof userRoles)[number];
@@ -9,7 +10,7 @@ const viewerDecoder = d.object({
   username: d.string({ min: 1 }),
   role: d.oneOf(userRoles),
   // 账号语言：管家按它写回复；还没设过时为 null，由应用补写当前界面语言。
-  locale: d.nullable(d.oneOf(["zh-CN", "en"] as const)),
+  locale: d.nullable(d.oneOf(LOCALES)),
 });
 
 export const decodeViewer = d.defineDecoder(viewerDecoder);

@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/textproto"
 	"slices"
@@ -220,6 +221,8 @@ func newFallbackReceiver(t *testing.T, beforeReply func(fallbackRequest)) *fallb
 type fallbackRequest struct {
 	line, seq string
 	body      []byte
+	// status 由 beforeReply 改写时，RTSP 回执用这个状态码且不带正文；默认 200。
+	status *int
 }
 
 func readFallbackRequest(r *textproto.Reader) (fallbackRequest, error) {
@@ -246,7 +249,15 @@ func readFallbackRequest(r *textproto.Reader) (fallbackRequest, error) {
 }
 
 func writeFallbackReply(w io.Writer, protocol, seq string, body []byte) error {
-	packet := fmt.Appendf(nil, "%s 200 OK\r\nCSeq: %s\r\nContent-Length: %d\r\n\r\n", protocol, seq, len(body))
+	return writeFallbackStatus(w, protocol, seq, http.StatusOK, body)
+}
+
+func writeFallbackStatus(w io.Writer, protocol, seq string, status int, body []byte) error {
+	reason := http.StatusText(status)
+	if reason == "" {
+		reason = "Rejected"
+	}
+	packet := fmt.Appendf(nil, "%s %d %s\r\nCSeq: %s\r\nContent-Length: %d\r\n\r\n", protocol, status, reason, seq, len(body))
 	_, err := w.Write(append(packet, body...))
 	return err
 }
@@ -268,10 +279,18 @@ func serveFallbackReceiver(conn net.Conn, eventPort int, beforeReply func(fallba
 		if err != nil {
 			return err
 		}
+		status := http.StatusOK
+		req.status = &status
 		if beforeReply != nil {
 			beforeReply(req)
 		}
 		method, _, _ := strings.Cut(req.line, " ")
+		if status != http.StatusOK {
+			if err := writeFallbackStatus(write, "RTSP/1.0", req.seq, status, nil); err != nil {
+				return err
+			}
+			continue
+		}
 		var response map[string]any
 		switch method {
 		case "GET":

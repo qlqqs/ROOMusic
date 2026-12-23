@@ -8,7 +8,7 @@ import (
 )
 
 func TestModelLayerAllows(t *testing.T) {
-	all := []TaskKind{LocalCleanup, SelectCandidate, VerifyEvidence, Correction, DescriptionModel, Rejudge, ArtistWeb}
+	all := []TaskKind{LocalCleanup, VerifyEvidence, Correction, DescriptionModel, Rejudge, ArtistWeb}
 	for _, tc := range []struct {
 		name     string
 		settings curation.Settings
@@ -22,7 +22,7 @@ func TestModelLayerAllows(t *testing.T) {
 		{"description", curation.Settings{DescriptionEnabled: true}, []string{"web_search"}, []TaskKind{LocalCleanup, DescriptionModel, ArtistWeb}},
 		{"description-without-search", curation.Settings{DescriptionEnabled: true}, []string{"musicbrainz"}, []TaskKind{LocalCleanup}},
 		{"description-paused", curation.Settings{CorrectionEnabled: true, DescriptionEnabled: true, DescriptionPaused: true}, []string{"web_search"}, []TaskKind{LocalCleanup, Correction, ArtistWeb}},
-		{"judgement", curation.Settings{JudgementEnabled: true}, []string{"musicbrainz"}, []TaskKind{LocalCleanup, SelectCandidate, VerifyEvidence, Rejudge}},
+		{"judgement", curation.Settings{JudgementEnabled: true}, []string{"musicbrainz"}, []TaskKind{LocalCleanup, VerifyEvidence, Rejudge}},
 		{"without-sources", curation.Settings{CorrectionEnabled: true, JudgementEnabled: true, DescriptionEnabled: true}, nil, []TaskKind{LocalCleanup, VerifyEvidence, Correction, Rejudge}},
 		{"all", curation.Settings{CorrectionEnabled: true, JudgementEnabled: true, DescriptionEnabled: true}, []string{"musicbrainz", "web_search"}, all},
 	} {

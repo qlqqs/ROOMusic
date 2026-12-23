@@ -8,7 +8,7 @@ import { useViewerScope } from "../../auth";
 import type { TrackCorrectableField, TrackCorrectionStateDTO } from "../api/decoders";
 import { correctTrack, fetchTrackCorrections, type TrackCorrectionChange } from "../api/endpoints";
 import { autoValueShown, sourceName } from "../change-summary";
-import { creditRoleKey, creditRoleLabel } from "../../catalog/labels";
+import { creditRoleKey, creditRoleLabel } from "../../catalog";
 import { displayValue, trackFieldLabels } from "../labels";
 import { governanceKeys } from "../query-keys";
 import styles from "./edit-release-dialog.module.css";

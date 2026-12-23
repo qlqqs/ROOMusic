@@ -1,0 +1,31 @@
+{
+  "id": "review-1222",
+  "name": "review-1222",
+  "title": "落实 12-22 代码审查",
+  "description": "修 11 处缺陷、清理旧代码、补自动检查、整理超长规范",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "qlqq",
+  "assignee": "qlqq",
+  "createdAt": "2026-12-22",
+  "completedAt": null,
+  "branch": "qlqqs/review-1222",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-22-review-fixes",
+    "12-22-review-dead-code",
+    "12-22-review-gates",
+    "12-22-review-specs"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

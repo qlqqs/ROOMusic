@@ -71,6 +71,7 @@ export const probeStepLabels = {
   get responses() { return t().psResponses; },
   get native_search() { return t().psNativeSearch; },
   get reasoning_effort() { return t().psReasoning; },
+  get other() { return t().psOther; },
 };
 
 const failureKindLabels: Readonly<Record<string, string>> = {

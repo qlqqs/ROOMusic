@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
@@ -19,12 +18,12 @@ func pendingColumns(ctx context.Context) string {
 		reason = "coalesce(shelved_reason_en,shelved_reason)"
 	}
 	return `id,target_type,coalesce(target_id::text,''),coalesce(artist_id::text,''),kind,status,rule_version,input_digest,evidence,candidates,conflicts,
- resolution,created_at,updated_at,resolved_at,coalesce(conversation_id::text,''),claimed_at,next_attempt_at,attempts,review_retries,` + reason + `,COALESCE(match_rule_version,0),COALESCE(identity_digest,''),COALESCE(route,''),item_tool_calls,item_tokens,source_retry_count,claim_source_recovery_at,empty_count,single_request,artist_web_generation`
+ resolution,created_at,updated_at,resolved_at,coalesce(conversation_id::text,''),claimed_at,next_attempt_at,attempts,` + reason + `,COALESCE(match_rule_version,0),COALESCE(identity_digest,''),COALESCE(route,''),item_tool_calls,item_tokens,source_retry_count,claim_source_recovery_at,empty_count,single_request,artist_web_generation`
 }
 
 func scanPending(row interface{ Scan(...any) error }) (PendingItem, error) {
 	var p PendingItem
-	err := row.Scan(&p.ID, &p.TargetType, &p.TargetID, &p.ArtistID, &p.Kind, &p.Status, &p.RuleVersion, &p.InputDigest, &p.Evidence, &p.Candidates, &p.Conflicts, &p.Resolution, &p.CreatedAt, &p.UpdatedAt, &p.ResolvedAt, &p.ConversationID, &p.ClaimedAt, &p.NextAttemptAt, &p.Attempts, &p.ReviewRetries, &p.ShelvedReason, &p.MatchRuleVersion, &p.IdentityDigest, &p.Route, &p.ItemToolCalls, &p.ItemTokens, &p.SourceRetryCount, &p.ClaimSourceRecoveryAt, &p.EmptyCount, &p.SingleRequest, &p.ArtistWebGeneration)
+	err := row.Scan(&p.ID, &p.TargetType, &p.TargetID, &p.ArtistID, &p.Kind, &p.Status, &p.RuleVersion, &p.InputDigest, &p.Evidence, &p.Candidates, &p.Conflicts, &p.Resolution, &p.CreatedAt, &p.UpdatedAt, &p.ResolvedAt, &p.ConversationID, &p.ClaimedAt, &p.NextAttemptAt, &p.Attempts, &p.ShelvedReason, &p.MatchRuleVersion, &p.IdentityDigest, &p.Route, &p.ItemToolCalls, &p.ItemTokens, &p.SourceRetryCount, &p.ClaimSourceRecoveryAt, &p.EmptyCount, &p.SingleRequest, &p.ArtistWebGeneration)
 	return p, err
 }
 func pendingRows(rows *sql.Rows, err error) ([]PendingItem, error) {
@@ -61,7 +60,7 @@ func CheckMatchItem(ctx context.Context, tx *sql.Tx, item PendingItem, conversat
  AND kind=$3 AND input_digest=$4 AND (target_id IS NULL OR EXISTS (SELECT FROM curation_eligible_releases WHERE id=target_id))
  AND (kind<>'release_merge' OR EXISTS(SELECT FROM curation_eligible_releases e WHERE e.id=(curation_pending_items.candidates->0->>'release_id')::uuid))
  AND ((NOT $6 AND conversation_id=NULLIF($5,'')::uuid AND status='in_progress') OR ($6 AND status='resolved' AND EXISTS (
- SELECT FROM curation_model_exceptions x WHERE x.id=NULLIF($8,'')::uuid AND x.pending_item_id=curation_pending_items.id AND (resolution='suggestion_recorded' OR x.reason_code='unverified_fact') AND
+ SELECT FROM curation_model_exceptions x WHERE x.id=NULLIF($8,'')::uuid AND x.pending_item_id=curation_pending_items.id AND resolution='suggestion_recorded' AND
  (($10 AND x.status='open') OR (NOT $10 AND x.status='accepting' AND x.decided_by=NULLIF($9,'')::uuid)) FOR SHARE OF x))) FOR SHARE)`,
 		item.ID, item.TargetID, item.Kind, item.InputDigest, conversation, confirmed, item.ArtistID, access.id, access.actor, access.declining).Scan(&valid)
 	if err != nil {
@@ -99,18 +98,8 @@ func (w *Writer) ClaimModelKind(ctx context.Context, conversation string, now ti
 	return w.modelKindItems(ctx, conversation, now, n, targets, kind, releaseID, nil, excluded)
 }
 
-// SelectionItems 读取同类首批项，取得候选详情期间不持有行锁。
-func (w *Writer) SelectionItems(ctx context.Context, now time.Time, n int, excluded []string) ([]PendingItem, error) {
-	return w.PeekModelKind(ctx, now, n, "select", excluded)
-}
-
 func (w *Writer) PeekModelKind(ctx context.Context, now time.Time, n int, kind string, excluded []string) ([]PendingItem, error) {
 	return w.modelKindItems(ctx, "", now, n, []string{"release", "artist"}, kind, "", nil, excluded)
-}
-
-// ClaimPreparedSelection 只领取仍就绪且准备期间未变更的项，保留已补全的候选和依据。
-func (w *Writer) ClaimPreparedSelection(ctx context.Context, conversation string, now time.Time, prepared []PendingItem) ([]PendingItem, error) {
-	return w.ClaimPreparedKind(ctx, conversation, now, "select", prepared)
 }
 
 func (w *Writer) ClaimPreparedKind(ctx context.Context, conversation string, now time.Time, kind string, prepared []PendingItem) ([]PendingItem, error) {
@@ -147,7 +136,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
  CASE WHEN $4='artist_web' THEN p.artist_web_priority
  WHEN $4='description_model' THEN (p.kind='artist_description')::int WHEN p.has_redo THEN 5 WHEN $4='' THEN 0 ELSE ` + QueueRankSQL + ` END AS priority` + modelQueueFromSQL + `
  AND p.target_type=ANY($3::text[]) AND (p.next_attempt_at IS NULL OR p.next_attempt_at<=$1)
- AND ($4='' OR ` + modelKindSQL + `=$4 OR ($4='unavailable_web' AND p.route='web'))
+ AND ($4='' OR ` + modelKindSQL + `=$4)
  AND NOT (p.id=ANY(COALESCE($6::uuid[], '{}')))`
 	args := []any{now, n, targets, kind, releaseID, excluded}
 	if kind == "local" {
@@ -194,7 +183,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
  ORDER BY priority,CASE WHEN $4='artist_web' THEN artist_id END,created_at,id LIMIT 1
  ), picked AS (
  SELECT p.id,e.priority FROM eligible e JOIN curation_pending_items p ON p.id=e.id
- WHERE ($4='' OR e.pack=(SELECT pack FROM seed)) AND ($4 NOT IN ('select','verify') OR e.priority=(SELECT priority FROM seed)) AND ($4<>'verify' OR e.kind=(SELECT kind FROM seed)) AND (e.pair_low IS NULL OR NOT EXISTS(SELECT FROM eligible same_pair WHERE same_pair.pair_low=e.pair_low AND same_pair.pair_high=e.pair_high AND (same_pair.created_at,same_pair.id)<(e.created_at,e.id))) AND p.status IN ('waiting_model','waiting_route')`
+ WHERE ($4='' OR e.pack=(SELECT pack FROM seed)) AND ($4<>'verify' OR e.priority=(SELECT priority FROM seed)) AND ($4<>'verify' OR e.kind=(SELECT kind FROM seed)) AND (e.pair_low IS NULL OR NOT EXISTS(SELECT FROM eligible same_pair WHERE same_pair.pair_low=e.pair_low AND same_pair.pair_high=e.pair_high AND (same_pair.created_at,same_pair.id)<(e.created_at,e.id))) AND p.status IN ('waiting_model','waiting_route')`
 	query += ` ORDER BY (e.target_id=NULLIF($5,'')::uuid) DESC NULLS LAST,e.priority,CASE WHEN $4='artist_web' THEN e.artist_id END,e.created_at,e.id LIMIT CASE WHEN $4='local' THEN NULL ELSE $2::int END`
 	rows := "curation_pending_items"
 	if conversation != "" {
@@ -203,7 +192,7 @@ func (w *Writer) modelKindItems(ctx context.Context, conversation string, now ti
  claim_source_recovery_at=CASE WHEN next_attempt_at IS NOT NULL THEN NULL ELSE claim_source_recovery_at END,
  item_tool_calls=CASE WHEN reset_item_usage_on_claim THEN 0 ELSE item_tool_calls END,
  item_tokens=CASE WHEN reset_item_usage_on_claim THEN 0 ELSE item_tokens END,
- source_retry_count=CASE WHEN reset_item_usage_on_claim OR $4='select' THEN 0 ELSE source_retry_count END,reset_item_usage_on_claim=false
+ source_retry_count=CASE WHEN reset_item_usage_on_claim THEN 0 ELSE source_retry_count END,reset_item_usage_on_claim=false
  WHERE id IN (SELECT id FROM picked) RETURNING *)`
 		rows = "claimed"
 	} else {
@@ -244,26 +233,6 @@ func (w *Writer) RecordClaimSourceFailure(ctx context.Context, item PendingItem,
 func (w *Writer) ClearResolvedSourceFailures(ctx context.Context, itemID, conversation string) error {
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET source_retry_count=0,claim_source_recovery_at=NULL
  WHERE id=$1 AND conversation_id=$2 AND status IN ('resolved','shelved')`, itemID, conversation)
-	return err
-}
-
-func (w *Writer) InterruptedSourceItems(ctx context.Context) ([]PendingItem, error) {
-	return pendingRows(w.db.QueryContext(ctx, `SELECT `+pendingColumns(ctx)+` FROM curation_pending_items WHERE status='in_progress'
- AND (claim_source_recovery_at IS NOT NULL OR source_retry_count>0)`))
-}
-
-// DeferModelItem 保留该项的原路线和尝试次数，保留本档用量。触限后只在到期领取时重置。
-func (w *Writer) DeferModelItem(ctx context.Context, item PendingItem, conversation, route string, next time.Time, resetOnClaim bool) error {
-	r, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET status='waiting_route',route=$4,
- conversation_id=NULL,claimed_at=NULL,next_attempt_at=$5,review_retries=0,source_retry_count=source_retry_count+1,claim_source_recovery_at=NULL,reset_item_usage_on_claim=$8,updated_at=now()
- WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress'
- AND COALESCE(identity_digest,'')=$6 AND COALESCE(route,'')=$7`, item.ID, item.InputDigest, conversation, route, next, item.IdentityDigest, item.Route, resetOnClaim)
-	return requireChanged(r, err, "item_stale", i18n.T("待定项已变更。", "The pending item has changed."))
-}
-
-func (w *Writer) RetryClaimedReview(ctx context.Context, conversation string, next time.Time) error {
-	_, err := w.db.ExecContext(ctx, `UPDATE curation_pending_items SET review_retries=review_retries+1,next_attempt_at=$2,updated_at=now()
- WHERE conversation_id=$1 AND status='in_progress' AND review_retries<3`, conversation, next)
 	return err
 }
 
@@ -318,60 +287,6 @@ func requireChanged(result sql.Result, err error, code string, message i18n.Text
 		return operations.Conflict(code, message)
 	}
 	return err
-}
-
-type RejectedSubmission struct {
-	ItemID, Tool, Code, Reason string
-}
-
-// RecordRejectedModelTool 只收录当前领取项的提交失败，供本项后续路线读取。
-func (w *Writer) RecordRejectedModelTool(ctx context.Context, item PendingItem, conversation, route string, submission RejectedSubmission) error {
-	_, err := w.db.ExecContext(ctx, `WITH rejection AS (SELECT jsonb_build_array(jsonb_build_object(
- 'from',$5::text,'tool',$6::text,'code',$7::text,'reason',$8::text)) AS entry)
- UPDATE curation_pending_items SET evidence=jsonb_set(evidence,'{route_history}',COALESCE(evidence->'route_history','[]'::jsonb) || entry),
- updated_at=now() FROM rejection WHERE id=$1 AND status='in_progress' AND conversation_id=$2 AND input_digest=$3
- AND COALESCE(identity_digest,'')=$4 AND NOT COALESCE(evidence->'route_history','[]'::jsonb) @> entry`,
-		item.ID, conversation, item.InputDigest, item.IdentityDigest, route, submission.Tool, submission.Code, submission.Reason)
-	return err
-}
-
-// AdvanceModelItem 同时释放本档领取、登记下一档并重置单项用量。
-func (w *Writer) AdvanceModelItem(ctx context.Context, item PendingItem, conversation, from, route, reason string) error {
-	if route != "lookup" && route != "web" {
-		return operations.Invalid("invalid_input", i18n.T("模型处理路线无效。", "The selected model processing option is invalid."))
-	}
-	tx, err := w.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	identity := item.IdentityDigest
-	if identity == "" && (item.Kind == "release_match" || item.Kind == "recording_match") {
-		// 老项仅保存完整指纹，升级路线前用当前依据核实并补全识别摘要。
-		rows, err := catalog.LoadCurationEvidence(ctx, tx, []string{item.TargetID}, w.ArtworkExists)
-		if err != nil {
-			return err
-		}
-		e, ok := rows[item.TargetID]
-		if !ok || ReleaseDigest(e) != item.InputDigest {
-			return operations.Conflict("item_stale", i18n.T("发行识别依据已变化。", "The evidence used to identify this release has changed."))
-		}
-		identity = ReleaseIdentityDigest(e)
-		_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET identity_digest=$3
- WHERE subject='release' AND target_id=$1 AND input_digest=$2 AND identity_digest IS NULL AND status='uncertain'`, item.TargetID, item.InputDigest, identity)
-		if err != nil {
-			return err
-		}
-	}
-	r, err := tx.ExecContext(ctx, `UPDATE curation_pending_items SET route=$4,status='waiting_route',identity_digest=NULLIF($6,''),
- evidence=jsonb_set(evidence,'{route_history}',COALESCE(evidence->'route_history','[]'::jsonb) ||
- jsonb_build_object('from',$8::text,'to',$4::text,'reason',$9::text)),
- conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,attempts=0,review_retries=0,item_tool_calls=0,item_tokens=0,source_retry_count=0,claim_source_recovery_at=NULL,reset_item_usage_on_claim=false,updated_at=now()
- WHERE id=$1 AND input_digest=$2 AND conversation_id=$3 AND status='in_progress' AND COALESCE(identity_digest,'')=$5 AND COALESCE(route,'')=$7`, item.ID, item.InputDigest, conversation, route, item.IdentityDigest, identity, item.Route, from, reason)
-	if err := requireChanged(r, err, "item_stale", i18n.T("待定项已变更。", "The pending item has changed.")); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 func (w *Writer) FinishModelItem(ctx context.Context, item PendingItem, conversation, resolution string) error {

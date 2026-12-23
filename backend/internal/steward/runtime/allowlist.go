@@ -64,14 +64,6 @@ func (s *Store) DeleteAllowlistEntry(ctx context.Context, host string, port int)
 	return storeError("删除管家放行项", err)
 }
 
-// IsEgressAllowed 判断主机与端口是否在放行名单中，不执行 DNS 解析或网络请求。
-func (s *Store) IsEgressAllowed(ctx context.Context, host string, port int) (bool, error) {
-	var allowed bool
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
- SELECT 1 FROM steward_egress_allowlist WHERE host=$1 AND port=$2)`, normalizeHost(host), port).Scan(&allowed)
-	return allowed, storeError("查询管家放行项", err)
-}
-
 func normalizeHost(host string) string {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return ip.Unmap().String()

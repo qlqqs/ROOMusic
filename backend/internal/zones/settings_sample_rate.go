@@ -27,7 +27,7 @@ func NewSampleRateDocument(settings SampleRateSettings) (SettingsDocument, error
 
 func normalizeSampleRate(settings SampleRateSettings) (SampleRateSettings, error) {
 	switch settings.Strategy {
-	case "none", "max_sample_rate", "power_of_2", "dsd", "custom":
+	case "none", "max_sample_rate", "power_of_2", "custom":
 	default:
 		return SampleRateSettings{}, ErrInvalidInput
 	}

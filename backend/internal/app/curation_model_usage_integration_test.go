@@ -148,7 +148,7 @@ func TestPostgreSQLCurationModelRestartRecovery(t *testing.T) {
 	f.enable(t)
 	conversation := modelConversation(t, f)
 	item := modelClaim(t, f, conversation, modelPending(t, f, f.a, "release_match", "恢复夹具"))
-	mustExec(t, f.application, `UPDATE curation_pending_items SET attempts=1,empty_count=1,single_request=true,review_retries=2,next_attempt_at=now()+interval '30 minutes' WHERE id=$1`, item.ID)
+	mustExec(t, f.application, `UPDATE curation_pending_items SET attempts=1,empty_count=1,single_request=true,next_attempt_at=now()+interval '30 minutes' WHERE id=$1`, item.ID)
 	plan, err := runtime.NewStore(f.application.database).CreatePlan(t.Context(), f.admin.id, conversation, nil, true)
 	requireCurationOK(t, err)
 	batch := f.batch(t, "model")
@@ -172,7 +172,7 @@ func TestPostgreSQLCurationModelRestartRecovery(t *testing.T) {
 	})
 	got, err := f.writer.PendingItem(t.Context(), item.ID)
 	requireCurationOK(t, err)
-	if got.Attempts != 1 || got.EmptyCount != 1 || !got.SingleRequest || got.ClaimedAt != nil || got.ConversationID != "" || got.NextAttemptAt != nil || got.ReviewRetries != 0 {
+	if got.Attempts != 1 || got.EmptyCount != 1 || !got.SingleRequest || got.ClaimedAt != nil || got.ConversationID != "" || got.NextAttemptAt != nil {
 		t.Fatalf("恢复后待定项 %+v", got)
 	}
 	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM steward_plans WHERE id=$1 AND status='superseded'`, plan.ID)

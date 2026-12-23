@@ -135,7 +135,8 @@ func TestPostgreSQLStewardConversationIsolationAndCascade(t *testing.T) {
 		t.Fatalf("message=%+v", m)
 	}
 	call := m.ToolCalls[0]
-	if err := s.FinishToolCall(ctx, b, c.ID, call.ID, ToolCallResult{Status: "succeeded", Output: json.RawMessage(`{}`)}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.FinishToolCallMessage(ctx, b, c.ID, call.ID, ToolCallResult{Status: "succeeded", Output: json.RawMessage(`{}`)},
+		MessageInput{Role: "tool", Content: json.RawMessage(`{"role":"tool","content":[]}`)}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("foreign tool write=%v", err)
 	}
 	_, err = s.FinishToolCallMessage(ctx, a, c.ID, call.ID, ToolCallResult{Status: "succeeded", Output: json.RawMessage(`{"synthetic":true}`)}, MessageInput{Role: "tool", Content: json.RawMessage(`{"role":"tool","content":[]}`)})
@@ -228,20 +229,9 @@ func TestPostgreSQLStewardAllowlistCRUD(t *testing.T) {
 	if !first.CreatedAt.Equal(second.CreatedAt) || *second.AddedBy != a {
 		t.Fatal("duplicate changed creator/time")
 	}
-	for _, tc := range []struct {
-		host string
-		port int
-		want bool
-	}{{"SYNTHETIC.INVALID.", 1234, true}, {"synthetic.invalid", 1235, false}, {"else.invalid", 1234, false}} {
-		got, err := s.IsEgressAllowed(ctx, tc.host, tc.port)
-		mustStore(t, err)
-		if got != tc.want {
-			t.Fatalf("allowed %s:%d=%v", tc.host, tc.port, got)
-		}
-	}
 	entries, err = s.ListAllowlist(ctx)
 	mustStore(t, err)
-	if len(entries) != 1 || entries[0].Host != "synthetic.invalid" {
+	if len(entries) != 1 || entries[0].Host != "synthetic.invalid" || entries[0].Port != 1234 {
 		t.Fatalf("entries=%+v", entries)
 	}
 	mustStore(t, s.DeleteAllowlistEntry(ctx, "SYNTHETIC.INVALID.", 1234))

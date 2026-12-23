@@ -15,7 +15,7 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 - `GET /api/v1/catalog/status`、`GET /api/v1/search/suggestions`、`GET /api/v1/search`：专辑/曲目/艺人三栏，状态、Match、安全曲目摘要和 1000/gte 专用分页见[搜索合同](./search-contracts.md)。
 - `GET /api/v1/releases?q=<string>&attention=required&page=<int>&page_size=<int>`
 - `GET /api/v1/releases/{id}` 的 `description` 为 `{text,lang,source,source_url,license,license_url,citations}` 或 null。仅看该版本，先按请求语言选，再按手动、许可来源、插件、网页搜索的顺序选取。首选语言缺失时返回另一语言。
-- 管理员 `GET /api/v1/releases/{id}/description?lang=zh|en` 返回 `{"description":对象或null}`，精确读取，不回退。`lang` 缺失或无效返回 400 `invalid_input`，成员返回 403，版本不存在或不可见返回 404。写入与标错见[自动整理合同](./curation-contracts.md#64-专辑介绍01900191)。
+- 管理员 `GET /api/v1/releases/{id}/description?lang=zh|en` 返回 `{"description":对象或null}`，精确读取，不回退。`lang` 缺失或无效返回 400 `invalid_input`，成员返回 403，版本不存在或不可见返回 404。写入与标错见[自动整理合同](./curation-artist-contracts.md#64-专辑介绍01900191)。
 - `GET /api/v1/releases/{id}/evidence`：仅管理员。
 - `GET /api/v1/release-groups?q=<string>&attention=required&page=<int>&page_size=<int>&sort=title|added_at_desc`
 - `GET /api/v1/release-groups/recently-added`：所有登录成员，固定最近八张，无查询参数，返回 `{items:[组摘要]}`。
@@ -43,7 +43,7 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 - `album_title` 实际剥掉版本或类型后缀时才产生程序候选。未改写时沿用完整标题的显示层与来源，管理员依据的 `description` 为“与完整原名相同”。与已选显示名相同的程序候选省略。
 - `GET /api/v1/tracks/{id}` 对所有登录成员返回与发行详情内相同的曲目对象。非 UUID 返回 400，未登录返回 401，缺失曲目或已不可见返回 404。曲目必带 `works` 数组，每个作品为 `{title, mbid?, credits:[{role,name,mbid?}]}`。角色署名仍用 `credits` 返回，本地有扫描署名时保留工种和顺序，本地无署名时显示有效外部关系。角色拆分行保留为取值依据。
 - 发行详情另带 `release_date`、`first_release_date`、`country`，无显示值时为 JSON null。日期字符串保留原有年、月、日精度。包装、语言文字、碟格式、碟 ID、发行状态及 ISRC 等字段有显示行时同样进入来源投影。
-- 发行详情的 `musicbrainz_names` 只列仍绑定有效对应、且 `musicbrainz_value` 与 `effective_value` 字符串不同的名称项。采用后相同的项从该数组移除，数组为空时返回 `[]`。仅管理员获得 `can_adopt: true`。单项与整组采用见[自动整理合同](./curation-contracts.md#采用-musicbrainz-写法)。
+- 发行详情的 `musicbrainz_names` 只列仍绑定有效对应、且 `musicbrainz_value` 与 `effective_value` 字符串不同的名称项。采用后相同的项从该数组移除，数组为空时返回 `[]`。仅管理员获得 `can_adopt: true`。单项与整组采用见[自动整理合同](./curation-match-results-contracts.md#采用-musicbrainz-写法)。
 - 发行详情必带 `provenance` 数组，一项为 `{field, track_id?, value, layer, source?, overridden:[{layer, source?, value, valid, reason?}]}`。先列发行，随后按详情曲序列现存曲目，同一对象按字段名排序。每项对应一个显示行，`overridden` 按物化层序、来源名排序，包含其他有效或无效行，没有时为 `[]`。人工清空编码为 JSON null，列表、角色、作品和封面保留字段表的 JSON 编码。取值、来源和本页曲目在同一只读快照内读取。
 - `reason` 取物化依据中记录的 `withdrawn`、`scope_invalid`、`stale` 或 `invalid_value`。占位文字及低可信扫描行降到外部层之后时仍可能有效，此时 `valid:true`，`reason` 为 `placeholder` 或 `low_trust_source`。公开来历只返回层和值。
 - 管理员 `GET /api/v1/releases/{id}/evidence` 返回 `{release_id,fields:[{field,track_id?,layer,source?,value,valid,shown,reason?,evidence}],grouping,truncated}`，逐字段逐层列出已存依据，包括仅有无效行的字段。归组依据仍为 `{candidate_kind,rule_id,source_refs,reason_codes}` 或 null，`truncated` 标记归组引用或原因经过过滤、截断。普通成员访问返回 403。
@@ -122,7 +122,7 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 
 - 所有读取（列表、详情、搜索、排序、分页、按组读取、代表版本规则、最近播放的曲目位置）的发行来源是视图 `release_effective`
   （常量 `releasesql.ReleaseSource`，别名仍叫 `releases`）：标题、专辑艺人、年份、流派、厂牌、编号、版本说明、条码在有修正时取修正值（设空为空），
-  没有修正而有自动值时取自动值（M7 A，见[自动整理合同](./curation-contracts.md)），展示艺人 `artist` 跟随专辑艺人的修正与自动值。
+  没有修正而有自动值时取自动值（M7 A，见[自动整理合同第 3.1 节](./curation-write-contracts.md#31-自动字段层)），展示艺人 `artist` 跟随专辑艺人的修正与自动值。
   扫描与身份规划读写 `releases` 本表。**没有修正也没有自动值时与扫描值逐项一致。**
 - `attention_count` 读取同一发行尚未被有效核对压下的结构化关注条目数。整理中的发行计零；字段、归组、缺失的判定与解决条件见[元数据问题与核对合同](./issue-review-contracts.md)。
   完整规则与视图定义见[受治理操作合同](./governance-contracts.md)第 5 节。
@@ -187,7 +187,7 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 | 最近新增带任意查询参数 | `400 invalid_query` |
 | 最近新增查询或投影失败 | `503 database_unavailable` |
 | 组列表的读取失败 | `503 database_unavailable`（查询无法执行）或 `503 database_error`，不回显 SQL |
-| 本地（`release_artworks`）与外部（`release_external_artworks`）都没有封面 | 列表与详情返回显式 `artwork: null`；有本地的用本地的，否则用外部的（M7 B2，见[自动整理合同](./curation-contracts.md)第 14.2 节），`artwork` 对象不带来源 |
+| 本地（`release_artworks`）与外部（`release_external_artworks`）都没有封面 | 列表与详情返回显式 `artwork: null`；有本地的用本地的，否则用外部的（M7 B2，见[自动整理合同第 3.2 节](./curation-write-contracts.md#32-对应封面和歌词)），`artwork` 对象不带来源 |
 | 封面四列完整且合法 | 列表与详情返回相同 artwork 对象 |
 | 封面列部分为空，ID 超过 255 字节或含路径分隔符/点目录/控制字符，MIME 或尺寸非法 | fail closed 为既有 `503` 安全错误 envelope；不得回显存储值、SQL 或路径 |
 | artwork 资源不存在、记录不安全或文件不可读 | `404 not_found`，不返回主机路径；带 `If-None-Match` 也不是 304（数据库读取错误同样归为 404，既有合同） |
@@ -203,6 +203,6 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 
 艺人列表/详情/名字/专辑/角色曲目/队列、原署名 refs 与整理期状态见[艺人合同](./artist-contracts.md)。`ArtistRef={artist_id,name,display_name}`；ReleaseSummary 增加 `artist_refs/album_artist_refs`，TrackSummary/ReleaseTrack/ReleaseCredit 增加 `artist_refs`，数组必传、每项最多100；未就绪为 `[]`，旧文本与播放能力不变。
 
-艺人专辑列表支持 `participation=any`、`participation=appears_on` 和 `q`，省略 `participation` 时按专辑艺人筛选。见[艺人专辑读取合同](./artist-contracts.md#rest)。
+艺人专辑列表支持 `participation=any`、`participation=appears_on` 和 `q`，省略 `participation` 时按专辑艺人筛选。见[艺人专辑读取合同](./artist-rest-contracts.md#rest)。
 
 I1/I2/I4/I6 还包括管理员 merged-sources、成员 POST tracks/summaries 和艺人列表的 album_artist 筛选并集。见[艺人合同](./artist-contracts.md#8-实施裁决-i1--i4管理员恢复来源与成员批量摘要)。

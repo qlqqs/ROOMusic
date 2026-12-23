@@ -28,8 +28,6 @@ func taskKind(p curation.PendingItem) TaskKind {
 		return DescriptionModel
 	case p.ArtistWebGeneration != nil:
 		return ArtistWeb
-	case p.Kind == "release_match" || p.Kind == "recording_match":
-		return SelectCandidate
 	default:
 		return VerifyEvidence
 	}
@@ -69,7 +67,7 @@ func (s *Scheduler) prepareItem(ctx context.Context, matcher *program.ModelMatch
 			p.PreparedLocal = program.PendingEvidence(e)
 		}
 	}
-	proof, err := matcher.VerificationPlan(ctx, *p, curation.VerificationInput{})
+	proof, err := matcher.VerificationPlan(ctx, *p)
 	if err != nil {
 		var failure *operations.Failure
 		if errors.As(err, &failure) {

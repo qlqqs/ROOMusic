@@ -55,10 +55,10 @@ function remainingText(queue: BackgroundQueueDTO): string {
   }
 }
 
-/** 状态：先按原因写具体说法，没有原因时写状态本身；知道何时恢复时接上恢复时刻。 */
+/** 状态：先按原因写具体说法，没有原因或原因不认识时写状态本身；知道何时恢复时接上恢复时刻。 */
 export function queueStateText(queue: BackgroundQueueDTO): string {
   const m = messagesFor(backgroundMessages);
-  const byReason: Record<NonNullable<BackgroundQueueDTO["reason"]>, string> = {
+  const byReason: Record<Exclude<NonNullable<BackgroundQueueDTO["reason"]>, "other">, string> = {
     curation_off: m.curationOff,
     layer_off: m.layerOff,
     sonic_off: m.layerOff,
@@ -89,11 +89,11 @@ export function queueStateText(queue: BackgroundQueueDTO): string {
     unconfigured: m.modelMissing,
     paused: m.statePaused,
     auto_paused: m.stateAutoPaused,
-    waiting: m.waitingForRetry,
+    waiting: m.stateWaiting,
   };
   // 音频分析没有外部来源：source_off 表示这台服务器上的分析组件不可用。
   const audio = queue.id === "sonic" || queue.id === "loudness";
-  const text = queue.reason === null ? byState[queue.state] : audio && queue.reason === "source_off" ? m.unavailable : byReason[queue.reason];
+  const text = queue.reason === null || queue.reason === "other" ? byState[queue.state] : audio && queue.reason === "source_off" ? m.unavailable : byReason[queue.reason];
   return queue.retry_at === null ? text : text + m.resumeAt(formatTime(queue.retry_at));
 }
 

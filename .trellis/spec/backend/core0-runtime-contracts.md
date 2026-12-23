@@ -132,7 +132,7 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
   0001–0030 不得有回退文件；正向执行时回退 SQL 与校验和写进 `schema_migrations.down_sql / down_checksum`（列由执行器在备份后添加）。
   库里有本程序不认识的、连续的更新迁移且都可回退时，先做迁移前备份，再在同一事务里倒序执行库里的回退 SQL 并删除记录；
   不可回退、不连续或执行失败都整体回滚、不进入就绪，日志 `platform.migration.downgrade_refused|downgrade_failed` 给出要恢复的备份与完整命令。
-  降级底线为 0.1.0（迁移 30）。作者规则见 [database-guidelines.md](./database-guidelines.md)“回退 SQL 规则”。
+  降级底线为 0.1.0（迁移 30）。作者规则见[迁移规范](./database-migration-guidelines.md)“回退 SQL 规则”。
 - 迁移前备份：已有库且有待执行的升级或降级时，执行器先调用 `MigrationBackups.BackupBeforeMigration`，失败即不迁移。
   备份前迁移事务只允许持有迁移 advisory lock 和不高于 `AccessShareLock` 的表锁；任何 DDL（含加回退列、执行 0001、执行 0008）都放在备份成功之后；
   `pg_dump` 带 `--lock-wait-timeout=60s`，并以 `--exclude-table-data` 排除 `scan_observations`、`scan_held_sources` 的数据。
@@ -145,7 +145,7 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
 
 ### CI 质量门禁
 
-CI 作业与隔离规则见[部署环境与 CI 合同](./deployment-environment-contracts.md#ci-质量门禁)。
+CI 作业与隔离规则见[部署环境与 CI 合同](./ci-quality-gates.md#ci-质量门禁)。
 
 ### HTTP 完成日志
 

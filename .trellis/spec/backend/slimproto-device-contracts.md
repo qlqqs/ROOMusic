@@ -6,7 +6,7 @@
 
 ## 1. 范围
 
-- 单台播放：发现、连接、FLAC 长流、暂停继续、跳转、音量、断线（§3）。多台同步编组见 §8 与[播放区协议：托管的局域网输出与编组 §11](./playback-zone-lan-contracts.md#11-编组slimproto-多台同步)。
+- 单台播放：发现、连接、FLAC 长流、暂停继续、跳转、音量、断线（§3）。多台同步编组见 §8 与[播放区协议：托管的局域网输出与编组 §11](./playback-zone-lan-contracts.md#11-编组同协议多台同步)。
 - 不做：PCM 裸流、DoP/原生 DSD 直通（DSD 来源按 [DSD 合同](./dsd-contracts.md) 转成 PCM）、设备端暂停与继续的映射（Squeezelite 没有这类上行报文）、手动添加、备用端口、Lyrion 的 CLI 与 JSON-RPC。
 
 ## 2. 签名
@@ -24,6 +24,7 @@
 
 - UDP 与 TCP 都监听 3483。总开关 `enabled` 与 `slimproto_enabled` 都为 true 时才监听。
 - 发现：每个局域网 IPv4 网卡各绑一个 `ip:3483`，另收发往 `255.255.255.255` 的广播，按入站网卡回包。首字节 `e` 回 `E`，`d` 回 `D` 加 17 字节名称。应答从入站网卡的单播地址发往请求的源地址和源端口；来源必须是局域网 IPv4 或回环，否则丢弃。网卡集合每 30 秒按差集刷新。
+- 单张网卡绑不上时其他网卡照常，记一次 `slimproto.interface.failed` 警告，每次刷新都再试；它恢复或消失之前不重复记。一张都没绑上，或广播地址绑不上时，才算 3483 绑定失败；有局域网网卡时，只绑上回环地址也算没绑上。
 - 3483 绑定失败（例如同机运行 Lyrion Music Server）时，`PUT /settings` 仍返回 200，`slimproto_unavailable` 为 `"port_in_use"`，其他协议照常；每 30 秒重试绑定，成功后恢复为 `null`。
 
 ### 3.2 连接
@@ -95,7 +96,7 @@
 
 ## 8. 编组同步
 
-来源：任务 `11-25-slimproto-sync-groups`（机制调研 `research/sync-algorithm.md`，规划 `research/group-model-plan.md`）。接口、不变式与错误见[播放区协议 §11](./playback-zone-lan-contracts.md#11-编组slimproto-多台同步)。
+来源：任务 `11-25-slimproto-sync-groups`（机制调研 `research/sync-algorithm.md`，规划 `research/group-model-plan.md`）。接口、不变式与错误见[播放区协议 §11](./playback-zone-lan-contracts.md#11-编组同协议多台同步)。
 
 ### 8.1 结构
 

@@ -285,11 +285,6 @@ func (w *Writer) RefreshStaleSubmissions(ctx context.Context, conversation strin
 			}
 		} else {
 			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='waiting_model',conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now() WHERE id=$1`, p.ID)
-			if err == nil && (p.Kind == "release_match" || p.Kind == "recording_match") {
-				_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET needs_work=true,patrol_revision=patrol_revision+1,
- requery_match_version=COALESCE(match_rule_version,rule_version),next_attempt_at=now(),result=result-'judge',updated_at=now()
- WHERE subject='release' AND target_id=$1 AND status IN ('conflict','unmatched')`, p.TargetID)
-			}
 		}
 		if err != nil {
 			return nil, err

@@ -25,8 +25,6 @@ export const libraryKeys = {
   diagnostics: (generation: number, scanId: string) => viewerQueryKey(generation, "library", "scans", scanId, "diagnostics"),
   /** 全部已缓存的扫描报告：认领、撤销、归组之后报告里的当前专辑与“可能接替了……”会变，整体失效（历史计数不变）。 */
   scanReports: (generation: number) => viewerQueryKey(generation, "library", "scan-reports"),
-  /** 一个扫描报告的全部页。 */
-  scanReport: (generation: number, scanId: string) => viewerQueryKey(generation, "library", "scan-reports", scanId),
   scanReportPage: (generation: number, scanId: string, page: number, pageSize: number) =>
     viewerQueryKey(generation, "library", "scan-reports", scanId, { page, pageSize }),
 };

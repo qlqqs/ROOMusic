@@ -12,20 +12,23 @@ export type OpenCategory = (typeof OPEN_CATEGORIES)[number];
 export const DONE_CATEGORIES = ["reviewed", "ignored", "relaxed", "corrected"] as const;
 export type DoneCategory = (typeof DONE_CATEGORIES)[number];
 export type InboxView = "open" | "done";
+export const INBOX_ITEM_KINDS = ["release", "claim", "artist", "report"] as const;
+export const INBOX_SOURCE_STATES = ["unmatched", "conflict", "unidentified"] as const;
+export const INBOX_ARTWORK_STATES = ["artwork_unselected", "artwork_missing"] as const;
 
 const MAX_INBOX_PAGE_ITEMS = 100;
 const count = () => d.integer({ min: 0 });
 
 // 外部来源的状况：都没认出（unmatched）、分不出版本（conflict，candidates 是对得上的候选数）、线索不足没法查（unidentified）。
 const openMarksDecoder = d.object({
-  source: d.nullable(d.object({ state: d.oneOf(["unmatched", "conflict", "unidentified"] as const), candidates: count() })),
+  source: d.nullable(d.object({ state: d.oneOf(INBOX_SOURCE_STATES), candidates: count() })),
   fields: count(),
   plugin: count(),
   grouping: d.boolean(),
   missing_tracks: count(),
   correction_shelved: d.boolean(),
   // 缺封面：有附图未设封面，或没有附图也没有封面；没有这一项时为 null。
-  artwork: d.nullable(d.oneOf(["artwork_unselected", "artwork_missing"] as const)),
+  artwork: d.nullable(d.oneOf(INBOX_ARTWORK_STATES)),
 });
 const doneMarkDecoder = d.object({
   category: d.oneOf(DONE_CATEGORIES),
@@ -52,7 +55,7 @@ const artistItemDecoder = d.object({ ...itemShape, kind: d.literal("artist"), ar
 const reportItemDecoder = d.object({ ...itemShape, kind: d.literal("report"), report: reportDecoder });
 
 const inboxItemDecoder = (raw: unknown, path: string) => {
-  const kind = d.object({ kind: d.oneOf(["release", "claim", "artist", "report"] as const) })(raw, path).kind;
+  const kind = d.object({ kind: d.oneOf(INBOX_ITEM_KINDS) })(raw, path).kind;
   if (kind === "claim") return claimItemDecoder(raw, path);
   if (kind === "report") return reportItemDecoder(raw, path);
   if (kind === "artist") return artistItemDecoder(raw, path);

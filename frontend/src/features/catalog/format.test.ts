@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReleaseMediumDTO } from "./api/decoders";
-import { albumArtistOf, artistNameJoiners, versionLabelOf, albumMeta, creditsText, fieldLayerLabel, fieldLayerOf, formatReleaseDate, groupCredits, mediaText, mediumHeading, regionName, releaseFacts, totalDuration } from "./format";
+import { albumArtistOf, artistNameJoiners, versionLabelOf, albumMeta, fieldLayerLabel, fieldLayerOf, formatReleaseDate, mediaText, mediumHeading, regionName, releaseFacts, totalDuration } from "./format";
 
 describe("albumMeta", () => {
   it("年份、碟数（多于一张才写）与曲目数，用间隔号连接，写法与详情页概况相同", () => {
@@ -75,28 +75,6 @@ describe("mediumHeading", () => {
 
   it("碟号缺失（0）时用顺序", () => {
     expect(mediumHeading({ position: 0, title: "Medium" }, 4)).toBe("第 5 张");
-  });
-});
-
-describe("署名", () => {
-  const credits = [
-    { role: "composer", name: "甲" },
-    { role: "conductor", name: "丙" },
-    { role: "composer", name: "乙" },
-    { role: "mixer", name: "丁" },
-  ];
-
-  it("按角色归并，保持出现顺序", () => {
-    expect(groupCredits(credits)).toEqual([
-      { role: "composer", names: ["甲", "乙"] },
-      { role: "conductor", names: ["丙"] },
-      { role: "mixer", names: ["丁"] },
-    ]);
-  });
-
-  it("文字形式：已知角色给中文名，未知角色原样，分号分隔", () => {
-    expect(creditsText(credits)).toBe("作曲：甲、乙；指挥：丙；mixer：丁");
-    expect(creditsText([])).toBe("");
   });
 });
 

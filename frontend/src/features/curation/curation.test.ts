@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleBody } from "../../test/api-samples";
 import { decodeCurationProgress, decodeCurationSettings, decodeRedoPreview, decodeRedoRun, type CurationProgressDTO, type CurationSettingsDTO, type SuppressionDTO } from "./api/decoders";
-import { conflictReasonText, correctionFieldText, correctionForMatchingOnly, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, queueText, skippedReason, skippedSummary, suppressionSubjectText, suppressionValueText } from "./curation-text";
+import { correctionFieldText, correctionForMatchingOnly, correctionSourceText, isPairedIdentityMarker, matchConflictText, modelUnavailableText, needsAgentSettings, skippedReason, skippedSummary, sourceInactiveText, suppressionValueText } from "./curation-text";
 import { progressRefetchInterval } from "./hooks/use-curation";
 import { idleQueues } from "../../test/curation-data";
 
@@ -83,24 +83,8 @@ describe("文案", () => {
     expect(matchConflictText(code)).toBe(text);
   });
 
-  it("未知的识别差异码写成“其他差异”，冲突原因按短语去重", () => {
+  it("未知的识别差异码写成“其他差异”", () => {
     expect(matchConflictText("brand_new_code")).toBe("其他差异");
-    expect(conflictReasonText("", ["request_limit", "duration_soft", "request_limit"])).toBe("冲突：查询次数已用完、时长略有出入");
-  });
-
-  it("识别队列写出专辑专属错误和重试时刻，声纹错误省略内部来源名", () => {
-    const { queues } = decodeCurationProgress(sampleBody("curation/progress-album-retry"));
-    const queue = queues.find(({ id }) => id === "release");
-    if (queue === undefined || queue.retry_at === null) throw new Error("缺少识别队列重试样本");
-    const retryAt = queue.retry_at;
-    const formatTime = (iso: string) => {
-      expect(iso).toBe(retryAt);
-      return "10:30";
-    };
-
-    expect(queueText(queue, formatTime)).toBe("MusicBrainz 返回的数据无效，约 10:30 重试此专辑 · 剩余 1");
-    expect(queueText({ ...queue, pause_reason: "invalid_query" }, formatTime)).toBe("MusicBrainz 查询条件无效，约 10:30 重试此专辑 · 剩余 1");
-    expect(queueText({ ...queue, pause_reason: "fingerprint_failed", source: "local_fingerprint" }, formatTime)).toBe("无法计算声纹，约 10:30 重试此专辑 · 剩余 1");
   });
 
   it.each([
@@ -108,6 +92,7 @@ describe("文案", () => {
     ["provider_quota", "服务商额度或余额不足，将定时自动重试。", false],
     ["empty_replies", "模型未按要求的格式提交结果，测试连接成功后继续。", true],
     ["tool_unsupported_override", "你在 Agent 设置中将此模型标记为不支持工具调用。请更换模型或修改此设置。", true],
+    ["other", "整理模型当前不可用。", false],
   ] as const)("模型不可用原因 %s 对应文案与 Agent 设置入口", (reason, message, needsSettings) => {
     expect(modelUnavailableText(reason, true)).toBe(message);
     expect(needsAgentSettings(reason)).toBe(needsSettings);
@@ -117,18 +102,38 @@ describe("文案", () => {
     expect(modelUnavailableText("tool_unsupported_override", false)).toBe("启用者在 Agent 设置中将模型标记为不支持工具调用。");
   });
 
-  const marker = (subject: string, value: SuppressionDTO["value"]): SuppressionDTO => ({
-    created_at: "2026-01-01T00:00:00Z", created_by: "00000000-0000-4000-8000-000000000001", id: "00000000-0000-4000-8000-000000000002", operation_id: null,
-    subject, target_id: "00000000-0000-4000-8000-000000000003", target_type: "release", value, value_hash: "x",
+  it("外部源停用的原因不认识时写通用说明，没有原因时不写", () => {
+    expect(sourceInactiveText("other")).toBe("暂时无法使用。");
+    expect(sourceInactiveText(null)).toBeNull();
   });
-  it("标记的类别与值：字段写值或留空，封面写来源与编号，归组不显示 ID", () => {
-    expect([suppressionSubjectText(marker("label", {})), suppressionValueText(marker("label", { mode: "set", value: "Sample Label" }))]).toEqual(["厂牌", "Sample Label"]);
-    expect(suppressionValueText(marker("year", { mode: "null" }))).toBe("留空");
-    expect(suppressionValueText(marker("artwork", { source: "coverartarchive", external_id: "42" }))).toBe("Cover Art Archive · 42");
-    expect([suppressionSubjectText(marker("group_join", {})), suppressionValueText(marker("group_join", { group_id: "g" }))]).toEqual(["归组", "归入另一张专辑"]);
-    expect([suppressionSubjectText(marker("release_merge", {})), suppressionValueText(marker("release_merge", { release_id: "r", title: "Quartet Disc Two" }))]).toEqual(["自动合并发行", "与《Quartet Disc Two》合并"]);
-    expect(isPairedIdentityMarker(marker("lyrics_source", {}))).toBe(true);
-    expect(isPairedIdentityMarker(marker("lyrics", {}))).toBe(false);
+
+  it("插件被停用的原因写成怎么处理", () => {
+    expect(sourceInactiveText("hash_changed")).toBe("插件文件已被修改，已停用。请重新上传并确认后再使用。");
+    expect(sourceInactiveText("invalid_manifest")).toBe("清单无效，已停用。请重新上传。");
+  });
+
+  const placement = (path: string, album: string, disc: number) => ({ path, file: path, album, disc, track: 1, size: 1, modified: 1, root_id: "00000000-0000-4000-8000-000000000001" });
+  it.each<[subject: string, value: SuppressionDTO["value"], text: string]>([
+    ["label", { mode: "set", value: "Sample Label" }, "Sample Label"],
+    ["year", { mode: "null" }, "留空"],
+    ["album_types", { mode: "set", value: ["Album", "Live"] }, "Album + Live"],
+    ["artwork", { source: "coverartarchive", external_id: "42" }, "Cover Art Archive · 42"],
+    ["group_join", { group_id: "g" }, "归入另一张专辑"],
+    ["artist_merge", { artist_id: "a", name: "Sample Artist" }, "与“Sample Artist”合并"],
+    ["release_merge", { release_id: "r", title: "Quartet Disc Two" }, "与《Quartet Disc Two》合并"],
+    ["correction_alias", "Sample Alias", "Sample Alias"],
+    ["credit_parts_composer", [["甲", "乙"], [" & ", ""]], "甲、乙"],
+    ["split_credit", { role: "track_artist", local_text: "甲 & 乙", credits: [{ ArtistID: "1", Name: "甲", JoinPhrase: " & " }, { ArtistID: "2", Name: "乙", JoinPhrase: "" }] }, "“甲 & 乙”拆分为 甲、乙"],
+    ["local_model_grouping", [placement("甲/专辑/CD1/01.flac", "1", 1), placement("甲/专辑/CD2/01.flac", "1", 2)], "甲/专辑 · 按模型判断将 2 个文件归为一张专辑（2 碟）"],
+    ["local_model_grouping", [placement("01.flac", "1", 1), placement("02.flac", "2", 1)], "按模型判断将 2 个文件分为 2 张专辑"],
+    ["something_new", { unknown: 1 }, "—"],
+  ])("标记的值：%s %j 写成“%s”", (subject, value, text) => {
+    expect(suppressionValueText({ subject, value })).toBe(text);
+  });
+
+  it("封面与歌词按外部编号的那一半不单独列出", () => {
+    expect(isPairedIdentityMarker({ subject: "lyrics_source" })).toBe(true);
+    expect(isPairedIdentityMarker({ subject: "lyrics" })).toBe(false);
   });
 
   it("跳过的原因归类计数，未知的码有兜底，临时性失败提示可以再试", () => {

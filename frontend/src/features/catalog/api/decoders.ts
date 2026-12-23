@@ -119,7 +119,9 @@ const audioFormatDecoder = d.object({
   track_count: d.integer({ min: 1 }),
 });
 
-const layerDecoder = d.oneOf(["manual", "model", "scan", "external", "program"] as const);
+/** 一个字段的值来自哪一层：人工、模型、扫描、外部来源、程序。 */
+export const FIELD_LAYERS = ["manual", "model", "scan", "external", "program"] as const;
+const layerDecoder = d.oneOf(FIELD_LAYERS);
 const layerShape = { layer: layerDecoder, source: d.optional(d.string()) };
 const shownFieldDecoder = d.object(layerShape);
 
@@ -416,12 +418,14 @@ const releaseEvidenceDecoder = d.object({
   truncated: d.boolean(),
 });
 
+export const ARTISTS_STATES = ["unavailable", "preparing", "ready"] as const;
+
 // 目录状态（GET /catalog/status，搜索响应里也带同一快照）：epoch 是不透明的单调整数，变大说明搜索或艺人数据换了一代；
 // search_mode 为 legacy 时新搜索还在后台准备，搜索照常可用，只是匹配方式是旧的。
 export const catalogStateDecoder = d.object({
   epoch: d.integer({ min: 0 }),
   search_mode: d.oneOf(["legacy", "normalized"]),
-  artists_state: d.oneOf(["unavailable", "preparing", "ready"]),
+  artists_state: d.oneOf(ARTISTS_STATES),
 });
 
 // 资料库统计（概览顶部的四个数）：口径与各列表页的总数一致；艺人数据还在整理或不可用时艺术家与作曲家为 null。
@@ -440,7 +444,6 @@ const libraryTotalsDecoder = d.object({ total: d.integer({ min: 0 }), attention:
 export const decodeLibraryTotals = d.defineDecoder(libraryTotalsDecoder);
 export type LibraryTotalsDTO = d.Infer<typeof libraryTotalsDecoder>;
 export const decodeReleaseGroupDetail = d.defineDecoder(releaseGroupDetailDecoder);
-export const decodeTrackDetail = d.defineDecoder(trackDecoder);
 export const decodeReleaseDetail = d.defineDecoder(releaseDetailDecoder);
 export const decodeReleaseComparison = d.defineDecoder(releaseComparisonDecoder);
 export const decodeReleaseEvidence = d.defineDecoder(releaseEvidenceDecoder);

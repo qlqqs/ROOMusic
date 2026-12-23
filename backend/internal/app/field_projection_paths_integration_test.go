@@ -372,7 +372,7 @@ func TestPostgreSQLFieldProjectionMissingLegacyTrigger(t *testing.T) {
 	tx, err := app.database.BeginTx(t.Context(), nil)
 	requireCurationOK(t, err)
 	defer tx.Rollback()
-	requireCurationOK(t, ingest.MarkMissingSources(t.Context(), tx, scan, []string{f.rootID}))
+	requireCurationOK(t, ingest.MarkMissingSourcesWithFeedback(t.Context(), tx, scan, []string{f.rootID}, nil))
 	requireCurationOK(t, tx.Commit())
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM track_effective WHERE id=$1 AND source_status='missing'`, track)
 	projectedField{f.a, "", "title"}.requireDisplay(t, app, "scan", "Album A")

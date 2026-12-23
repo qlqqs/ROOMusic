@@ -563,7 +563,7 @@ func (a *App) ServeFillTrial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.trial.api == nil || a.trial.db == nil {
-		http.Error(w, "整理模型服务不可用", 503)
+		http.Error(w, "整理模型服务不可用", http.StatusServiceUnavailable)
 		return
 	}
 	var o FillOptions

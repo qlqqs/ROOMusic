@@ -35,7 +35,7 @@ func TestPostgreSQLSaveObservationCreatesSeparateDiscMedia(t *testing.T) {
 		t.Fatalf("insert scan fixture: %v", err)
 	}
 	root := registeredRoot{ID: rootID, Path: rootPath}
-	roomusic := NewService(nil, application.database, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	roomusic := NewService(context.Background(), application.database, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	for _, disc := range []int{1, 2} {
 		observation := parser.AudioObservation{Album: "Two Disc", Artist: "Artist", Title: fmt.Sprintf("Track %d", disc), TrackNumber: 1, DiscNumber: disc}
 		if err := saveAudioObservation(context.Background(), roomusic, application, scanID, root, fmt.Sprintf("disc%d/track.flac", disc), observation); err != nil {
@@ -111,7 +111,7 @@ func TestPostgreSQLCanceledScanDoesNotReconcileMissingSources(t *testing.T) {
 	if _, err := application.database.Exec(`INSERT INTO scan_runs(id,status,started_at,cancel_requested_at) VALUES($1::uuid,'running',NOW(),NOW())`, scanID); err != nil {
 		t.Fatalf("insert canceled scan fixture: %v", err)
 	}
-	roomusic := NewService(nil, application.database, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	roomusic := NewService(context.Background(), application.database, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	root := registeredRoot{ID: rootID, Path: rootPath}
 	observation := parser.AudioObservation{Album: "Album", Artist: "Artist", Title: "Track", TrackNumber: 1, DiscNumber: 1}
 	if err := saveAudioObservation(context.Background(), roomusic, application, scanID, root, "track.flac", observation); err != nil {

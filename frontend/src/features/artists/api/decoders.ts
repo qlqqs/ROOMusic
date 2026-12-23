@@ -4,7 +4,7 @@ import { artistRoles, artistSummaryDecoder } from "../../catalog/api/artist-summ
 import { releaseGroupSummaryDecoder } from "../../catalog/api/decoders";
 import { trackSummaryDecoder } from "../../catalog/api/track-summary";
 
-// 艺人浏览的接口（M5 ⑤，合同见任务 11-04-classical-m5-search 的 design.md §10 与后端 artist-contracts.md）。
+// 艺人浏览的接口（M5 ⑤，合同见任务 11-04-classical-m5-search 的 design.md §10 与后端 artist-rest-contracts.md）。
 // 只依赖 shared/api 与 catalog 的纯解码模块，接口样本测试与真实服务用例可以直接导入。超界、计数对不上的响应整体拒绝。
 
 /** 每页的上限（列表、名字、专辑、曲目）。 */

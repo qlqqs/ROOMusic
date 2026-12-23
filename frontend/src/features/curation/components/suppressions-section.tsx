@@ -5,7 +5,8 @@ import { formatDateTime } from "../../../shared/lib/time";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
 import { Button, type Column, ConfirmDialog, DataTable, FailureNotice, Pagination, QueryContent, SettingsGroup, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { SuppressionDTO } from "../api/decoders";
-import { isPairedIdentityMarker, suppressionSubjectText, suppressionTargetText, suppressionValueText } from "../curation-text";
+import { suppressionSubjectName } from "../../governance";
+import { isPairedIdentityMarker, suppressionTargetText, suppressionValueText } from "../curation-text";
 import { useClearSuppression, useSuppressions } from "../hooks/use-curation";
 import styles from "./curation-sections.module.css";
 import { useMessages } from "../../../shared/i18n";
@@ -39,7 +40,7 @@ export function SuppressionsSection({ page }: { page: number }) {
       header: m.object,
       nowrap: true,
       cell: (item) =>
-        item.target_type === "release" ? (
+        item.target_type === "release" || item.target_type === "release_group_match" ? (
           <Link to="/settings/operations" search={{ release: item.target_id }}>
             {suppressionTargetText(item)}
             <VisuallyHidden>{m.activitySuffix}</VisuallyHidden>
@@ -53,7 +54,7 @@ export function SuppressionsSection({ page }: { page: number }) {
           suppressionTargetText(item)
         ),
     },
-    { id: "subject", header: m.category, nowrap: true, cell: (item) => suppressionSubjectText(item) },
+    { id: "subject", header: m.category, nowrap: true, cell: (item) => suppressionSubjectName(item.subject, item.target_type) },
     { id: "value", header: m.value, cell: (item) => <span className={styles.untrusted}>{suppressionValueText(item)}</span> },
     {
       id: "actions",
@@ -64,7 +65,7 @@ export function SuppressionsSection({ page }: { page: number }) {
         <Button onClick={() => setTarget(item)}>
           {m.unignore}
           <VisuallyHidden>
-            {m.markerOf(formatDateTime(item.created_at), suppressionSubjectText(item))}
+            {m.markerOf(formatDateTime(item.created_at), suppressionSubjectName(item.subject, item.target_type))}
           </VisuallyHidden>
         </Button>
       ),
@@ -122,7 +123,7 @@ export function SuppressionsSection({ page }: { page: number }) {
       >
         {target === null ? null : (
           <p>
-            {m.unignoreBodyBefore(suppressionTargetText(target), suppressionSubjectText(target))}<span className={styles.untrusted}>{suppressionValueText(target)}</span>{m.unignoreBodyAfter}
+            {m.unignoreBodyBefore(suppressionTargetText(target), suppressionSubjectName(target.subject, target.target_type))}<span className={styles.untrusted}>{suppressionValueText(target)}</span>{m.unignoreBodyAfter}
           </p>
         )}
       </ConfirmDialog>

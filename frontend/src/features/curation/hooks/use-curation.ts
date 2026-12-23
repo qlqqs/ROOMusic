@@ -5,7 +5,6 @@ import type { CurationProgressDTO, CurationSettingsDTO, CurationSourceDTO, Curat
 import {
   clearSuppression,
   fetchCurationBatches,
-  fetchCurationClassifications,
   fetchCurationConversations,
   fetchCurationProgress,
   fetchReleaseMatchResults,
@@ -19,7 +18,6 @@ import {
   updateCurationSettings,
 } from "../api/endpoints";
 import { curationKeys } from "../query-keys";
-import { fetchOperations } from "../../governance";
 
 /** 总开关、开启者与暂停（管理员）。 */
 export function useCurationSettings() {
@@ -128,8 +126,8 @@ export function progressRefetchInterval(progress: CurationProgressDTO | undefine
   if (progress.state === "running" || progress.state === "waiting_for_scan") return 10_000;
   // 全库重扫进行中：行内的阶段与剩余数跟着更新。
   if (progress.redo_run?.state === "running") return 10_000;
-  // 模型层在跑或等重新审查时也 10 秒（M7 D）。
-  if (progress.model.state === "running" || progress.model.state === "waiting_review") return 10_000;
+  // 模型层在跑时也 10 秒（M7 D）。
+  if (progress.model.state === "running") return 10_000;
   if (settings !== undefined) {
     const shouldRun = settings.enabled && settings.active && !settings.paused;
     if (shouldRun && (progress.state === "disabled" || progress.state === "paused")) return 10_000;
@@ -147,26 +145,6 @@ export function useCurationProgress(settings?: CurationSettingsDTO) {
     queryFn: ({ signal }) => fetchCurationProgress(signal),
     select: (response) => response.data,
     refetchInterval: (query) => progressRefetchInterval(query.state.data?.data, settings),
-  });
-}
-
-/** 可见发行按本地分类的计数；每次实时计算，跟着页面读取，不轮询。 */
-export function useCurationClassifications() {
-  const { generation } = useViewerScope();
-  return useQuery({
-    queryKey: curationKeys.classifications(generation),
-    queryFn: ({ signal }) => fetchCurationClassifications(signal),
-    select: (response) => response.data,
-  });
-}
-
-/** 来自某个来源（例如库内佐证、网页佐证）的自动修改条数：操作记录按来源筛选的总数，含撤销记录。 */
-export function useEvidenceCount(provider: string) {
-  const { generation } = useViewerScope();
-  return useQuery({
-    queryKey: curationKeys.evidenceCount(generation, provider),
-    queryFn: ({ signal }) => fetchOperations({ page: 1, pageSize: 1, provider, signal }),
-    select: (response) => response.data.pagination.total,
   });
 }
 

@@ -170,3 +170,34 @@ func TestAirPlaySoloClockLossRebuildFailureEndsPlayback(t *testing.T) {
 		t.Fatalf("结束原因 = %v，期望包含失去 PTP", s.Err())
 	}
 }
+
+// 播放中失去 PTP、改用 NTP 重建会话时接收端拒绝调音量：重建成功，照常播放。
+func TestAirPlaySoloClockLossRebuildVolumeRejected(t *testing.T) {
+	s, f := newHeartbeatTestSender(t)
+	if err := s.SetVolume(t.Context(), 0.3, false); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "SET_PARAMETER")
+	pcm := make([]byte, rtp.FramesPerPacket*4)
+	if err := s.SendAt(t.Context(), pcm, time.Now(), rtp.FramesPerPacket); err != nil {
+		t.Fatal(err)
+	}
+	f.packet(t)
+	f.rejectVolume()
+	s.clockLost(s.media, errPTPUnavailable)
+	if err := s.SendAt(t.Context(), pcm, time.Now(), rtp.FramesPerPacket); err != nil {
+		t.Fatalf("重建时音量被拒，写入失败：%v", err)
+	}
+	f.packet(t)
+	select {
+	case <-s.Done():
+		t.Fatalf("重建时音量被拒，播放结束：%v", s.Err())
+	default:
+	}
+	if s.TimingProtocol() != "NTP" || !errors.Is(s.FallbackReason(), errPTPUnavailable) {
+		t.Fatalf("重建后计时协议 %q，原因 %v", s.TimingProtocol(), s.FallbackReason())
+	}
+	if got := s.FramesSent(); got != 2*rtp.FramesPerPacket {
+		t.Fatalf("重建后内容位置 %d", got)
+	}
+}

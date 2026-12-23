@@ -69,7 +69,7 @@ func (s *Scheduler) targetSources(ctx context.Context, p *schedulingConditions) 
 func (p schedulingConditions) allows(kind TaskKind) bool {
 	layer := string(kind)
 	switch kind {
-	case SelectCandidate, VerifyEvidence, Rejudge:
+	case VerifyEvidence, Rejudge:
 		layer = "judgement"
 	}
 	enabled, paused := p.settings.ModelLayer(layer)
@@ -79,7 +79,7 @@ func (p schedulingConditions) allows(kind TaskKind) bool {
 	if kind.UsesWebTools() {
 		return slices.Contains(p.sources, "web_search")
 	}
-	return kind != SelectCandidate || slices.Contains(p.sources, "musicbrainz")
+	return true
 }
 
 func (s *Scheduler) conditions(ctx context.Context, checkBudget bool) (schedulingConditions, string, error) {

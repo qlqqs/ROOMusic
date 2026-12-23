@@ -402,7 +402,8 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	const (
 		sampleChangedPassword = "archivist-changed-secret"
 		sampleWrongPassword   = "wrong-current-secret"
-		sampleInvalidPassword = "bad-5"
+		// 只有五位，比最短长度少一位；用十六进制以外的字母，不会碰巧出现在随机 UUID 里被当成泄露。
+		sampleInvalidPassword = "tiny5"
 	)
 	samples.forbid(sampleChangedPassword)
 	samples.forbid(sampleWrongPassword)
@@ -902,7 +903,7 @@ func recordReleaseMatchResultSamples(t *testing.T, samples *apiSampleRecorder) {
 	assertMatchCandidateProjection(t, app, otherRelease, "items", conflicts, 0)
 	assertMatchCandidateProjection(t, app, choiceFixture.a, "items", conflicts, 1)
 	assertMatchCandidateProjection(t, app, choiceFixture.a, "results", results, 1)
-	recordMatchDismissalSamples(t, samples, choiceFixture, choice)
+	recordMatchDismissalSamples(t, samples, choiceFixture, choice, otherRelease)
 	key := uuid.New()
 	_, err := matcher.SelectMatch(ctx, choiceFixture.a, admin.id, key, choice)
 	requireCurationOK(t, err)
@@ -1737,16 +1738,6 @@ func recordLyricsSamples(t *testing.T, application *integrationTestApplication, 
 	}
 	// 未知曲目的通用 404：前端按这个样本解码曲目不存在。
 	samples.record("errors/not-found-track", call(http.MethodGet, "/api/v1/tracks/"+uuid.New()+"/lyrics", nil, admin), http.StatusNotFound)
-}
-
-// rootIDOf 返回按路径登记的根目录 ID。
-func rootIDOf(t *testing.T, application *integrationTestApplication, path string) string {
-	t.Helper()
-	var rootID string
-	if err := application.database.QueryRow(`SELECT id::text FROM library_roots WHERE path=$1`, path).Scan(&rootID); err != nil {
-		t.Fatalf("read root id: %v", err)
-	}
-	return rootID
 }
 
 // recordPlaybackSamples 记录可渲染格式表。

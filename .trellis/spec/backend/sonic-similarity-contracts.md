@@ -12,14 +12,14 @@ func (s *Service) WeightedTracks(ctx context.Context, tracks []WeightedTrack, ex
 func (s *Service) SeededTracks(ctx context.Context, seeds []Seed, allow map[string]bool, exclude []string, count int) ([]string, int, error)
 func (s *Service) TagMatches(ctx context.Context, conditions []TagCondition) ([]TagMatch, error)
 func (s *Service) TagCounts(ctx context.Context, threshold float64) (map[string]int, error)
-func (s *Service) TrackTags(ctx context.Context, id string) (map[string]float64, error)
 ```
 
 | 入口或数据 | 合同 |
 | --- | --- |
 | `Start` | 单起点用 `Kind`、`ID`，加权起点用 `Tracks`。`Allow` 为候选允许集合，`nil` 表示不限，空集合无候选。`Exclude` 是排除的曲目 ID，`OmitStart` 控制曲目起点是否占列表首位。Subsonic 可省 `Kind`，由目录按曲目、专辑组、艺人查找身份 |
 | `WeightedTrack` | `ID string`、`Weight float64`。只用已入索引且权重为正的项 |
-| `ReadSimilarEmbeddings` | 流式加载每个专辑组当前代表发行版中在场、根目录启用的曲目，向量须为当前模型、快照匹配、状态 `done`。标签仅在 `tags_version` 为当前值时加载，旧版本或缺少标签的成功行仍可参与向量查询。使用 `browseReleases` 的代表版口径，见[默认版本合同](./default-version-contracts.md) |
+| `SimilarTracks` | 列出每个专辑组当前代表发行版中在场、根目录启用的曲目及其主艺人、标题、分析时间与行版本，向量须为当前模型、快照匹配、状态 `done`。使用 `browseReleases` 的代表版口径，见[默认版本合同](./default-version-contracts.md) |
+| `ReadSimilarVectors` | 按曲目 ID 流式读取向量，只为新增或变了的曲目调用。标签仅在 `tags_version` 为当前值时返回，旧版本或缺少标签的成功行仍可参与向量查询 |
 | `SimilarRevision` | 每次查询按需检查，读取向量表的行数、最大 `analyzed_at`、`xmin` 之和，以及 `tracks`、`media`、`releases`、`release_groups`、`library_roots`、`artist_effective_credits`（`track_artist`）、`catalog_projection_state` 的 `xmin` 之和 |
 | `refreshIndex` | 首查或修订变化时完整重载，成功后发布只读索引。并发查询通过 singleflight 共用当轮修订检查和重载。读取或解码出错时向调用方返回错误 |
 | 索引项 | 曲目 ID、专辑组 ID、主艺人键、规范化标题、1280 维 `int8` 向量及逆范数，可附当前版本的 505 个 `uint8` 标签值。每个向量按自身最大绝对值缩放至 ±127，用 int32 点积乘两端逆范数计算余弦 |
@@ -48,7 +48,7 @@ func (s *Service) TrackTags(ctx context.Context, id string) (map[string]float64,
 
 ### 标签查询
 
-- 阈值及结果按索引中的 `uint8 / 255` 分数比较和输出。只查询有当前版本标签的代表版索引曲目。`TagCounts` 使用 `>= threshold` 计数，范围 `[0,1]`，返回所有 505 个键（含零计数）。`TrackTags` 返回单曲的全部键和分数，无索引项或无当前版本标签时返回 `nil`。
+- 阈值及结果按索引中的 `uint8 / 255` 分数比较和输出。只查询有当前版本标签的代表版索引曲目。`TagCounts` 使用 `>= threshold` 计数，范围 `[0,1]`，返回所有 505 个键（含零计数）。
 - `TagMatches` 要求至少一个 `{Key, Min?, Max?}`，键必须由 `sonic.TagKeys()` 定义，至少一侧有效区间端点，均包含端点。所有条件同时命中才返回，按首项分数降序、同分按曲目 ID 升序，`Scores` 按请求条件顺序。键或区间非法返回 `ErrTagCondition`。
 - 公布给调用者的标签词表、筛曲与多种子入参见[每日推荐与 AI 歌单合同](./recommendation-contracts.md#5-管家只读工具)。
 

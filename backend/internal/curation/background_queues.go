@@ -20,8 +20,8 @@ func (w *Writer) ModelQueueCounts(ctx context.Context) (c ModelQueueCounts, err 
  OR (p.status='in_progress' AND p.kind IN `+descriptionKinds+`)
  OR (p.status='resolved' AND p.resolved_at BETWEEN now()-interval '1 hour' AND now()))
 ) SELECT count(*) FILTER (WHERE kind='local' AND NOT completed),count(*) FILTER (WHERE kind='local' AND completed),
- count(*) FILTER (WHERE kind IN ('select','verify','rejudge') AND NOT completed),
- count(*) FILTER (WHERE kind IN ('select','verify','rejudge') AND completed),
+ count(*) FILTER (WHERE kind IN ('verify','rejudge') AND NOT completed),
+ count(*) FILTER (WHERE kind IN ('verify','rejudge') AND completed),
  count(*) FILTER (WHERE kind='description_model' AND NOT completed),
  count(*) FILTER (WHERE kind='description_model' AND completed),
  (SELECT count(*) FROM curation_correction_scopes WHERE `+correctionReady+`),

@@ -36,6 +36,8 @@ type classicFixture struct {
 	heartbeats     int
 	hookMu         sync.Mutex
 	beforeReply    func(string, []byte)
+	// replyStatus 按请求决定回复的状态码，返回 0 时照常回复。
+	replyStatus func(string, []byte) int
 }
 
 func newClassicFixture(t *testing.T, heartbeatCodes ...int) *classicFixture {
@@ -85,6 +87,18 @@ func (f *classicFixture) onRequest(fn func(string, []byte)) {
 	f.hookMu.Lock()
 	defer f.hookMu.Unlock()
 	f.beforeReply = fn
+}
+
+// rejectVolume 让接收端对调音量回 400，表示明确拒绝；曲目信息等其他请求照常。
+func (f *classicFixture) rejectVolume() {
+	f.hookMu.Lock()
+	defer f.hookMu.Unlock()
+	f.replyStatus = func(method string, body []byte) int {
+		if method == "SET_PARAMETER" && strings.HasPrefix(string(body), "volume:") {
+			return http.StatusBadRequest
+		}
+		return 0
+	}
 }
 
 func (f *classicFixture) serve(conn net.Conn, t *testing.T) {
@@ -181,10 +195,15 @@ func (f *classicFixture) serve(conn net.Conn, t *testing.T) {
 			extra = "Audio-Latency: 11025\r\n"
 		}
 		f.hookMu.Lock()
-		hook := f.beforeReply
+		hook, replyStatus := f.beforeReply, f.replyStatus
 		f.hookMu.Unlock()
 		if hook != nil {
 			hook(parts[0], parameters)
+		}
+		if replyStatus != nil {
+			if code := replyStatus(parts[0], parameters); code != 0 {
+				status = code
+			}
 		}
 		if _, err := fmt.Fprintf(conn, "RTSP/1.0 %d %s\r\nCSeq: %s\r\n%sContent-Length: 0\r\n\r\n", status, http.StatusText(status), h.Get("CSeq"), extra); err != nil {
 			t.Error(err)
@@ -689,5 +708,57 @@ func TestAirPlayGroupClockRebuildRestoresLatestControls(t *testing.T) {
 	}
 	if got := s.FramesSent(); got != 2*rtp.FramesPerPacket {
 		t.Fatalf("回退后内容位置 %d", got)
+	}
+}
+
+// 长时间暂停后继续：重建会话时接收端拒绝调音量，照常继续播放。
+func TestAirPlayResumeAfterLongPauseVolumeRejected(t *testing.T) {
+	f := newClassicFixture(t)
+	d := Device{Info: Info{RAOPAddress: f.listener.Addr().String()}}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	s, err := OpenSender(ctx, d, SenderConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	for _, method := range []string{"OPTIONS", "ANNOUNCE", "SETUP", "RECORD"} {
+		f.expect(t, method)
+	}
+	if err := s.SetVolume(ctx, 0.35, false); err != nil {
+		t.Fatal(err)
+	}
+	f.expect(t, "SET_PARAMETER")
+	if err := s.Pause(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// 推进暂停计时，由真实维护循环关闭会话，写法同 TestAirPlayClassicSenderPacingAndPauseTimeout。
+	s.mu.Lock()
+	s.paused = time.Now().Add(-10 * time.Minute)
+	s.signal()
+	s.mu.Unlock()
+	f.expect(t, "TEARDOWN")
+
+	f.rejectVolume()
+	if err := s.Resume(ctx); err != nil {
+		t.Fatalf("重建会话时音量被拒，继续播放失败：%v", err)
+	}
+	for _, method := range []string{"OPTIONS", "ANNOUNCE", "SETUP", "RECORD", "SET_PARAMETER"} {
+		f.expect(t, method)
+	}
+	pcm := bytes.Repeat([]byte{1, 2, 3, 4}, rtp.FramesPerPacket)
+	if err := s.WritePCM(ctx, pcm); err != nil {
+		t.Fatalf("音量被拒后写入失败：%v", err)
+	}
+	want, _ := rtp.ALAC(pcm, 16)
+	// 旧会话关闭前维护循环可能已经发出过静音包，续播首包带标记位。
+	for {
+		p := f.packet(t)
+		if p[1]&0x80 != 0 {
+			if !bytes.Equal(p[12:], want) {
+				t.Fatal("续播首包的 ALAC 内容错误")
+			}
+			break
+		}
 	}
 }

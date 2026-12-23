@@ -377,11 +377,6 @@ export function isIncomplete(messages: readonly MessageDTO[]): boolean {
   return last !== undefined && last.role !== "assistant";
 }
 
-/** 过程摘要的次数：实际执行过的调用。用时另由回合的实际等待时间给出（turnElapsedMs）。 */
-export function summarizeSteps(items: readonly StepItem[]): { count: number } {
-  return { count: items.filter((item) => item.executed).length };
-}
-
 /** 回合的实际等待时间：用户消息到这一回合最后一条消息的落库时间；进行中或缺时间时为 null。 */
 export function turnElapsedMs(turn: Pick<Turn, "startedAt" | "endedAt">): number | null {
   if (turn.startedAt === null || turn.endedAt === null) return null;

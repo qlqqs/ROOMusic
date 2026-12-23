@@ -4,15 +4,12 @@ import type { CorrectionSummaryDTO, RedoPreviewDTO, RedoRunMode } from "./decode
 import {
   decodeCurationBatch,
   decodeCurationBatchPage,
-  decodeCurationClassifications,
   decodeCorrectionPage,
   decodeCorrectionRevert,
   decodeCorrectionSummary,
   decodeCurationConversationPage,
   decodeCurationModelRetry,
   decodeArtistWebQueue,
-  decodeConflictPage,
-  decodeUnmatchedPage,
   decodeExternalMatchPreview,
   decodePluginCandidates,
   decodeExternalMatchResult,
@@ -33,23 +30,17 @@ import {
   decodeRelaxedRevert,
   decodeScopeRevert,
   decodeSuppressionPage,
-  type ConflictState,
   type ExternalMatchPreviewDTO,
   type PluginCandidatesDTO,
   type ReleaseMatchResultsDTO,
   type ExternalMatchResultDTO,
   type CurationBatchDTO,
   type CurationBatchPageDTO,
-  type CurationClassificationsDTO,
   type CorrectionPageDTO,
   type CorrectionRevertDTO,
   type CurationConversationPageDTO,
   type CurationModelProgressDTO,
   type ArtistWebQueueDTO,
-  type ConflictCategory,
-  type ConflictPageDTO,
-  type UnmatchedPageDTO,
-  type CorrectionState,
   type CurationProgressDTO,
   type ReleaseMatchResultDTO,
   type CurationSettingsDTO,
@@ -133,21 +124,6 @@ export function fetchReleaseMatchResults(releaseId: string, signal?: AbortSignal
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/releases/${releaseId}/match-results`, signal }, decodeReleaseMatchResults);
 }
 
-/** 有冲突的专辑一页（管理员）：几版都对得上、分不出是哪一版的，等管理员挑一张。 */
-export function fetchCurationConflicts(page: number, pageSize: number, signal?: AbortSignal, category?: ConflictCategory, state: ConflictState = "open"): Promise<ApiResponse<ConflictPageDTO>> {
-  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
-  if (category) query.set("category", category);
-  if (state !== "open") query.set("state", state);
-  return apiRequest({ method: "GET", path: `/api/v1/admin/curation/conflicts?${query.toString()}`, signal }, decodeConflictPage);
-}
-
-/** 未匹配的专辑一页（管理员）：程序查过、外部没有找到候选的，等管家或管理员点名外部编号或确认不对应。 */
-export function fetchCurationUnmatched(page: number, pageSize: number, signal?: AbortSignal, state: ConflictState = "open"): Promise<ApiResponse<UnmatchedPageDTO>> {
-  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
-  if (state !== "open") query.set("state", state);
-  return apiRequest({ method: "GET", path: `/api/v1/admin/curation/unmatched?${query.toString()}`, signal }, decodeUnmatchedPage);
-}
-
 /**
  * 管理员挑一张候选，直接写成对应（不再核对）：带这次候选快照与外部编号，用幂等键防重复提交。
  * 快照过期回 409 item_stale。
@@ -197,30 +173,6 @@ export function dismissReleaseSources(releaseId: string, reason: string, idempot
   );
 }
 
-/**
- * 确认不对应：冲突带这次候选快照，未匹配带列表给的文件摘要（有快照时也带上）；本地文件变了才会重新识别。快照、文件或结论已变回 409 item_stale。
- */
-export function dismissMatchConflict(
-  releaseId: string,
-  dismissal: { source: string; snapshotId: string | null; fileDigest?: string | undefined; reason: string },
-  idempotencyKey: string,
-): Promise<ApiResponse<{ operation_id: string }>> {
-  return apiRequest(
-    {
-      method: "POST",
-      path: `/api/v1/admin/curation/releases/${releaseId}/match-dismissal`,
-      body: {
-        source: dismissal.source,
-        ...(dismissal.snapshotId === null ? {} : { snapshot_id: dismissal.snapshotId }),
-        ...(dismissal.fileDigest === undefined ? {} : { file_digest: dismissal.fileDigest }),
-        reason: dismissal.reason,
-      },
-      idempotencyKey,
-    },
-    decodeMatchDismissal,
-  );
-}
-
 /** 管理员一键采用 MusicBrainz 的写法（自动层，可撤销）；依据过期时回 409。成功只需知道已写入。 */
 export function adoptMusicBrainzName(releaseId: string, name: { targetId: string; field: string; basisOperationId: string; revision: number }, idempotencyKey: string): Promise<ApiResponse<null>> {
   return apiRequest(
@@ -261,11 +213,6 @@ export function recheckRelease(releaseId: string): Promise<ApiResponse<null>> {
  */
 export function retryCurationModel(): Promise<ApiResponse<CurationModelProgressDTO>> {
   return apiRequest({ method: "POST", path: "/api/v1/admin/curation/model/retry" }, decodeCurationModelRetry);
-}
-
-/** 可见发行按本地分类的计数（每次实时计算，不轮询）。 */
-export function fetchCurationClassifications(signal?: AbortSignal): Promise<ApiResponse<CurationClassificationsDTO>> {
-  return apiRequest({ method: "GET", path: "/api/v1/admin/curation/classifications", signal }, decodeCurationClassifications);
 }
 
 /** 批次，最新的在前。 */
@@ -338,11 +285,9 @@ export function retryCuration(target: string, idempotencyKey: string) {
 
 // ---- 模型修正（ADR 0010 第 3 节）----
 
-/** 模型修正过的发行，分页；每页至多 100 张。 */
-export function fetchCorrections(page: number, pageSize: number, signal?: AbortSignal, state?: CorrectionState, releaseId?: string): Promise<ApiResponse<CorrectionPageDTO>> {
-  const query = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
-  if (state) query.set("state", state);
-  if (releaseId !== undefined) query.set("release_id", releaseId);
+/** 一张发行仍生效的模型修正。 */
+export function fetchReleaseCorrections(releaseId: string, signal?: AbortSignal): Promise<ApiResponse<CorrectionPageDTO>> {
+  const query = new URLSearchParams({ state: "active", release_id: releaseId });
   return apiRequest({ method: "GET", path: `/api/v1/admin/curation/corrections?${query.toString()}`, signal }, decodeCorrectionPage);
 }
 

@@ -1,7 +1,7 @@
 import { formatDuration } from "../../shared/lib/duration";
-import type { FieldJSON, ReleaseCreditDTO, ReleaseDetailDTO, ReleaseMediumDTO, ReleaseSummaryDTO } from "./api/decoders";
+import type { FIELD_LAYERS, FieldJSON, ReleaseDetailDTO, ReleaseMediumDTO, ReleaseSummaryDTO } from "./api/decoders";
 import { creditRoleLabel } from "./labels";
-import { messagesFor, punct, regionNames } from "../../shared/i18n";
+import { messagesFor, regionNames } from "../../shared/i18n";
 import { catalogMessages } from "./messages";
 
 /**
@@ -53,31 +53,11 @@ export function mediumHeading(medium: Pick<ReleaseMediumDTO, "position" | "title
   return title === "" || title === DEFAULT_MEDIUM_TITLE ? m.discN(number) : m.discNTitled(number, title);
 }
 
-export type CreditGroup = { role: string; names: string[] };
-
-/** 按角色归并署名，角色与姓名都保持接口给出的顺序。 */
-export function groupCredits(credits: readonly Pick<ReleaseCreditDTO, "role" | "name">[]): CreditGroup[] {
-  const groups = new Map<string, string[]>();
-  for (const credit of credits) {
-    const names = groups.get(credit.role);
-    if (names === undefined) groups.set(credit.role, [credit.name]);
-    else names.push(credit.name);
-  }
-  return Array.from(groups, ([role, names]) => ({ role, names }));
-}
-
-/** 曲目行里的署名：“作曲：甲、乙；指挥：丙”。没有署名时是空字符串。 */
-export function creditsText(credits: readonly Pick<ReleaseCreditDTO, "role" | "name">[]): string {
-  return groupCredits(credits)
-    .map((group) => punct().labelValue(creditRoleLabel(group.role), group.names.join(punct().list)))
-    .join(punct().item);
-}
-
 /** 侧栏条目：field 是它对应的字段名（与证据、人工修正里的字段名相同），用来标出“人工修正”。 */
 export type ReleaseFact = { label: string; value: string; field: string };
 
 /** 字段的显示层：页面显示的值来自哪一层；外部层带来源名（如 musicbrainz）。扫描层不加标记。 */
-export type FieldLayer = { layer: "manual" | "model" | "scan" | "external" | "program"; source?: string | undefined };
+export type FieldLayer = { layer: (typeof FIELD_LAYERS)[number]; source?: string | undefined };
 
 /** 一个版本（或曲目）各字段的显示层，键是统一字段名（与后端 field_layers 相同）。 */
 export type FieldLayers = Readonly<Record<string, FieldLayer>>;

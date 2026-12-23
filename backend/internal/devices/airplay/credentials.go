@@ -59,16 +59,6 @@ func (s *CredentialStore) Load(ctx context.Context, key string) (hap.Credentials
 	return c, nil
 }
 
-// FinishPIN 在接收端确认配对身份后保存长期凭据。
-func (s *CredentialStore) FinishPIN(ctx context.Context, key string, setup *hap.PINSetup, pin string) error {
-	c, err := setup.Finish(ctx, pin)
-	if err != nil {
-		return err
-	}
-	defer clear(c.ControllerSeed)
-	return s.Save(ctx, key, c)
-}
-
 // Verify 从设备键恢复配对身份，并在当前连接上验证接收端与启用加密。
 func (s *CredentialStore) Verify(ctx context.Context, key string, client *rtsp.Client) (*hap.Session, error) {
 	c, err := s.Load(ctx, key)

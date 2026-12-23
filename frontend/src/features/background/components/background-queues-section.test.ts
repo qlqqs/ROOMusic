@@ -25,10 +25,12 @@ const cases = [
   ["correction", "paused", "daily_limit", "已到每日上限"],
   ["lyrics", "paused", "rate_limited", "来源限流"],
   ["artwork", "paused", "source_unavailable", "来源暂时无法连接"],
+  ["lyrics", "paused", "other", "已暂停"],
   ["correction", "auto_paused", "correction_rejections", "已自动暂停"],
   ["release", "waiting", "waiting_for_scan", "等扫描结束"],
   ["fingerprint", "waiting", "waiting_for_identification", "等识别完成"],
   ["release", "waiting", "waiting_for_retry", "等待重试"],
+  ["release", "waiting", "other", "等待中"],
 ] as const satisfies readonly (readonly [BackgroundQueueDTO["id"], BackgroundQueueDTO["state"], BackgroundQueueDTO["reason"], string])[];
 
 describe("队列状态", () => {

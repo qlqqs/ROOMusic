@@ -58,20 +58,15 @@ func TestPostgreSQLCurationExceptionStore(t *testing.T) {
 	requireExternalJSON(t, first.Preview, spec.Preview)
 
 	mustExec(t, f.application, `UPDATE curation_model_exceptions SET created_at=now()-interval '1 day' WHERE id=$1`, matchID)
-	expectPage := func(filter string, page, size int, total int64, ids ...string) {
+	expectExceptions := func(filter string, ids ...string) {
 		t.Helper()
-		items, gotTotal, err := f.writer.ListExceptions(ctx, filter, page, size)
-		requireCurationOK(t, err)
-		var got []string
-		for _, item := range items {
-			got = append(got, item.ID)
-		}
-		if gotTotal != total || !slices.Equal(got, ids) {
-			t.Fatalf("筛选 %s 第 %d 页为 %v，共 %d 项；期望 %v，共 %d 项", filter, page, got, gotTotal, ids, total)
+		got := programStrings(t, f.application, `SELECT id FROM curation_model_exceptions
+ WHERE $1='all' OR status='open' ORDER BY created_at DESC,id DESC`, filter)
+		if !slices.Equal(got, ids) {
+			t.Fatalf("筛选 %s 的例外为 %v，期望 %v", filter, got, ids)
 		}
 	}
-	expectPage("open", 1, 1, 2, fieldID)
-	expectPage("open", 2, 1, 2, matchID)
+	expectExceptions("open", fieldID, matchID)
 
 	other := f.application.createUser(t, "admin")
 	type claimResult struct {
@@ -109,7 +104,7 @@ func TestPostgreSQLCurationExceptionStore(t *testing.T) {
 	if claimed.Status != "accepting" || claimed.DecidedBy == nil || *claimed.DecidedBy != winner || claimed.DecidedAt != nil {
 		t.Fatalf("领取后的例外为 %+v", claimed)
 	}
-	expectPage("open", 1, 5, 1, fieldID)
+	expectExceptions("open", fieldID)
 
 	// 结论与处理人的组合由数据库约束保障。
 	for _, statement := range []string{
@@ -151,8 +146,8 @@ func TestPostgreSQLCurationExceptionStore(t *testing.T) {
 		!slices.Equal(accepted.OperationIDs, []string{op}) {
 		t.Fatalf("采纳后的例外为 %+v", accepted)
 	}
-	expectPage("open", 1, 5, 0)
-	expectPage("all", 1, 5, 2, fieldID, matchID)
+	expectExceptions("open")
+	expectExceptions("all", fieldID, matchID)
 	resolved, err := f.writer.PendingItem(ctx, item.ID)
 	requireCurationOK(t, err)
 	if resolved.Status != "resolved" || resolved.Resolution == nil || *resolved.Resolution != "suggestion_recorded" || resolved.ResolvedAt == nil {

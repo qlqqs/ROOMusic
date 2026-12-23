@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Bot, ChevronRight, Image, Link2, MessageSquare, Music, PencilLine, Sparkles, Undo2 } from "lucide-react";
+import { Bot, ChevronRight, CircleHelp, Image, Link2, MessageSquare, Music, PencilLine, Sparkles, Undo2 } from "lucide-react";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
@@ -42,6 +42,7 @@ function groupIcon(group: OperationGroupDTO): ReactNode {
   if (group.type === "model_correction" || group.origin?.provider_kind === "model") return <Bot size={13} />;
   if (group.origin?.source === "chat" || group.origin?.source === "mcp") return <MessageSquare size={13} />;
   if (group.origin?.source === "curation") return <Sparkles size={13} />;
+  if (group.origin?.source === "other") return <CircleHelp size={13} />;
   return <PencilLine size={13} />;
 }
 
@@ -136,7 +137,7 @@ function GroupEntry({ group, onRevert }: { group: OperationGroupDTO; onRevert: (
           variant="icon"
           icon={<Undo2 size={16} />}
           label={revertLabel}
-          tooltip={blocked === null ? revertLabel : m.cannotUndoReason(blocked)}
+          tooltip={blocked === null ? revertLabel : blocked === m.cannotUndo ? blocked : m.cannotUndoReason(blocked)}
           disabled={blocked !== null}
           onClick={() => onRevert(item !== null ? { kind: "item", item } : { kind: "batch", group })}
         />

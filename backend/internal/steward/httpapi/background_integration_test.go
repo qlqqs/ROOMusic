@@ -158,7 +158,7 @@ func TestPostgreSQLStewardReviewV1ApprovalRejected(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLStewardBackgroundAvailabilityAndStart(t *testing.T) {
+func TestPostgreSQLStewardBackgroundStart(t *testing.T) {
 	f := newAPIFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -170,9 +170,6 @@ func TestPostgreSQLStewardBackgroundAvailabilityAndStart(t *testing.T) {
 	params := BackgroundParams{UserID: owner, ConversationID: conversation.ID, Text: "处理合成待定项"}
 	assertUnavailable := func(want string) {
 		t.Helper()
-		if _, reason, err := f.api.BackgroundAvailability(ctx, owner); err != nil || reason != want {
-			t.Fatalf("availability reason=%q want=%q err=%v", reason, want, err)
-		}
 		run, err := f.api.StartBackground(ctx, params)
 		var unavailable *ModelUnavailable
 		if run != nil || !errors.As(err, &unavailable) || unavailable.Reason != want {
@@ -217,9 +214,6 @@ func TestPostgreSQLStewardBackgroundAvailabilityAndStart(t *testing.T) {
 	}
 	assertUnavailable("key_needs_reentry")
 	f.configure(t, "admin", server.URL, "openai")
-	if model, reason, err := f.api.BackgroundAvailability(ctx, owner); err != nil || model != "synthetic-model" || reason != "" || modelHits.Load() != 0 {
-		t.Fatalf("availability model=%q reason=%q err=%v requests=%d", model, reason, err, modelHits.Load())
-	}
 
 	run, err := f.api.StartBackground(ctx, params)
 	if err != nil {

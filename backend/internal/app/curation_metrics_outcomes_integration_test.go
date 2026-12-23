@@ -54,22 +54,18 @@ func metricSuggestions(t *testing.T, app *integrationTestApplication) map[string
 	t.Helper()
 	found := map[string][]metricSuggestion{}
 	writer := curation.NewWriter(app.database, app.dataDirectory, nil)
-	for page := 1; ; page++ {
-		items, total, err := writer.ListExceptions(t.Context(), "open", page, 100)
+	for _, id := range programStrings(t, app, `SELECT id FROM curation_model_exceptions WHERE status='open' ORDER BY created_at DESC,id DESC`) {
+		item, err := writer.Exception(t.Context(), id)
 		requireCurationOK(t, err)
-		for _, item := range items {
-			var owner string
-			if item.Release != nil {
-				owner = item.Release.ID
-			} else if item.Artist != nil {
-				owner = item.Artist.ID
-			}
-			found[owner] = append(found[owner], metricSuggestionDetails(t, item, owner)...)
+		var owner string
+		if item.Release != nil {
+			owner = item.Release.ID
+		} else if item.Artist != nil {
+			owner = item.Artist.ID
 		}
-		if int64(page*100) >= total {
-			return found
-		}
+		found[owner] = append(found[owner], metricSuggestionDetails(t, item, owner)...)
 	}
+	return found
 }
 
 type suggestionAnswers map[string]map[string][]string

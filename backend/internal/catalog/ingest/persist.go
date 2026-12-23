@@ -357,36 +357,3 @@ func nullableCueFrame(value int, present bool) *int {
 
 // LockProjectionWrites 在扫描取得 scan_runs 或目录业务行锁前建立统一写入顺序。
 func LockProjectionWrites(ctx context.Context, tx Execer) error { return writegate.Lock(ctx, tx) }
-
-// MarkMissingSources 只在完整成功扫描的事务中调用。保留搜索值，通过当前 source_status 过滤。
-func MarkMissingSources(ctx context.Context, tx *sql.Tx, scanID string, rootIDs []string) error {
-	if err := LockProjectionWrites(ctx, tx); err != nil {
-		return err
-	}
-	for _, rootID := range rootIDs {
-		rows, err := tx.QueryContext(ctx, `UPDATE tracks SET source_status='missing'
-   WHERE source_root_id=$1::uuid AND source_status='present'
-   AND observed_at < (SELECT started_at FROM scan_runs WHERE id=$2::uuid) RETURNING id::text`, rootID, scanID)
-		if err != nil {
-			return err
-		}
-		var ids []string
-		for rows.Next() {
-			var id string
-			if err = rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			ids = append(ids, id)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		if err = refreshMissingProjections(ctx, tx, ids); err != nil {
-			return err
-		}
-	}
-	return nil
-}

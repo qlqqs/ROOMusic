@@ -6,9 +6,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/curation/program"
 )
 
 func TestPostgreSQL整理第一档连续限流只推迟缺详情的项(t *testing.T) {
@@ -17,20 +14,19 @@ func TestPostgreSQL整理第一档连续限流只推迟缺详情的项(t *testin
 	remote := s.External.Releases[0].ID
 	source := liveGapsSource(t, s)
 	var reads atomic.Int32
-	f, clock := newJudgeProgramFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f, clock := newClockedProgramFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/mb/release/"+remote {
 			n := reads.Add(1)
 			if n <= 2 {
 				w.Header().Set("Retry-After", fmt.Sprint(12*n))
-				http.Error(w, "来源正在限流", 503)
+				http.Error(w, "来源正在限流", http.StatusServiceUnavailable)
 				return
 			}
 		}
 		source.ServeHTTP(w, r)
 	}))
-	target, _ := liveGapsLocal(t, f, s, s.Local.Album)
-	p := judgeFixtureItem(t, f, target, program.Candidate{ExternalID: remote, Method: "search"})
-	judgeFixtureAnswer(t, f, p, curation.JudgeAnswer{SelectedID: remote})
+	target, tracks := liveGapsLocal(t, f, s, s.Local.Album)
+	tagFixtureRelease(t, f, target, tracks, remote)
 	answerCorrection := func() {
 		request := f.next(t, false)
 		items := correctionRequestItems(t, request, 1)

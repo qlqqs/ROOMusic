@@ -4,18 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/curation/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
@@ -33,7 +28,7 @@ func webSearchMediaInput(item, imageURL, page string, bio bool) map[string]any {
 	return input
 }
 
-// 网页媒体保留输入校验，艺人候选接口只采纳身份候选。
+// 艺人候选接口只采纳身份候选，历史的素材建议不能采纳。
 func TestPostgreSQLArtistWebSearchHistoricalMediaValidation(t *testing.T) {
 	f := newControlledArtistWebSearch(t, func(w http.ResponseWriter, r *http.Request) bool {
 		switch r.URL.Path {
@@ -54,28 +49,6 @@ func TestPostgreSQLArtistWebSearchHistoricalMediaValidation(t *testing.T) {
 	item := f.pendingArtist(t, artist, "海岸来信")
 	page := f.endpoint + "/searxng/artists/coast"
 	imageURL := f.endpoint + "/searxng/artists/portrait.png"
-	prepare := stewardtools.MediaConfirmationPreparer(sources.NewMockHost(f.endpoint))
-	for _, invalid := range []func(map[string]any){
-		func(m map[string]any) { m["image"].(map[string]string)["page_url"] += "-other" },
-		func(m map[string]any) { m["bio"].(map[string]string)["text"] = strings.Repeat("字", 4001) },
-		func(m map[string]any) { m["citations"] = nil },
-		func(m map[string]any) {
-			var refs []map[string]string
-			for n := 0; n < 6; n++ {
-				refs = append(refs, map[string]string{"url": page + "?n=" + strconv.Itoa(n), "title": "名录"})
-			}
-			m["citations"] = refs
-		},
-		func(m map[string]any) { m["citations"].([]map[string]string)[0]["title"] = strings.Repeat("字", 501) },
-	} {
-		m := webSearchMediaInput(item.ID, imageURL, page, true)
-		invalid(m)
-		raw, err := json.Marshal(m)
-		requireCurationOK(t, err)
-		if _, err = prepare(t.Context(), raw); err == nil {
-			t.Fatal("历史建议接受了无效资料")
-		}
-	}
 	conversation := modelConversation(t, f.curationFixture)
 	mustExec(t, f.application, `UPDATE curation_pending_items SET status='in_progress',conversation_id=$2,claimed_at=now() WHERE id=$1`, item.ID, conversation)
 	for _, asset := range []string{f.endpoint + "/small.gif", f.endpoint + "/text", imageURL} {
@@ -89,67 +62,6 @@ func TestPostgreSQLArtistWebSearchHistoricalMediaValidation(t *testing.T) {
 		requireAPIError(t, result, 404, "not_found")
 		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE target_id=$1 AND target_type='artist'`, artist)
 	}
-}
-
-func TestPostgreSQLArtistBioSuggestionLanguage(t *testing.T) {
-	for _, tc := range []struct {
-		prior string
-		stale bool
-	}{{"en", false}, {"zh", true}} {
-		t.Run(tc.prior, func(t *testing.T) {
-			f := newControlledArtistWebSearch(t, nil)
-			f.enable(t)
-			artist := f.addArtist(t, "合成简介建议乐团")
-			item := f.pendingArtist(t, artist, "合成简介建议乐团")
-			conversation := modelConversation(t, f.curationFixture)
-			app := f.application
-			mustExec(t, app, `UPDATE curation_pending_items SET status='in_progress',conversation_id=$2,claimed_at=now() WHERE id=$1`, item.ID, conversation)
-			input, err := json.Marshal(webSearchMediaInput(item.ID, "", f.endpoint+"/searxng/artists/coast", true))
-			requireCurationOK(t, err)
-			preview, err := json.Marshal(map[string]any{"changes": []map[string]string{{"field": "bio", "after": webSearchBio}}})
-			requireCurationOK(t, err)
-			id, err := f.writer.CreateException(t.Context(), curation.ModelException{PendingItemID: item.ID, Tool: "submit_artist_media",
-				Input: input, Preview: preview, Provider: "合成模型", ConversationID: &conversation, ReasonCode: "no_evidence"})
-			requireCurationOK(t, err)
-
-			const prior = "Existing manual biography."
-			rev := readArtistMedia(t, app, &f.admin, artist).Revision
-			r := artistMediaCommand(t, app, &f.admin, http.MethodPut, artist, "/bio", uuid.New(),
-				map[string]any{"expected_revision": rev, "text": prior, "lang": tc.prior})
-			requireArtistMediaEdit(t, r, artist, "", rev+1)
-			ctx := curation.WithSuggestionDecision(t.Context(), id, f.admin.id, false)
-			requireCurationOK(t, f.writer.ClaimException(ctx, id, f.admin.id))
-			exception, err := f.writer.Exception(ctx, id)
-			requireCurationOK(t, err)
-			err = f.writer.AcceptArtistMedia(ctx, exception, curation.ConfirmedArtistMedia{ItemID: item.ID, Text: webSearchBio, Lang: "zh"},
-				f.admin.id, uuid.New(), "synthetic")
-			if tc.stale {
-				curationCRequireProblem(t, err, 409, "exception_stale")
-				requireMediaText(t, readArtistMedia(t, app, &f.admin, artist).Bio, "zh", "manual", prior)
-				b3RequireCount(t, app, 1, "SELECT count(*) FROM artist_manual_bios WHERE artist_id=$1", artist)
-				return
-			}
-			requireCurationOK(t, err)
-			requireMediaText(t, readArtistMedia(t, app, &f.admin, artist).Bio, "zh", "manual", webSearchBio)
-			requireMediaText(t, readArtistMediaInLanguage(t, app, &f.admin, artist, "en").Bio, "en", "manual", prior)
-			b3RequireCount(t, app, 1, "SELECT count(*) FROM curation_model_exceptions WHERE id=$1 AND status='accepted'", id)
-		})
-	}
-}
-
-func TestPostgreSQLArtistWebSearchUnverifiedMediaSource(t *testing.T) {
-	f := newControlledArtistWebSearch(t, nil)
-	var calls atomic.Int64
-	private := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) }))
-	t.Cleanup(private.Close)
-	artist := f.addArtist(t, "海岸来信")
-	raw, err := json.Marshal(webSearchMediaInput(uuid.New(), private.URL+"/portrait.png", f.endpoint+"/searxng/artists/coast", true))
-	requireCurationOK(t, err)
-	prepare := stewardtools.MediaConfirmationPreparer(sources.NewMockHost(f.endpoint))
-	if _, err = prepare(t.Context(), raw); err == nil || calls.Load() != 0 {
-		t.Fatal("未证实的图片出处通过校验或触发了私网连接")
-	}
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM operations WHERE target_id=$1 AND target_type='artist'`, artist)
 }
 
 func TestPostgreSQLArtistWebSearchMediaCompletesSingleField(t *testing.T) {

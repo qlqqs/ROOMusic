@@ -286,7 +286,7 @@ func checkPartialAlbumMatch(e catalog.CurationEvidence, result MatchResult) (Mat
 	if group == "" || slices.ContainsFunc(unknownGroups, func(id string) bool { return id != group }) {
 		return result, rows
 	}
-	result.Route, result.Conflicts = "", nil
+	result.Conflicts = nil
 	for _, r := range rows {
 		if _, dropped := matchMedia(r, len(e.DiscPositions())); dropped && !slices.Contains(result.AcceptedDifferences, "video_media_absent") {
 			result.AcceptedDifferences = append(result.AcceptedDifferences, "video_media_absent")

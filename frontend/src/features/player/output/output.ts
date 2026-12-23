@@ -118,14 +118,14 @@ export class OutputEndpoint {
     return this.sessionId;
   }
 
-  /** 认领输出权并开始出声。takeover：排队拿到输出锁的标签页接替刚释放的会话。 */
-  start(takeover: boolean): void {
-    if (this.running) return;
+  /** 认领输出权并开始出声；第一次认领有结果（不论成败）时返回。takeover：接替刚释放的会话。 */
+  start(takeover: boolean): Promise<void> {
+    if (this.running) return Promise.resolve();
     this.running = true;
     window.addEventListener("pagehide", this.onPageHide);
     window.addEventListener("pageshow", this.onPageShow);
     this.deps.mediaSession.register(this.deps.commands);
-    void this.claim(takeover);
+    return this.claim(takeover);
   }
 
   /** 释放输出权、停声、清掉锁屏信息（会话结束、普通卸载、被取代）。 */
@@ -444,7 +444,7 @@ export class OutputEndpoint {
     if (failure.status === 404 && failure.code === "output_unknown") this.reclaim();
   }
 
-  /** 会话已失效（回报得 404 output_unknown，或重连后的快照说设备已不在这个会话上）：带上正在放的曲目与位置重新认领。 */
+  /** 会话已失效（回报得 404 output_unknown，或重连后的快照说设备离线）：带上正在放的曲目与位置重新认领。 */
   reclaim(): void {
     this.reports.close();
     this.sessionId = null;

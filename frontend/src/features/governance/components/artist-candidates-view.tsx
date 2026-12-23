@@ -72,15 +72,6 @@ function ArtistLink({ artist, end = false }: { artist: ArtistSummaryDTO; end?: b
 /** 待处理（默认）或已忽略；已忽略只在地址里写 status=ignored。 */
 export type ArtistCandidateStatus = "pending" | "ignored";
 
-/**
- * 条目的 key：同一对艺人超过 100 个名字对时会分成几条，只用两位艺人的 ID 会重复，所以带上第一个名字对。
- * 同时用来标出正在读版本号的那一条。
- */
-export const candidateKey = (candidate: ArtistCandidateDTO) => {
-  const first = candidate.key_pairs[0];
-  return `${candidate.left.id}:${candidate.right.id}:${first?.left_key_id ?? ""}:${first?.right_key_id ?? ""}`;
-};
-
 /** 在这里刚处理完的结果：忽略、合并、恢复，或别处处理掉了（other）。 */
 export type Handled = "ignored" | "merged" | "restored" | "other";
 

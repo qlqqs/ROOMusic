@@ -8,10 +8,6 @@
   font-size: var(--fs-13);
 }
 
-.entry[data-inactive] {
-  color: var(--text-secondary);
-}
-
 .entryLabel {
   color: var(--text-secondary);
 }
@@ -39,11 +35,6 @@
 .after {
   color: var(--text-primary);
   font-weight: 500;
-}
-
-.entry[data-inactive] .after {
-  color: var(--text-secondary);
-  font-weight: 400;
 }
 
 .entryMarks {

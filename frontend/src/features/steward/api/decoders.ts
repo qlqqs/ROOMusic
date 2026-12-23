@@ -27,8 +27,11 @@ const json: d.Decoder<unknown> = (input) => input;
 export const reasoningEfforts = ["low", "medium", "high"] as const;
 export type ReasoningEffort = (typeof reasoningEfforts)[number];
 
+/** 测试连接的各步。 */
+export const probeSteps = ["endpoint", "models", "tools", "responses", "native_search", "reasoning_effort"] as const;
+
 const probeFailureDecoder = d.object({
-  step: d.oneOf(["endpoint", "models", "tools", "responses", "native_search", "reasoning_effort"] as const),
+  step: d.oneOfOrOther(probeSteps),
   protocol: d.optional(d.oneOf(protocols)),
   error: d.object({ kind: d.string({ min: 1 }), status_code: d.optional(d.integer()), message: d.string() }),
 });
@@ -53,12 +56,15 @@ const probeResultDecoder = d.object({
 export const stewardModes = ["assistant", "steward", "operator"] as const;
 export type StewardMode = (typeof stewardModes)[number];
 
+/** 还没测试过连接时协议为空串。 */
+export const savedProtocols = ["", ...protocols] as const;
+
 const settingsDecoder = d.object({
   endpoint: d.string(),
   key_last_four: d.string({ max: 4 }),
   key_saved: d.boolean(),
   key_needs_reentry: d.boolean(),
-  protocol: d.oneOf(["", ...protocols] as const),
+  protocol: d.oneOf(savedProtocols),
   model: d.string(),
   /** 审查模型（C7）；空字符串表示与对话用同一个模型。 */
   review_model: d.optional(d.string()),
@@ -125,6 +131,8 @@ export type SearchTestDTO = d.Infer<typeof searchTestDecoder>;
 export const runStatuses = ["idle", "running", "awaiting_confirmation"] as const;
 export type RunStatus = (typeof runStatuses)[number];
 
+export const conversationKinds = ["chat", "curation", "diagnosis"] as const;
+
 // C10 的四项（未读、运行状态、最后读与最后结束的时间）在 C10 之前的后端里没有，按可缺失处理：缺 unread 当作已读，缺 run_status 时看 status。
 const conversationShape = {
   id: d.uuid(),
@@ -134,7 +142,7 @@ const conversationShape = {
    * 会话的类型（M7 D）：chat 是用户自己的对话，curation 是自动整理的后台会话（模式固定 steward，不出现在对话列表），
    * diagnosis 是后台问题调查的会话（管理员共享，可以接着对话，不出现在对话列表）；旧后端没有，按 chat。
    */
-  kind: d.optional(d.oneOf(["chat", "curation", "diagnosis"] as const)),
+  kind: d.optional(d.oneOf(conversationKinds)),
   /** 会话自己的模型；空字符串表示发消息时用设置里当时的模型。 */
   model: d.string(),
   status: d.oneOf(["idle", "running"] as const),
@@ -199,7 +207,7 @@ const blockDecoder: d.Decoder<BlockDTO> = (input, path) => {
 };
 
 // awaiting_confirmation（C6）：方案里等用户确认、还没执行的调用。
-const toolCallStatuses = ["running", "succeeded", "failed", "awaiting_confirmation"] as const;
+export const toolCallStatuses = ["running", "succeeded", "failed", "awaiting_confirmation"] as const;
 
 /**
  * 接口工具（管理接口清单生成的工具）的用户填写字段：密钥、密码等由用户在方案卡上填写，不经过模型。
@@ -249,17 +257,17 @@ const searchRecordShape = {
   error_code: d.optional(d.nullable(d.string())),
 };
 const searchRecordDecoder = d.object(searchRecordShape);
-export const decodeSearchRecord = d.defineDecoder(searchRecordDecoder);
 export type SearchRecordDTO = d.Infer<typeof searchRecordDecoder>;
 
 const citationDecoder = d.object({ url: d.string({ max: d.unbounded }), title: d.optional(d.string({ max: d.unbounded })) });
-export const decodeCitation = d.defineDecoder(citationDecoder);
 export type CitationDTO = d.Infer<typeof citationDecoder>;
+
+export const messageRoles = ["user", "assistant", "tool"] as const;
 
 const messageDecoder = d.object({
   id: d.uuid(),
   sequence: d.integer({ min: 1 }),
-  role: d.oneOf(["user", "assistant", "tool"] as const),
+  role: d.oneOf(messageRoles),
   content: d.array(blockDecoder, { max: d.unbounded }),
   input_tokens: d.nullable(d.integer({ min: 0 })),
   output_tokens: d.nullable(d.integer({ min: 0 })),
@@ -281,8 +289,13 @@ export type ToolCallDTO = d.Infer<typeof toolCallRecordDecoder>;
 // 与后端形状有关的假设集中在这里：SSE 的 plan 事件是 {type, step, plan}；会话详情的未处理方案在 pending_plan，
 // 全部方案（含已处理的）在 plans；方案项带模型给的调用标识 call_id，界面据此把方案放进对应的回合、把执行结果对到每一项。
 
+export const planBasisSources = ["local", "external", "mixed"] as const;
+export const planOutcomeKinds = ["keep", "adopt", "set", "step"] as const;
+export const planItemDecisions = ["pending", "accepted", "declined", "rejected_by_review", "escalated"] as const;
+export const planStatuses = ["pending", "applied", "declined", "expired", "superseded"] as const;
+
 const planBasisDecoder = d.object({
-  source: d.oneOf(["local", "external", "mixed"] as const),
+  source: d.oneOf(planBasisSources),
   note: d.string({ max: d.unbounded }),
 });
 
@@ -294,7 +307,7 @@ const planBasisDecoder = d.object({
 const outcomeValue = d.optional(d.string({ max: 65536 }));
 
 const planOutcomeDecoder = d.object({
-  kind: d.oneOf(["keep", "adopt", "set", "step"] as const),
+  kind: d.oneOf(planOutcomeKinds),
   field: d.optional(d.string()),
   current: outcomeValue,
   next: outcomeValue,
@@ -356,7 +369,7 @@ const planItemDecoder = d.object({
   statement: d.optional(d.string({ max: d.unbounded })),
   /** 这一项的取舍：用户确认（accepted、declined），或被审查拒绝（rejected_by_review，C7）；审查批准并执行的项也是 accepted；
    * 自动整理的后台运行里审查转人工的项记为 escalated，成为待管理员处理的例外（M7 D）。 */
-  decision: d.optional(d.oneOf(["pending", "accepted", "declined", "rejected_by_review", "escalated"] as const)),
+  decision: d.optional(d.oneOf(planItemDecisions)),
   /** 执行结果（会话详情的 plans 里，有结果才有）；这里只看有没有，不解释内容。 */
   result: d.optional(json),
   /** 执行留下的操作记录（会话详情的 plans 里）。 */
@@ -365,7 +378,7 @@ const planItemDecoder = d.object({
 
 const planDecoder = d.object({
   plan_id: d.uuid(),
-  status: d.optional(d.oneOf(["pending", "applied", "declined", "expired", "superseded"] as const)),
+  status: d.optional(d.oneOf(planStatuses)),
   digest: d.string({ min: 1 }),
   expires_at: d.timestamp(),
   items: d.array(planItemDecoder, { min: 1, max: d.unbounded }),
@@ -493,15 +506,15 @@ export const decodeReferences = d.defineDecoder(referencesDecoder);
 // ---- 运行流的事件（合同第 5 节）----
 
 // awaiting_confirmation（C6）：这一步有等用户确认的方案，运行停在这里；review_unavailable（C7）：审查不可用，方案没有执行、仍在等待；
-// curation_stopped（M7 D）：自动整理的后台运行因开关、暂停、开启者或用量上限在一步之后停下；
+// curation_stopped（M7 D）：自动整理的后台运行因开关、暂停、开启者或用量上限在一步之后停下；item_limit：后台处理的这一项用完了单项用量；
 // context_limit：本次输入超过可用上下文，结束消息说明发生原因。
 // context_too_small：模型上下文连系统说明、工具和当前输入都放不下，结束消息写明上下文长度与所需大小。
 // awaiting_answer：管家用 ask_user 提了一个选择题，等用户的下一条消息作答。
-export const endReasons = ["completed", "awaiting_confirmation", "awaiting_answer", "review_unavailable", "step_limit", "token_limit", "context_limit", "context_too_small", "cancelled", "provider_error", "internal_error", "curation_stopped"] as const;
-export type EndReason = (typeof endReasons)[number];
+// 不认识的原因写成 other，按普通结束处理：解不了的 done 会被当成断线，一直重新接回。
+export const endReasons = ["completed", "awaiting_confirmation", "awaiting_answer", "review_unavailable", "step_limit", "token_limit", "context_limit", "context_too_small", "cancelled", "provider_error", "internal_error", "curation_stopped", "item_limit"] as const;
 
 const runEndDecoder = d.object({
-  reason: d.optional(d.oneOf(endReasons)),
+  reason: d.optional(d.oneOfOrOther(endReasons)),
   error_code: d.optional(d.string()),
   error_kind: d.optional(d.string()),
   status_code: d.optional(d.integer()),

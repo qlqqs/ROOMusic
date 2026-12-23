@@ -692,42 +692,16 @@ export function respondToGroupDefault(data: GovernanceData, groupId: string, key
 
 // ---- 撤销与操作记录 ----
 
-/** 撤销记录的前后状态与它撤销的操作相反。 */
+/** 撤销记录的改动，写法同后端：分前后的内容对调，其余（自动补全的资料、外部匹配、合并、艺人治理、确认与核对）带被撤销那一条的内容。 */
 function invertChanges(changes: OperationChangesDTO): OperationChangesDTO {
-  if (changes.kind === "release_group_change") return { kind: "release_group_change", from: changes.to, to: changes.from };
-  if (changes.kind === "release_group_default") return { kind: "release_group_default", from: changes.to, to: changes.from };
-  if (changes.kind === "release_manual_description") return { kind: "release_manual_description", before: changes.after, after: changes.before };
-  if (changes.kind === "release_issue_review") return { kind: "release_issue_review", issue: changes.issue, from: changes.to, to: changes.from };
   // 认领的撤销记录只带来源（没有 moved、skipped 与认领之前的组）。
   if (changes.kind === "release_claim") return { kind: "release_claim", source: changes.source };
-  // 艺人的治理（M5 ⑤）没有撤销，这里不会遇到；原样返回只为让类型完整。
-  if (changes.kind === "artist_merge" || changes.kind === "artist_split" || changes.kind === "artist_rename" || changes.kind === "artist_candidate_ignore") return changes;
-  // 外部封面、外部歌词与外部对应的撤销记录带的是被撤销操作的内容，不分前后。
-  if (
-    changes.kind === "release_external_artwork" ||
-    changes.kind === "track_external_lyrics" ||
-    changes.kind === "artist_external_artwork" ||
-    changes.kind === "artist_external_bio" ||
-    changes.kind === "release_external_description" ||
-    changes.kind === "external_link"
-  )
-    return changes;
-  // 整张并入的撤销记录同样带被撤销那次合并的内容（M7 H）。
-  if (changes.kind === "release_merge" || changes.kind === "release_auto_merge") return changes;
-  if (changes.kind === "release_auto_correction") return { kind: "release_auto_correction", fields: changes.fields.map((field) => ({ field: field.field, before: field.after, after: field.before })) };
-  if (changes.kind === "track_correction") return { kind: "track_correction", track: changes.track, fields: changes.fields.map((field) => ({ field: field.field, before: field.after, after: field.before })) };
-  if (changes.kind === "track_auto_correction") return { kind: "track_auto_correction", track: changes.track, fields: changes.fields.map((field) => ({ field: field.field, before: field.after, after: field.before })) };
-  // 作废的撤销记录同样带被撤销那次作废的内容（整理链 F）。
-  if (changes.kind === "release_auto_invalidation" || changes.kind === "track_auto_invalidation") return changes;
-  // 模型归组的撤销记录与后端一致：分配与原分配互换。
   if (changes.kind === "local_model_grouping") return { kind: "local_model_grouping", assignments: changes.previous, previous: changes.assignments };
-  // 模型修正的撤销记录带被撤销的那一份。
-  if (changes.kind === "model_correction" || changes.kind === "model_correction_withdrawal") return changes;
-  // 确认不对应、身份核对结论的撤销记录带被撤销的那一条。
-  if (changes.kind === "curation_match_dismissal" || changes.kind === "verification_decision") return changes;
-  // 别名增删的撤销记录带被撤销的那一条。
-  if (changes.kind === "artist_alias_add" || changes.kind === "artist_alias_remove") return changes;
-  return { kind: "release_correction", fields: changes.fields.map((field) => ({ field: field.field, before: field.after, after: field.before })) };
+  if (changes.kind === "artist_rename") return changes;
+  if ("from" in changes) return { ...changes, from: changes.to, to: changes.from } as OperationChangesDTO;
+  if ("before" in changes) return { ...changes, before: changes.after, after: changes.before };
+  if ("fields" in changes && Array.isArray(changes.fields)) return { ...changes, fields: changes.fields.map((field) => ({ ...field, before: field.after, after: field.before })) } as OperationChangesDTO;
+  return changes;
 }
 
 function itemOf(data: GovernanceData, record: OperationRecord): OperationItemDTO {

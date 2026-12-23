@@ -28,14 +28,14 @@ type memoryRunStore struct {
 	releaseContextErr error
 }
 
-var syntheticStoreError = errors.New("synthetic storage failure")
+var errSyntheticStore = errors.New("synthetic storage failure")
 
 func (s *memoryRunStore) AcquireConversation(context.Context, string, string) error {
 	if s.busy {
 		return ErrConversationBusy
 	}
 	if s.fail == "acquire" {
-		return syntheticStoreError
+		return errSyntheticStore
 	}
 	s.busy = true
 	return nil
@@ -44,20 +44,20 @@ func (s *memoryRunStore) ReleaseConversation(ctx context.Context, _, _ string) e
 	s.released++
 	s.releaseContextErr = ctx.Err()
 	if s.fail == "release" {
-		return syntheticStoreError
+		return errSyntheticStore
 	}
 	s.busy = false
 	return nil
 }
 func (s *memoryRunStore) GetConversation(context.Context, string, string) (ConversationDetail, error) {
 	if s.fail == "get" {
-		return ConversationDetail{}, syntheticStoreError
+		return ConversationDetail{}, errSyntheticStore
 	}
 	return s.detail, nil
 }
 func (s *memoryRunStore) RenameConversation(_ context.Context, _, _, title string) error {
 	if s.fail == "rename" {
-		return syntheticStoreError
+		return errSyntheticStore
 	}
 	s.detail.Conversation.Title = title
 	return nil
@@ -65,7 +65,7 @@ func (s *memoryRunStore) RenameConversation(_ context.Context, _, _, title strin
 func (s *memoryRunStore) AppendMessage(_ context.Context, _, conversation string, input MessageInput) (Message, error) {
 	s.appends++
 	if s.fail == "append" || (s.fail == "assistant" && input.Role == "assistant") {
-		return Message{}, syntheticStoreError
+		return Message{}, errSyntheticStore
 	}
 	m := Message{ID: fmt.Sprintf("m%d", s.appends), ConversationID: conversation, Sequence: int64(len(s.detail.Messages) + 1),
 		Role: input.Role, Content: bytes.Clone(input.Content), Context: bytes.Clone(input.Context), ProviderBlocks: bytes.Clone(input.ProviderBlocks),
@@ -79,7 +79,7 @@ func (s *memoryRunStore) AppendMessage(_ context.Context, _, conversation string
 }
 func (s *memoryRunStore) FinishToolCallMessage(ctx context.Context, user, conversation, callID string, result ToolCallResult, input MessageInput) (Message, error) {
 	if s.fail == "finish" {
-		return Message{}, syntheticStoreError
+		return Message{}, errSyntheticStore
 	}
 	for mi := range s.detail.Messages {
 		for ci := range s.detail.Messages[mi].ToolCalls {
@@ -366,7 +366,7 @@ func TestRunStorageExitPathsReleaseAndBusyEmitsNothing(t *testing.T) {
 				if !errors.Is(err, ErrConversationBusy) || events != 0 || started != 0 || len(p.requests) != 0 {
 					t.Fatalf("busy err=%v events=%d started=%d", err, events, started)
 				}
-			} else if !errors.Is(err, syntheticStoreError) {
+			} else if !errors.Is(err, errSyntheticStore) {
 				t.Fatalf("got %v", err)
 			}
 			want := 1

@@ -52,7 +52,7 @@ M2b 补派生与歌词（均已实现）；2026-11-08 正在播放页改为全�
 - 状态：加载中、读取失败（错误与“重试”，请求 ID 由提示行尾的按钮复制）、没有歌词（“这首曲目没有歌词”，不是错误；内嵌、外置 `.lrc` 与自动整理补的外部歌词都没有时出现，面板不显示歌词来源）、纯文本、同步。404 是错误，不当成没有歌词。
 - 纯文本：空行分段，静态显示，不高亮、不可点；可滚动区域可聚焦，键盘用户能滚动阅读。
 - 同步：每个时间点一组（同一时间戳的多行是主行加对照行）；当前组 `aria-current="true"`，用强调色加左侧标记，已唱过的组用次要文字色，未到的组用主文字色，
-  三种颜色对背景的对比度都不低于 4.5:1，状态不只靠颜色。默认外观高亮只改颜色，不改字号、字重与行高（左边框常驻，状态变化不挪动文字）；全屏的 `size="large"` 当前行放大，见[界面布局与交互约定](./interface-layout-guidelines.md)；
+  三种颜色对背景的对比度都不低于 4.5:1，状态不只靠颜色。默认外观高亮只改颜色，不改字号、字重与行高（左边框常驻，状态变化不挪动文字）；全屏的 `size="large"` 当前行放大，见[专辑与播放器布局](./album-and-player-layout.md#全屏播放器)；
   间奏（空文本）不显示文字，也不暴露给读屏。
 - 跟随：默认开启；当前组变化时滚到面板中部（第一次直接到位，之后平滑；`prefers-reduced-motion` 下不平滑）。用户的滚轮、触摸、滚动键或拖动滚动条即暂停跟随，
   并出现“回到当前行”按钮；程序触发的滚动不算用户滚动。点“回到当前行”或点任一行都恢复跟随。当前组是间奏时视图停在上一句。
@@ -64,7 +64,7 @@ M2b 补派生与歌词（均已实现）；2026-11-08 正在播放页改为全�
 
 ## 全屏播放器、队列抽屉与信号路径（2026-11-08）
 
-> 2026-11-15 起，播放栏布局、播放模式按钮、信号路径入口与弹层、全屏版面、歌词大字号与“设置 › 播放”的分组以[界面布局与交互约定](./interface-layout-guidelines.md)为准；本节其余内容（开合、历史 state、对话框、队列抽屉、波形进度）仍有效。
+> 2026-11-15 起，播放栏布局、播放模式按钮、信号路径入口与弹层、全屏版面、歌词大字号与“设置 › 播放”的分组以[专辑与播放器布局](./album-and-player-layout.md)与[设置布局](./settings-layout-guidelines.md)为准；本节其余内容（开合、历史 state、对话框、队列抽屉、波形进度）仍有效。
 
 正在播放页（`/now-playing`）已取消：旧地址在根路由下跳到概览并替换历史项（不保留路径后缀与 `#queue`），侧栏不再有“正在播放”。
 组件都在 `features/player`：`FullscreenPlayer`、`PlayerBar`、`QueueButton`/`QueueDrawer`、`SignalPathButton`、`WaveformSeek`、`PlayerFaultInline`；
@@ -182,7 +182,7 @@ M0 只核对文档合同；以上界面与播放验收不因写完本规范而�
 ## 可执行入口与错误矩阵（播放区客户端）
 
 - 入口：`PlayerProvider(userId)`、`usePlayer()->{engine,snapshot}`、`usePlayerProgress()`、`usePlayerEngine()`（只发命令）、
-  `usePlayerSelector()`、`usePlayerProgressSelector()`、`useCurrentTrackMarker()`、`usePlaybackCapabilities()`；组件 `PlayerBar`、`FullscreenPlayer`、`PlayerAnnouncement`、`PlaybackSettingsForm`、`PlaybackSettingsDevice`、`PlaybackSettingsTarget`、`useClientDevice`、`AlbumPlaybackActions`；
+  `usePlayerSelector()`、`usePlayerProgressSelector()`、`useCurrentTrackMarker()`、`usePlaybackCapabilities()`；组件 `PlayerBar`、`FullscreenPlayer`、`PlayerAnnouncement`、`PlaybackSettingsForm`、`PlaybackSettingsDevice`、`PlaybackSettingsTarget`、`useClientDevice`、`useAlbumPlayback`；
   曲目由 catalog 的已解码详情经 `playerTrackOf/playerTracksOf` 转换。控制器、zone store 与输出端见[播放与个人状态](./playback-and-personal-state.md)“播放区客户端”。
 - 命令：`playTracks/playNext/enqueue/playEntry/removeEntry/moveEntry/clearQueue/setMode/play/pause/togglePlayback/stop/next/previous/seek/setVolume/setMuted/retry/setPlaybackSettings`，
   以及设备列表用的 `setControlTarget/transfer/renameDevice/deleteDevice`。三种入队动作返回 `added|queue_full`，上限 10,000；拒绝超限并提示，不静默截断或部分替换。

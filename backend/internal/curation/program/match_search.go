@@ -2,6 +2,7 @@ package program
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"regexp"
 	"slices"
@@ -15,6 +16,12 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
+
+// matchRequestLimit 是一次文字查询转查发行组后最多发出的请求数。
+const matchRequestLimit = 15
+
+var errRequestLimit = errors.New("查询次数已用完")
+var errIncompleteResult = errors.New("查询结果未列全")
 
 type SearchNames struct{ Title, Artist, ArtistID string }
 type MatchOptions struct {
@@ -248,9 +255,7 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 		m := newMatch(mode, "")
 		m.Fingerprint = fingerprint
 		m.Snapshot.Pages = prior
-		m.Route = "lookup"
 		if !hasID && (!emptyNames || !queriedPrint) {
-			m.Route = ""
 			m.Conflicts = []string{"insufficient_evidence"}
 		}
 		return m, nil
@@ -614,7 +619,7 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 		if groups, ok := f.(curation.ReleaseGroupFinder); ok && groupFallback {
 			groupCtx := sources.RequestPermit(func(context.Context) error {
 				if cursor.RequestsUsed >= matchRequestLimit {
-					return errJudgeBudget
+					return errRequestLimit
 				}
 				cursor.RequestsUsed++
 				return nil
@@ -692,7 +697,6 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 			return m, err
 		}
 	}
-	m.Route = "lookup"
 	return m, nil
 }
 func lookupArtist(ctx context.Context, f sources.ArtistFinder, name string) (map[string]sources.Artist, SearchPage, bool, error) {

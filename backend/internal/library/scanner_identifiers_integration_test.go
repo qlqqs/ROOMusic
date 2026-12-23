@@ -275,7 +275,7 @@ func TestPostgreSQLTrackIdentifiersCommonVersionUpgrade(t *testing.T) {
 
 	// 子进程用 c3 生成缓存与身份。移除现版代码额外生成的标识事实以构造升级前的数据库状态。
 	runScanWithVersionOverlay(t, fixture, root, filepath.Join("parser", "version.go"),
-		regexp.MustCompile("(const CommonVersion = )(\\d+)"), 3-parser.CommonVersion)
+		regexp.MustCompile(`(const CommonVersion = )(\d+)`), 3-parser.CommonVersion)
 	if _, err := fixture.database.Exec("DELETE FROM track_identifiers WHERE track_id IN (SELECT id FROM tracks WHERE source_root_id=$1::uuid)", root.ID); err != nil {
 		t.Fatal(err)
 	}

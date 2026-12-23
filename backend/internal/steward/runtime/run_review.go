@@ -268,10 +268,6 @@ func (s *runState) reviewPlan(ctx context.Context, plan Plan) ([]provider.Messag
 				if s.params.Escalate == nil {
 					return nil, "", ErrInvalidInput
 				}
-				// 建议保存审查时重新读取的匹配证据，供管理员决定时核对。
-				if item.Tool == "resolve_release_match" && len(bound) != 0 {
-					item.Preview.Verification = bound[0].Facts.Verification
-				}
 				item.ExceptionID, err = s.params.Escalate(ctx, item, review, result)
 				if err != nil {
 					return nil, "", err

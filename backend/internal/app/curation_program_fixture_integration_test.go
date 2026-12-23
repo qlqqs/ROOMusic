@@ -208,6 +208,26 @@ func programString(t *testing.T, app *integrationTestApplication, query string, 
 	}
 	return value
 }
+func programStrings(t *testing.T, app *integrationTestApplication, query string, args ...any) []string {
+	t.Helper()
+	rows, err := app.database.Query(query, args...)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	defer rows.Close()
+	var values []string
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		values = append(values, value)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return values
+}
 func (f *programFixture) sourceEnabled(t *testing.T, id string, enabled bool) {
 	t.Helper()
 	if _, err := f.gate.SetEnabled(t.Context(), id, f.admin.id, enabled); err != nil {

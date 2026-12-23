@@ -3,7 +3,8 @@
 ## Status
 
 当前后端使用 Go module 和测试套件；核心门禁为 `gofmt`、`go test ./...`、
-`go vet ./...`、`go build ./...`，数据库集成测试通过
+`go vet ./...`、`go build ./...`、`staticcheck` 与 `govulncheck`（版本与配置见
+[CI 质量门禁](./ci-quality-gates.md)），数据库集成测试通过
 `ROOMUSIC_TEST_DATABASE_URL` 控制是否连接 PostgreSQL。未配置该变量时测试会
 明确跳过，不能把跳过结果当作事务证据。
 
@@ -18,10 +19,13 @@
 `ROOMUSIC_UPDATE_API_SAMPLES=1 ./scripts/test-integration.sh` 重写 `internal/app/testdata/api-samples/`，同一提交里同步前端 decoder
 （前端契约测试逐个解码这些样本）。新增端点或错误码时，把它加进该测试的固定流程与覆盖清单。样本只用合成素材，测试断言其中
 没有绝对路径、密码、Cookie 与令牌。
-前端解码器缺键即报错，遇到不认识的枚举值也报错，所以样本只录正常状态时，契约测试拦不住两类不一致：
-- 可空字段在部分状态下缺键：Go 结构里 `omitempty` 会把空值连键一起省掉，可空字段要明确写 `null`；
-- 只在异常或暂停状态才出现的取值，例如暂停原因、不可用原因、单曲才有的 `recording`。
-新增这类字段或取值时，要把会出现它们的状态也录成样本。识别结论、整理进度的 `*-matched`、`*-recording-conflict`、`progress-album-retry`、`progress-model-*` 就是这样补的。
+前端解码器缺键即报错，样本只录正常状态时，契约测试拦不住可空字段在部分状态下缺键：Go 结构里 `omitempty` 会把空值连键一起省掉。
+可空字段要明确写 `null`，并把会出现它的状态也录成样本。识别结论、整理进度的 `*-matched`、`*-recording-conflict`、`progress-album-retry`、`progress-model-*` 就是这样补的。
+
+**对外取值**：接口字段会增加的取值（状态、原因、种类）由 `TestAPIEnums`（`internal/app/api_enums_test.go`，不连数据库）从源码收集，与 `testdata/api-enums.json` 比对，
+新增取值时失败。用 `ROOMUSIC_UPDATE_API_SAMPLES=1 go test ./internal/app -run '^TestAPIEnums$'` 更新清单，再按[固定取值](../frontend/type-safety.md#固定取值)补前端的常量和文案。
+新增一个会增长的字段时，在该测试的 `apiEnums` 里登记名称与来源。一个字段在几处赋值（例如 Go 代码和查询语句各一处）时每处都要登记，登记时自己找全：`TestAPIEnums` 看不出漏了哪一处，前端契约测试也只兜得住样本录到的值（录下的样本有这个值，解码后却变成 `other`）。
+SQL 里 `UNION ALL` 各段的字面量按列别名收集，新增一段时照样写上 `AS kind`、`AS category` 这类别名。
 
 ### 整理固定样本回归
 
@@ -124,10 +128,9 @@ environment. Database changes run migrations against a disposable PostgreSQL 18
 instance and repository integration tests. Deployment changes validate
 `docker compose config`.
 
-Do not invent a linter or coverage threshold here. If static analysis, migration,
-or vulnerability tools are selected, pin/configure them in the repository,
-expose one repeatable command, and update this guide. A tool gate is useful only
-when local and CI behavior agree.
+Do not invent a linter or coverage threshold here. New analysis tools are pinned
+and configured in the repository, expose one repeatable command, and update this
+guide. A tool gate is useful only when local and CI behavior agree.
 
 ## Review Checklist
 
@@ -155,5 +158,3 @@ safe errors/logs, and tests.
 See [Engineering Principles](../guides/engineering-principles.md),
 [Modular Design](../guides/modular-design.md), and the
 Core 0 PRD（本机归档 `.trellis/tasks/archive/2026-09/08-31-roomusic-core-0-rebuild/prd.md`）.
-
-固定样本 one-char 和 romanized 的脚本回复使用 B2 名字线索，分别检验错字与罗马字标题。以实际 MusicBrainz 请求和外部版、录音对应评分。

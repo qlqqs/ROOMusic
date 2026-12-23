@@ -22,6 +22,13 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
 
+type judgeMusicBrainz struct{ *musicbrainz.Client }
+
+func (c judgeMusicBrainz) SearchReleasePage(ctx context.Context, q curation.ReleaseSearch) (curation.ReleasePage, error) {
+	page, err := c.Client.SearchReleasePage(ctx, musicbrainz.ReleaseSearch(q))
+	return curation.ReleasePage{PageInfo: curation.PageInfo(page.PageInfo), Items: page.Items}, err
+}
+
 type groupBudgetMusicBrainz struct{ judgeMusicBrainz }
 
 func (c groupBudgetMusicBrainz) ReleaseGroupDetails(ctx context.Context, id string) (curation.ReleaseGroupDetails, error) {

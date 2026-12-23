@@ -11,11 +11,6 @@ export const MAX_PASSWORD_LENGTH = 72;
 /** 可打印 ASCII：英文字母、数字、符号和空格。 */
 const PASSWORD_PATTERN = /^[\x20-\x7E]*$/;
 
-/** 后端按字节数检查长度（Go 的 len），所以英文每字符 1 字节、常见中文字符 3 字节。 */
-export function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).length;
-}
-
 export type NewAccountInput = { username: string; password: string; confirmation: string };
 export type NewAccountErrors = { username?: string; password?: string; confirmation?: string };
 

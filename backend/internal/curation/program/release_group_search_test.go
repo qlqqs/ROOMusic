@@ -215,8 +215,8 @@ func TestAlbumGroupFallback341ShapeAndCompleteness(t *testing.T) {
 					t.Fatalf("只有一个版本通过，应认到 %s：%+v", want, got)
 				}
 			case "no_match":
-				if got.Route != "lookup" || len(f.queries) != 4 || f.queries[3].TrackCount != 0 {
-					t.Fatalf("没有相符形态应继续放宽的发行名字查询，结论 %s/%s，查询 = %+v", got.Status, got.Route, f.queries)
+				if len(f.queries) != 4 || f.queries[3].TrackCount != 0 {
+					t.Fatalf("没有相符形态应继续放宽的发行名字查询，结论 %s，查询 = %+v", got.Status, f.queries)
 				}
 			}
 			if tc.conflict == "ambiguous_editions" {

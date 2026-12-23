@@ -77,3 +77,37 @@ it.each([
     store.dispose();
   }
 });
+
+it("队列首次读取失败后，下一次状态变化或重连的快照再读；读取期间不重复发请求", async () => {
+  const server = fakeZoneServer();
+  const zone = { ...server.zone(), queueRevision: 1 };
+  const queue = { zoneId: zone.zoneId, queueRevision: 1, entries: [{ entryId: "一", track: playerTrack("一") }] };
+  const failures: (() => void)[] = [];
+  const failing = () => new Promise<never>((_resolve, reject) => failures.push(() => reject(new Error("读取失败"))));
+  const fetchQueue = vi.fn().mockImplementationOnce(failing).mockImplementationOnce(failing).mockResolvedValueOnce(queue);
+  const store = new ZoneStore({ fetchQueue, now: Date.now });
+  const snapshot = { serverTime: Date.now(), devices: [server.device()], zones: [zone] };
+  const fail = async (index: number) => {
+    failures[index]?.();
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+  try {
+    store.applySnapshot(snapshot);
+    store.watchQueue(zone.zoneId);
+    expect(fetchQueue).toHaveBeenCalledTimes(1);
+    store.applyZone({ ...zone, revision: zone.revision + 1 });
+    expect(fetchQueue).toHaveBeenCalledTimes(1);
+    await fail(0);
+    store.applyZone({ ...zone, revision: zone.revision + 2 });
+    expect(fetchQueue).toHaveBeenCalledTimes(2);
+    await fail(1);
+    store.applySnapshot(snapshot);
+    expect(fetchQueue).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(store.getState().queues.get(zone.zoneId)).toEqual(queue));
+    store.applyZone({ ...zone, revision: zone.revision + 3 });
+    expect(fetchQueue).toHaveBeenCalledTimes(3);
+  } finally {
+    store.dispose();
+  }
+});

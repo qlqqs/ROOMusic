@@ -19,8 +19,8 @@ const scanId = uuid(901);
 type Manifest = { root_id: string; folders: { name: string | null; files: { relative_path: string; size: number }[] }[] };
 type ServerFile = { id: string; relative_path: string; size: number; received: number; state: string; error: null };
 
-/** 后端替身：建批次时按清单分配 ID，分块经 XMLHttpRequest 到达，fileStates 决定传满后的结论。 */
-function uploadBackend(api: FakeApi, options: { targets?: unknown[]; fileStates?: Record<string, string>; failFirstPut?: boolean; recent?: unknown[]; holdCreate?: Promise<void> } = {}) {
+/** 后端替身：建批次时按清单分配 ID，分块经 XMLHttpRequest 到达，fileStates 决定传满后的结论；holdFirstPut 时第一块停住，直到被中断。 */
+function uploadBackend(api: FakeApi, options: { targets?: unknown[]; fileStates?: Record<string, string>; failFirstPut?: boolean; holdFirstPut?: boolean; recent?: unknown[]; holdCreate?: Promise<void> } = {}) {
   const files = new Map<string, ServerFile>();
   let manifest: Manifest | null = null;
   let finished = false;
@@ -61,6 +61,7 @@ function uploadBackend(api: FakeApi, options: { targets?: unknown[]; fileStates?
 
   const puts: string[] = [];
   let failNext = options.failFirstPut ?? false;
+  let holdNext = options.holdFirstPut ?? false;
   class ChunkRequest extends EventTarget {
     upload = new EventTarget();
     path = "";
@@ -73,12 +74,18 @@ function uploadBackend(api: FakeApi, options: { targets?: unknown[]; fileStates?
     getResponseHeader() {
       return "application/json";
     }
-    abort() {}
+    abort() {
+      this.dispatchEvent(new Event("abort"));
+    }
     send(chunk: Blob) {
       const id = /files\/([^?]+)/.exec(this.path)?.[1];
       const file = [...files.values()].find((item) => item.id === id);
       if (file === undefined) throw new Error(`没有这个文件：${this.path}`);
       puts.push(file.relative_path);
+      if (holdNext) {
+        holdNext = false;
+        return;
+      }
       if (failNext) {
         failNext = false;
         this.status = 400;
@@ -124,8 +131,7 @@ async function chooseFiles(user: ReturnType<typeof userEvent.setup>, files: File
   await user.upload(input, files);
 }
 
-afterEach(async () => {
-  if (uploadQueue.snapshot().batchId !== null) await uploadQueue.cancelAll().catch(() => undefined);
+afterEach(() => {
   endUploadSession();
   window.localStorage.clear();
 });
@@ -202,6 +208,48 @@ describe("曲库的上传标签页", () => {
     expect(backend.puts).toEqual(["Album/01.flac", "Album/01.flac"]);
   });
 
+  it("取消文件夹的请求失败时提示无法取消，这个文件夹接着上传", async () => {
+    const { api, backend, user } = setup({ holdFirstPut: true });
+    const reply = deferred<void>();
+    api.on("DELETE", new RegExp(`^${base}/${batchId}/folders/`), async () => {
+      await reply.promise;
+      return jsonResponse(503, { error: { code: "database_unavailable", message: "数据库暂不可用" }, request_id: "r" });
+    });
+    await chooseFolder(user, [inFolder("Album/01.flac")]);
+    await user.click(await screen.findByRole("button", { name: /^上传 1 首/ }));
+    const cancel = await screen.findByRole("button", { name: "取消 Album" });
+    await waitFor(() => expect(backend.puts).toHaveLength(1));
+    await user.click(cancel);
+    expect(cancel.getAttribute("aria-busy")).toBe("true");
+    expect(screen.queryByText("已取消")).toBeNull();
+
+    reply.resolve();
+    expect(await screen.findByText("无法取消")).toBeTruthy();
+    expect(await screen.findByText("已上传 1 个文件夹 · 1 首，正在扫描")).toBeTruthy();
+    expect(backend.puts).toEqual(["Album/01.flac", "Album/01.flac"]);
+  });
+
+  it("取消的结果不明、服务端其实已经取消时，这个文件夹显示失败，还能再取消一次", async () => {
+    const { api, backend, user } = setup({ holdFirstPut: true, failFirstPut: true });
+    let cancels = 0;
+    api.on("DELETE", new RegExp(`^${base}/${batchId}/folders/`), () => {
+      cancels += 1;
+      return cancels === 1 ? jsonResponse(503, { error: { code: "database_unavailable", message: "数据库暂不可用" }, request_id: "r" }) : jsonResponse(200, {});
+    });
+    await chooseFolder(user, [inFolder("Album/01.flac")]);
+    await user.click(await screen.findByRole("button", { name: /^上传 1 首/ }));
+    await waitFor(() => expect(backend.puts).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: "取消 Album" }));
+    expect(await screen.findByText("1 个失败")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "重试 Album" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "取消 Album" }));
+    // 只有这一个文件夹：取消之后回到选择阶段。
+    expect(await screen.findByRole("button", { name: "选择文件夹" })).toBeTruthy();
+    expect(screen.queryByText("1 个失败")).toBeNull();
+    expect(cancels).toBe(2);
+  });
+
   it("最近上传显示目录、文件夹与零散文件数和结果", async () => {
     setup({
       recent: [
@@ -266,6 +314,6 @@ describe("曲库的上传标签页", () => {
     await screen.findByRole("button", { name: "登录" });
     expect(screen.queryByText("已上传 1 个文件夹 · 1 首，正在扫描")).toBeNull();
     expect(screen.queryByRole("region", { name: "提示" })).toBeNull();
-    expect(uploadQueue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null, batchId: null });
+    expect(uploadQueue.snapshot()).toMatchObject({ phase: "selecting", groups: [], rootId: null });
   });
 });

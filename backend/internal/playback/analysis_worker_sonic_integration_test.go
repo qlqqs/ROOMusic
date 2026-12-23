@@ -325,8 +325,8 @@ func TestAnalysisWorkerSonicReanalyzesLegacyTagsAndRefreshesIndex(t *testing.T) 
 		}
 	}
 	assertProgress(0)
-	if scores, err := service.TrackTags(ctx, id); err != nil || scores != nil {
-		t.Fatalf("旧行标签 = %v，错误 %v，期望无标签", scores, err)
+	if scores := sonicTestTagScore(t, service, id); scores != nil {
+		t.Fatalf("旧行标签 = %v，期望无标签", scores)
 	}
 	if got, err := service.Query(ctx, similar.Start{Kind: "track", ID: id}, 1); err != nil || !slices.Equal(got, []string{id}) {
 		t.Fatalf("旧行作为起点的结果 = %v，错误 %v，期望 %s", got, err, id)
@@ -353,9 +353,25 @@ func TestAnalysisWorkerSonicReanalyzesLegacyTagsAndRefreshesIndex(t *testing.T) 
 	}
 	sonicTestNextCandidate(t, worker, "")
 	assertProgress(1)
-	if scores, err := service.TrackTags(ctx, id); err != nil || len(scores) != 505 || scores["genre:Blues---Boogie Woogie"] != 128.0/255 {
-		t.Fatalf("同一索引重载后标签数 = %d，首个分数 = %g，错误 %v", len(scores), scores["genre:Blues---Boogie Woogie"], err)
+	if scores := sonicTestTagScore(t, service, id); len(scores) != 1 || scores[0] != 128.0/255 {
+		t.Fatalf("同一索引重载后首个标签分数 = %v", scores)
 	}
+}
+
+// sonicTestTagScore 按首个标签读出曲目分数；曲目没有标签时返回 nil。
+func sonicTestTagScore(t *testing.T, service *similar.Service, id string) []float64 {
+	t.Helper()
+	zero := 0.0
+	matches, err := service.TagMatches(t.Context(), []similar.TagCondition{{Key: "genre:Blues---Boogie Woogie", Min: &zero}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range matches {
+		if m.TrackID == id {
+			return m.Scores
+		}
+	}
+	return nil
 }
 
 func TestAnalysisWorkerSonicReanalyzesStaleSnapshotOrModel(t *testing.T) {

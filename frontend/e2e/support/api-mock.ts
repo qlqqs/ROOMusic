@@ -46,12 +46,10 @@ import {
   respondToExternalMatch,
   respondToMatchDismissal,
   respondToPluginCandidates,
-  respondToCurationUnmatched,
   respondToCancelRedoRun,
   respondToClearSuppression,
   respondToCurationBatch,
   respondToCurationBatches,
-  respondToCurationClassifications,
   respondToCurationProgress,
   respondToCurationSettings,
   respondToCurationSources,
@@ -59,9 +57,6 @@ import {
   respondToSetCurationSource,
   respondToSetCurationSourceKey,
   respondToSuppressions,
-  respondToAcceptException,
-  respondToDeclineException,
-  respondToCurationConflicts,
   respondToMatchSelection,
   respondToMatchResults,
   respondToRelaxedCounts,
@@ -611,7 +606,6 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     if (key === "POST /api/v1/admin/curation/redo-runs") return guarded(method, path, true, () => respondToStartRedoRun(mock.curation, body));
     const cancelRedo = /^\/api\/v1\/admin\/curation\/redo-runs\/([^/]+)\/cancel$/.exec(path);
     if (method === "POST" && cancelRedo !== null) return guarded(method, path, true, () => respondToCancelRedoRun(mock.curation, cancelRedo[1] ?? ""));
-    if (key === "GET /api/v1/admin/curation/classifications") return guarded(method, path, true, () => respondToCurationClassifications(mock.curation));
     if (key === "GET /api/v1/admin/curation/batches") return guarded(method, path, true, () => respondToCurationBatches(mock.curation, search));
     const curationBatch = /^\/api\/v1\/admin\/curation\/batches\/([^/]+)$/.exec(path);
     if (curationBatch !== null && method === "GET") return guarded(method, path, true, () => respondToCurationBatch(mock.curation, curationBatch[1] ?? ""));
@@ -619,8 +613,6 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     if (key === "GET /api/v1/admin/curation/suppressions") return guarded(method, path, true, () => respondToSuppressions(mock.curation, search));
     const curationMarker = /^\/api\/v1\/admin\/curation\/suppressions\/([^/]+)$/.exec(path);
     if (curationMarker !== null && method === "DELETE") return guarded(method, path, true, () => respondToClearSuppression(mock.curation, curationMarker[1] ?? ""));
-    if (key === "GET /api/v1/admin/curation/conflicts") return guarded(method, path, true, () => respondToCurationConflicts(mock.curation, search));
-    if (key === "GET /api/v1/admin/curation/unmatched") return guarded(method, path, true, () => respondToCurationUnmatched(mock.curation, search));
     const releaseCuration = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/(match-results|recheck|correction|adopt-names?|external-match(?:\/preview)?|plugin-candidates|match-dismissal)$/.exec(path);
     if (releaseCuration !== null) {
       const [, releaseId = "", action] = releaseCuration;
@@ -630,7 +622,7 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
       if (action === "match-results" && method === "GET") return guarded(method, path, true, () => respondToMatchResults(mock.curation, releaseId));
       if (action === "plugin-candidates" && method === "GET") return guarded(method, path, true, () => respondToPluginCandidates(mock.curation, releaseId, search));
       if ((action === "external-match" || action === "external-match/preview") && method === "POST") return guarded(method, path, true, () => respondToExternalMatch(mock.curation, releaseId, body, action.endsWith("/preview")));
-      if (action === "match-dismissal" && method === "POST") return guarded(method, path, true, () => respondToMatchDismissal(mock.curation, releaseId, body, "30000000-0000-4000-8000-0000000000d1"));
+      if (action === "match-dismissal" && method === "POST") return guarded(method, path, true, () => respondToMatchDismissal(mock.curation, releaseId, body));
       if (action === "recheck" && method === "POST") return guarded(method, path, true, () => ({ status: 202, body: null }));
       if (action === "correction" && method === "POST") return guarded(method, path, true, () => respondToCorrectionRefill(mock.curation, releaseId));
     }
@@ -643,11 +635,6 @@ export async function installApiMock(context: ApiMockContext, options: MockOptio
     if (key === "POST /api/v1/admin/curation/corrections/retry") return guarded(method, path, true, () => respondToCorrectionRetry(mock.curation));
     const matchSelection = /^\/api\/v1\/admin\/curation\/releases\/([^/]+)\/match-selection$/.exec(path);
     if (matchSelection !== null && method === "POST") return guarded(method, path, true, () => respondToMatchSelection(mock.curation, matchSelection[1] ?? "", body));
-    const curationException = /^\/api\/v1\/admin\/curation\/exceptions\/([^/]+)\/(accept|decline)$/.exec(path);
-    if (curationException !== null && method === "POST") {
-      const id = curationException[1] ?? "";
-      return guarded(method, path, true, () => (curationException[2] === "accept" ? respondToAcceptException(mock.curation, id) : respondToDeclineException(mock.curation, id)));
-    }
     if (key === "GET /api/v1/admin/curation/conversations") return guarded(method, path, true, () => respondToCurationConversations(mock.curation, search));
     if (key === "GET /api/v1/operations/groups") return guarded(method, path, true, () => respondToOperationGroups(mock.governance, search));
     if (key === "GET /api/v1/operations") return guarded(method, path, true, () => respondToOperations(mock.governance, search));

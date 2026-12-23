@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
-
-	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/curation/program"
 )
 
 func (q schedulerRequest) lastToolResult(t *testing.T) string {
@@ -25,19 +22,6 @@ func (q schedulerRequest) lastToolResult(t *testing.T) string {
 func schedulerCorrection(release string, revision int, field string, change any) map[string]any {
 	return map[string]any{"release_id": release, "expected_revision": revision, "changes": map[string]any{field: change},
 		"basis": map[string]string{"source": "external", "note": "合成发行资料"}}
-}
-
-func TestPostgreSQLCurationModelResolveMatchProgramChain(t *testing.T) {
-	f, clock := newJudgeProgramFixture(t, nil)
-	release, _, _ := f.matchFixture(t)
-	item := judgeFixtureItem(t, f, release, program.Candidate{ExternalID: f.remote.ID, Method: "tag_id"})
-	judgeFixtureAnswer(t, f, item, curation.JudgeAnswer{SelectedID: f.remote.ID})
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_work_states WHERE target_id=$1 AND needs_work AND result->'judge'->>'item_id'=$2`, release, item.ID)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND evidence->'judge'->>'selected_id'=$2`, item.ID, f.remote.ID)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM external_links WHERE object_id=$1`, release)
-	clock.advance(t, 0)
-	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`, release, f.remote.ID)
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_reviews`)
 }
 
 func TestPostgreSQL整理审查未采用即结项(t *testing.T) {
@@ -62,7 +46,7 @@ func TestPostgreSQLCurationModelReviewUnavailableBackoff(t *testing.T) {
 	f.next(t, false).keepName(t, item.ID, "保留原名")
 	modelWaitResolution(t, f, item.ID, "kept")
 	got := f.item(t, item.ID)
-	if got.NextAttemptAt != nil || got.ReviewRetries != 0 {
+	if got.NextAttemptAt != nil {
 		t.Fatalf("识别提交后产生了重审退避 %+v", got)
 	}
 	requireCurationRuleRequestCount(t, f, 1)
@@ -78,7 +62,7 @@ func TestPostgreSQLCurationModelReviewProviderCooldown(t *testing.T) {
 	request.fail <- schedulerHTTPFailure{status: 503, retryAfter: "90"}
 	schedulerWait(t, "主模型冷却时释放领取", func() bool { return f.item(t, item.ID).Status == "waiting_model" })
 	got := f.item(t, item.ID)
-	if got.Attempts != 0 || got.ReviewRetries != 0 || got.NextAttemptAt != nil {
+	if got.Attempts != 0 || got.NextAttemptAt != nil {
 		t.Fatalf("主模型 503 后的待定项 %+v", got)
 	}
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_plans WHERE conversation_id=$1`, conversation)

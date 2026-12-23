@@ -124,7 +124,8 @@ func TestPostgreSQLAttentionRefreshPages(t *testing.T) {
 				return
 			}
 			f.exec(t, "TRUNCATE attention_calls")
-			if !next() || !next() {
+			firstPage := next()
+			if !firstPage || !next() {
 				t.Fatal("重新启用关注项后应处理前两页")
 			}
 			attentionCallCount(t, f.db, 2, 1000)

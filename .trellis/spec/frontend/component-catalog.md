@@ -2,6 +2,13 @@
 
 从[组件规范](./component-guidelines.md)拆出：已实现的共用组件（M1a）、专辑组件（M1b）、受治理操作、收藏与歌单、歌词组件的约定；组件职责、Props、状态、可访问性、样式与测试等通用约定仍在组件规范。
 
+本主题分成几份，章节编号沿用拆分前的：
+
+| 文件 | 内容 |
+|---|---|
+| 本文件 | `shared/ui` 共用组件 |
+| [各功能](./component-catalog-features.md) | 专辑、受治理操作、收藏与歌单、歌词组件 |
+
 ## 已实现的共用组件与约定（M1a，`shared/ui`）
 
 `shared/ui` 只放至少两处使用、与策略无关的表现组件，样式用 CSS Modules 与 `styles/tokens.css` 的变量：
@@ -13,7 +20,7 @@
 | `LoadFailure`、`QueryFailure`（2026-12-03） | 区块没读到数据：占住内容的位置，居中写图标（连不上服务器用断云，其余用警示）、一句标题（默认“没有读到”，调用方给更具体的“没有读到 API 密钥”）、`describeFailure` 的原因、必带的“重试”（`onRetry` 返回 promise 时忙碌）与复制请求 ID 的按钮，`role="alert"`。页面、对话框与弹出层里“错误占据内容位置”的读取失败一律用它；已有旧数据时不用它。`QueryFailure` 在查询已失败时二选一：没有数据用 `LoadFailure`，有旧数据用行内 `FailureNotice` 加“重试”。写操作与提交的错误仍用 `FailureNotice` |
 | `Notice`、`FailureNotice` | 行内状态或错误，由图标与文字表达，颜色只做辅助：图标颜色与顶部弹出提示一致（说明 `--text-secondary`、成功 `--color-success`、警告与错误 `--color-warning`），不加深色描边或色条（2026-12-03）；错误 `role="alert"`，其余 `role="status"`；可附下一步操作；请求 ID 平时不显示：标题行尾一个复制图标按钮（`RequestIdButton`，读屏名“复制错误编号”）复制它，成功后两秒对勾与“已复制错误编号”；没有剪贴板（经 http 局域网地址打开）时点按钮在旁边显示编号并选中（2026-11-25），同时写进控制台。用于页面状态、对话框里的错误与加载失败；操作的结果改用顶部弹出提示（下一行） |
 | `ToastProvider`、`ToastViewport`、`useToast`、`useMutationToast`、`useResultToast`、`ToastButton`、`ToastAction` | 顶部居中的短时弹出提示（2026-11-29 起），操作的结果一律用它，不占页面位置。外观照 Sonner：380px 宽的一行，图标、文字（有标题时正文是淡色第二行）、按钮、关闭；按钮有两个及以上时另起一行靠右，正文不被挤成多行（2026-12-04）；第一个按钮实心深底（深色主题反过来），其后的按钮与链接是淡色文字，错误编号是“#”图标。最多三条，最新的在最前，旧的缩小叠在后面只露一条边，指针移上去或焦点进来整摞展开。成功与说明 4 秒（带下一步 8 秒）后消失，整摞展开时都不走时间，关闭按钮平时隐藏、指针移上来才出现；失败与警告不自动消失，关闭一直显示；同一 `key` 的新提示替换旧的。下一步按钮用 `ToastButton`（先关掉这条再做；在对话框的行内提示里按普通按钮显示），做完要把提示换成结果的按钮用 `ToastAction`；能撤销的修改带“撤销”（`UndoOperationButton` 直接撤这次操作，提示换成结果；选定候选、按编号或插件点名对应之后也带，写这个提示的组件随后会卸载时同样用它）。仍留在原处的：对话框里的失败、输入框旁的校验、描述当前状态的提示（上限、停用、待认领已不需要等）、只显示一次的内容（新令牌）与整页错误 |
-| `ConnectionPill`（`app/shell/connection-pill.tsx`，2026-12-03） | 顶部的连接胶囊，放在 `ToastViewport` 的 `top` 槽位（提示摞上方，同在浏览器顶层）：深底浅字的 32px 胶囊，和浅色的弹出提示一眼分开。断开超过 2 秒才出现；浏览器离线写“网络已断开”，不给重试；连不上服务器写“连不上服务器 · N 秒后重连”和“重试”（读屏名“重试连接”）；探测中写“正在重连”；恢复后成功色“已恢复连接”两秒。读屏由常驻的 `ConnectionAnnouncement` 按阶段播报一次，倒计时不播报 |
+| `useConnectionPill`（`app/shell/connection-pill.tsx`，2026-12-03） | 顶部的连接胶囊，放在 `ToastViewport` 的 `top` 槽位（提示摞上方，同在浏览器顶层）：深底浅字的 32px 胶囊，和浅色的弹出提示一眼分开。断开超过 2 秒才出现；浏览器离线写“网络已断开”，不给重试；连不上服务器写“连不上服务器 · N 秒后重连”和“重试”（读屏名“重试连接”）；探测中写“正在重连”；恢复后成功色“已恢复连接”两秒。读屏由常驻的 `ConnectionAnnouncement` 按阶段播报一次，倒计时不播报 |
 | `SecretField`（2026-11-29） | 密钥框：已保存、没填与更换是同一个框（宽 360px，`fill` 时占满行），切换时不跳。`saved` 给末四位时整个框是“更换{名字}”按钮，显示掩码、等宽的末四位与铅笔，读屏说明“已保存，末四位 …”；`saved` 为 null 时是密码输入框。`onSave` 给了才有 ✓（输入了内容才出现，Enter 同样），不给时用 `form` 把输入框挂到外面的表单；`onCancel` 给了才有 ✕“取消更换”（Esc 同样）；`onClear` 给了才有清除图标。状态切换时只在焦点原本在框里（或掉到 body）时移动焦点：进输入框、回到框上；不抢别处的焦点。密钥值只在调用方 state 里 |
 | `ProcessTable`、`ProcessRow`、`ProcessAction`（2026-11-29） | 全库处理表：四列对齐（图标、名称、现状、两列操作），行用 subgrid；`ProcessAction` 是一行的做法下拉加“开始”：`options` 第一项默认选中，按钮读屏名“开始{做法}”、悬停说明随选项变，选中项 `disabled` 时按钮停用（选项不停用），`busy`/`busyText` 写“正在…”。测试用 `test/process-action.ts` 的 `processStart(scope, 做法)` 选中并取按钮 |
 | `Button`、`TextField` | `Button` 有 `size: "md" | "sm"`（2026-12-03，sm 为 28px、触屏仍 44px 命中区）；链接要有按钮外观时用 `buttonClassName(variant, size)`。有主要 / 警示 / 次要 / 细框 / 只有图标五种外观（`primary | danger | secondary | outline | icon`；`danger` 是警示色的主要按钮，只用于不能撤销的确认，2026-12-08；`outline` 是中性细框的文字按钮，2026-11-29 起用于成排对齐的操作：全库处理表、暂停与继续），只有图标时必须给 `label`，用作 `aria-label`，也是悬停提示的文字（`tooltip` 可另给提示文字，如心形状态未读到时的说明）；不用原生 `title`（2026-11-08 起）；忙碌态不设 `disabled`（焦点留在按钮上），点击被忽略并设置 `aria-busy`，文案由调用方改成“正在…”；文字按钮也可以给 `tooltip`（2026-11-28）：悬停弹出一行说明按钮做什么，读屏经 `aria-describedby`（按钮外的 `hidden` 元素）读到同一句；给了 `tooltip` 的文字按钮停用时用 `aria-disabled` 而不是 `disabled`，点击被忽略、悬停仍能看到说明；`TextField` 的 label、说明与错误经 `aria-describedby` 关联，错误同时设置 `aria-invalid`；输入框外观来自 `Input`（下文），错误行是 `FieldError` |
@@ -70,7 +77,7 @@
   message（`describeFailure`），请求 ID 由 `Notice` 行尾的按钮复制。
 - 扫描阶段只在变化时经礼貌型 live region 播报一次，轮询得到相同阶段不重复播报。M5 ⑥ 起只有服务端给出的确定进度（`progress.percent_bp`）才显示百分比，
   前端不推算、不补动画；剩余时间（ETA）仍不做。
-- 扫描进度（M5 ⑥，`library/components/scan-progress.tsx` 用在曲库页的活动扫描，扫描详情的进度行在 `scan-flow.tsx`，概览状态行复用相同的进度计算函数）：只读的 `role="progressbar"`，名称“扫描进度”，`aria-valuemin=0`、
+- 扫描进度（M5 ⑥）：百分比与文字由 `library/scan-progress.ts` 换算，首页状态（`scan-summary.tsx`）与扫描详情的进度行（`scan-flow.tsx`）都画共用的 `Meter`，曲库页的扫描行（`scan-section.tsx`）与处理流程（`library-flow-steps.tsx`）只写百分比。`Meter` 是只读的 `role="progressbar"`，名称“扫描进度”，`aria-valuemin=0`、
   `aria-valuemax=100`、`aria-valuenow=floor(percent_bp/100)`（没有成功结束的扫描最多 99），`aria-valuetext` 写出当前目录与阶段、全局文件累计与整体百分比
   （如“第 2 / 共 3 个目录，读取标签，已处理 1,200 / 2,400 个文件，整体进度 42%”；计数时“正在数文件，已检查 1 / 3 个目录”，不把目录单位读成文件）。
   没有进度数据时进度条不给数值：运行中说“正在准备”，旧扫描不显示这一块。文件比计数时多时写“已处理 A 个文件（计数时 T 个）”，不写成 A / T。
@@ -100,37 +107,3 @@
 - 表格里每一行都重复的链接文字（“查看详情”）用 `VisuallyHidden` 补上对象（如开始时间），读屏的链接列表里能分辨是哪一行。
 - 原生 `<dialog>` 模态在最后一个可聚焦元素之后会把焦点交给浏览器界面或 `body`，不是严格的循环；测试断言“焦点始终在对话框内或
   在 `body` 上”，而不是要求严格循环。
-
-## 已实现的专辑组件（M1b，`features/catalog`）
-
-2026-11-14 起专辑页头（`AlbumHeader` 经 `Page header` 渲染、操作行与“更多”菜单）、版本标签、曲目行序号位播放与双击播放、`Cover variant="thumb"` 以[界面布局与交互约定](./interface-layout-guidelines.md)为准。
-
-| 组件 | 约定 |
-| --- | --- |
-| `Cover` | 正方形封面：详情保留裱边，网格卡片去掉卡纸边框、仅保留细线与圆角；不加滤镜，真实封面 `object-fit: contain` 不裁切；四态（加载中的同尺寸底色、已加载、没有封面的唱片图标占位、加载失败加“封面无法加载”）由 `data-state` 表达，占位里不排标题（标题就在旁边）；占位图标随封面缩放用列方向弹性盒里的百分比宽度，不给每个封面框开 `container-type`（2026-11-24 实测：收藏页一屏卡片加超长标题时首次绘制卡住约 5 秒）；`variant="card"` 是装饰（`alt=""`、懒加载、对读屏隐藏），`variant="detail"` 有替代文字（“《标题》封面”“《标题》没有封面”）并在失败后提供“重新加载封面”（换 `key` 重新挂载图片，浏览器重新发请求）。只引用同源的封面接口，不拉外部图片 |
-| `AlbumCard`、`AlbumGrid` | 卡片主体是一个 `Link`（里面没有按钮），可选 `renderPlay(group)` 在链接之外渲染播放键；精确指针悬停或键盘聚焦时显现，触屏不显示，由 app 组合播放逻辑，catalog 不导入 player；链接的可访问名称含标题与艺人，标题最多 3 行（`line-clamp`，完整文字仍在 DOM 里）；网格 `repeat(auto-fill, minmax(160px, 1fr))`；“N 个版本”只在 `release_count > 1` 时出现，单版本组没有版本字样 |
-| `AlbumFilters`、`AlbumListView` | `FilterField` 即时筛选（250ms，一次输入过程一条历史），清除后焦点回到输入框，字节超限在字段旁说明且不写地址；“需要关注”用 `FilterChip` 立即生效，排序用 `SortMenu`。结果数用 `aria-live="polite"`，“正在更新…”只给看得见的人；翻页时旧结果保持可见并标 `aria-busy`；点页码链接时滚到结果标题并聚焦 |
-| `AlbumDetailView` | 页面标题与 h1 取决于选中的版本，所以详情自己渲染 `Page`（路由组件不包 `Page`）；头部用组详情里的摘要先渲染，曲目区单独显示加载态；选中的版本读详情得到 404 时就地提示并给出办法，不影响页面其余部分 |
-| `AlbumHeader`、`VersionNav` | 头部是封面加概况：一行灰色小字、细竖线分隔、只写值（`ul[aria-label="概况"]`，每项带只给读屏的“年份：”等标签；年份未知不写，介质多于 1 张才写“N 张碟”，流派与总时长有才写，整张都是 CUE 分轨时最后写“CUE 分轨”，有一首曲目时长未知就不写总时长，总时长用 `formatSpokenDuration` 口语写法；窄屏换行时分隔线不出现在行首，2026-11-08 起）；版本导航是 `<nav aria-label="版本">` 里的链接，不是 ARIA 标签页，各版本标题不同时才附标题；生效中的默认版本带 `DefaultVersionTag`（M4，所有成员可见，自动选择时没有），标题旁的“对比版本”打开对比对话框 |
-| `VersionComparisonDialog`、`ComparisonTable`（M4） | `ModalDialog`，`min(980px, 100vw - 边距)`、最高 90vh，标题行 sticky、内容在对话框内部滚动，初始焦点在标题上；内容只在打开时挂载（打开后才请求）。“字段 × 版本”的真表格（显式 ARIA 角色），以第一列为基准：不同的格加金色下划线并带读屏文字“（与版本 1 不同）”，没有值写“—”加读屏的“没有记录”，有人工修正带 `ManualCorrectionTag`；行的取舍与文字在纯函数 `comparison.ts`（全空的行不出现，标题与专辑艺人只在不同时出现，音频格式写参数不写“最高音质”）；容器窄于 640px 时每个字段堆叠成“版本 N：值”；列头的“查看这个版本”关闭对话框并切换版本 |
-| `ReleaseMedia` | 一张介质时直接是 `<ol role="list">`，多于一张时每张一个 `<section aria-labelledby>`，三张及以上时顶部加跳到每一张的胶囊（`MediaJump`，2026-11-29 起：细框胶囊写“第 N 张”加曲数，读屏名是“第 N 张，12 首”；一行放不下横向滑动；吸在顶栏下面——宽屏贴主内容区顶边、窄屏让开顶栏——吸住时底边一条分隔线；标题已越过胶囊行的最后一张是当前项，金色浅底加粗、`aria-current="location"`，点了的那张滚到底也排不到顶时仍算当前；点击把焦点放到分段标题上并滚到胶囊行下面，不改地址），表头只在第一张出现；栏目按整个版本判断（`data-artist`、`data-composer`、`data-has-actions` 组合出 `--cols`，窄容器直接覆盖 `grid-template-columns`）：有曲目艺人与专辑艺人不同（或艺人有修正、补全标记）时才有“艺人”一栏，作曲一栏只写 `ownTrackCredits` 去掉页头共同署名后的作曲，整张都是 CUE 分轨（`allCueTracks`）时行内不标“CUE 分轨”（页头概况写一次）；窄容器没有第二行时标题跨两行居中；分段用 `content-visibility: auto`，占位高度只写块方向的 `contain-intrinsic-block-size`（简写 `contain-intrinsic-size` 带一个值会同时给宽度，窄屏上被跳过的分段有 480px 的固有宽度，整页横向溢出）；古典作品（⑧）：同一张介质里相邻且 `work.index` 相同的曲目由纯函数 `groupTracksByWork` 归成一项，渲染为作品小标题（作品名，右侧是组内总时长，任一首未知即未知）加嵌套的 `ol`（`aria-labelledby` 指向作品名），组内行只写 `work.movement ?? title`，其余照常；`work` 全为 null 时结构不变 |
-| `ReleaseFacts`、`EvidenceSection`、`FieldMarkTag` | 发行信息里没有值的条目不列出（发行日期只在比年份细时列，首发日期与发行日期相同时不列，地区写中文名）；来源图标 `FieldMarkTag`/`FieldLayerMark` 按接口的 `field_layers` 取显示层：人工修改（铅笔）、来自 MusicBrainz 等外部资料（地球）、模型修正（机器人）、程序推断（魔术棒），只有图标，文字在悬停提示与读屏名（`role="img"`），扫描值不标；专辑名的图标在 `h1` 外，标题的读屏名只是专辑名。“取值来历”是 `Disclosure`（折叠时不渲染内容，换版本用 `key` 回到折叠），内容见[界面布局](./interface-layout-guidelines.md)的专辑详情一节：`provenance-digest.ts` 把 `provenance` 归纳成对照行、外部补上的字段与一致项数（纯函数），两边只写值、不逐字标差异（2026-11-29 去掉 `TextDiff`），`EvidenceSourceButton` 是管理员按需读取的出处浮层 |
-| `ReleaseMedia` 的 `CreditsLine` | `sharedTrackCredits` 将版本内全部曲目共有的署名组上提至页头（至少两首，按细分或角色分组，以排序后的姓名集合比较，展示顺序沿用首曲）；`ownTrackCredits` 只保留未上提的组。曲目行署名写成“组名：名字、名字；组名：名字”，不加解释；有 `detail`（乐器或工种）的按细分成组，组名用 `creditDetailLabel`（已知键中文名，歌词或标签原写法原样），否则按角色、组名用 `creditRoleLabel`；组与名字都按接口顺序（后端按作词→作曲→编曲→指挥→演奏→制作人排好） |
-| `labels.ts` | 署名角色、署名细分、证据字段、来源、可信度、处理方式、原因码与归组方式的中文名；清单按后端当时的取值核对，**未知取值原样显示**，后端新增取值不会让页面出错（样本里出现过的取值都有中文名，由测试保证） |
-
-## 已实现的受治理操作组件（M3，`features/governance`）
-
-管理员的受治理写操作、元数据页与待认领页（M4 第三项）的组件约定已移到 [governance-components.md](./governance-components.md)（本文件接近 24 KB 的上限；内容原样搬移，之后的增补写在那里）。
-
-## 已实现的收藏与歌单组件（M5 ② ③，`features/personal`）
-
-心形、批量收藏状态范围、收藏页、歌单页、“添加到歌单…”对话框与各页共用的曲目行动作（`app/routes/track-actions.tsx`）的约定写在
-[personal-guidelines.md](./personal-guidelines.md)。
-
-## 已实现的歌词组件（M2b，`features/player`）
-
-| 组件 | 约定 |
-| --- | --- |
-| `LyricsPanel({ trackId })` | 自己取数（`useTrackLyrics`），经 `QueryContent` 呈现加载（普通文字）、失败（`FailureNotice` 加“重试”）、没有歌词（空态）、纯文本与同步五种状态；同步与纯文本子组件按曲目 `key` 重建，关闭跟随等局部状态不带到下一首；面板 `position: relative`，内部框架绝对铺满所在格，歌词再长也不撑高“封面 \| 歌词”那一行（窄于 760px 的单栏改为随内容增高、最高 60vh） |
-| 同步歌词 | `<ol role="list">`（`list-style: none` 会让部分读屏丢掉列表语义，所以显式写 role），每组一个 `<li>`，当前组 `aria-current="true"`，`data-state`（`past`、`active`、`upcoming`）驱动样式；媒体可拖动时每组是 `<button>`，用 roving tabindex（只有当前组可 Tab 到，方向键、Home、End 移动焦点），不可拖动时是普通文本，可滚动区域本身可聚焦（axe 的 `scrollable-region-focusable`）；可滚动区域用 `role="group"` 加名称，不再用第二个名为“歌词”的 `region`（axe 的 `landmark-unique`） |
-| 跟随滚动 | 目标位置由 `offsetTop` 相对滚动容器（容器必须 `position: relative`）计算，列表本身不能定位；只有用户输入事件（滚轮、触摸、滚动键、点滚动条）暂停跟随，不监听 `scroll`；`scrollTo`、`matchMedia` 在 jsdom 里没有实现，由 `test/setup.ts` 提供默认桩，需要断言的测试自己替换 |

@@ -4,9 +4,8 @@ import { mediaTextDecoder } from "../../../shared/api/media-text";
 import { fieldJSONDecoder, releaseDescriptionDecoder, releaseSummaryDecoder } from "../../catalog/api/decoders";
 import { artistRoles, artistSummaryDecoder } from "../../catalog/api/artist-summary";
 
-// 发行字段修正（M3）的响应解码。可修正的字段与后端 backend/internal/catalog/corrections.go 的 correctableFields 一致，
-// 顺序也是接口返回的顺序。后端新增可修正字段时，样本契约测试先失败，在这里补上才算确认前端已经知道。
-// 编辑发行信息里能改的字段：页面上显示的发行字段（封面另有入口）。顺序由接口给出。
+// 发行字段修正（M3）的响应解码。接口给出全部可修正字段（见 releaseManualFields），这里只列编辑页有控件的
+// （封面另有入口），其余的读到后略过；顺序由接口给出。
 export const CORRECTABLE_FIELDS = [
   "title",
   "album_title",
@@ -65,8 +64,8 @@ const correctionFieldDecoder = d.object({
   uncertain: d.boolean(),
 });
 
-const releaseManualFields = [...CORRECTABLE_FIELDS, "album_types", "release_date", "album_title", "media_type", "source_type", "country", "status", "packaging", "language", "script", "release_group_title", "first_release_date", "media_formats", "disc_ids", "artwork"] as const;
-const trackManualFields = ["title", "artist", "role_credits", "track_number", "disc_number", "duration_ms", "lyrics", "isrc", "artwork", "recording_title", "works"] as const;
+export const releaseManualFields = [...CORRECTABLE_FIELDS, "album_types", "release_date", "album_title", "media_type", "source_type", "country", "status", "packaging", "language", "script", "release_group_title", "first_release_date", "media_formats", "disc_ids", "artwork"] as const;
+export const trackManualFields = ["title", "artist", "role_credits", "track_number", "disc_number", "duration_ms", "lyrics", "isrc", "artwork", "recording_title", "works"] as const;
 const credit = d.object({ role: d.string(), name: d.string(), mbid: d.optional(d.string()) });
 const credits = d.array(credit, { max: d.unbounded });
 const work = d.object({ title: d.string(), mbid: d.optional(d.string()), credits });
@@ -165,13 +164,13 @@ const groupDefaultResultDecoder = d.object({
 
 // 核对问题（M4 第二项）：可以标记为已核对的四类问题，与后端 backend/internal/catalog/issue_review.go 的取值一致。
 export const REVIEWABLE_ISSUES = ["grouping", "missing_tracks", "source_type", "media_type", "unidentified", "correction_shelved", "artwork_unselected", "artwork_missing"] as const;
-const FIELD_ISSUE_KINDS = ["uncertain", "model_rejected", "model_unverified", "plugin_unverified"] as const;
+export const FIELD_ISSUE_KINDS = ["uncertain", "model_rejected", "model_unverified", "plugin_unverified"] as const;
 type FieldIssueKind = (typeof FIELD_ISSUE_KINDS)[number];
 export type ReviewableIssue = (typeof REVIEWABLE_ISSUES)[number] | `${FieldIssueKind}:${string}`;
-const issueKeyDecoder = d.string({
-  max: 128,
-  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|artwork_unselected|artwork_missing|(uncertain|model_rejected|model_unverified|plugin_unverified):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
-}) as d.Decoder<ReviewableIssue>;
+/** 对象级问题的键就是类别名；字段级是“种类:字段”，曲目字段是“种类:曲目编号:字段”。 */
+const issueKeyOf = (fieldKinds: readonly string[]) =>
+  d.string({ max: 128, pattern: new RegExp(`^(${REVIEWABLE_ISSUES.join("|")}|(${fieldKinds.join("|")}):([0-9a-f-]{36}:)?[a-z0-9_]+)$`) }) as d.Decoder<ReviewableIssue>;
+const issueKeyDecoder = issueKeyOf(FIELD_ISSUE_KINDS);
 
 // 核对或取消核对成功的响应：发行、问题、现在是否有核对、新的人工修改版本号与这次操作的 ID（撤销用）。
 const issueReviewResultDecoder = d.object({
@@ -190,7 +189,7 @@ const MAX_ISSUE_SIBLINGS = 20;
 const MAX_ISSUE_MISSING_TRACKS = 1000;
 const MAX_ISSUE_TEXT = 500; // 值、候选、原因码与来源路径，后端按 500 字节截断
 
-const ISSUE_STATUSES = ["open", "reviewed"] as const;
+export const ISSUE_STATUSES = ["open", "reviewed"] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 
 const fieldIssueCounts = {
@@ -248,12 +247,14 @@ const issuePageDecoder = d.object({
   }),
 });
 
+export const HANDLER_KINDS = ["user", "steward", "program", "model"] as const;
+
 /**
  * 处理者：人（带用户，查看者本人显示“你”）、管家、程序或模型（带模型名）。
  * 由操作的来源推出：网页是人，对话与 MCP 是管家，整理流程里模型修正是模型、其余是程序。待处理页、外部识别与核对共用。
  */
 export const handledByDecoder = d.object({
-  kind: d.oneOf(["user", "steward", "program", "model"] as const),
+  kind: d.oneOf(HANDLER_KINDS),
   user: d.nullable(d.object({ id: d.uuid(), username: d.string({ max: 200 }) })),
   model: d.nullable(d.string({ max: 200 })),
 });
@@ -397,19 +398,12 @@ const releaseArtworkResultDecoder = d.object({
   manual_ref: d.nullable(d.string({ min: 1, max: 200 })),
   artwork: d.nullable(d.object({ resource_id: d.string({ min: 1, max: 200 }), mime: d.string({ min: 1, max: 100 }), width: d.integer({ min: 1 }), height: d.integer({ min: 1 }) })),
 });
-// 外部来源正封面的预览（只读，管家用）：原图尺寸与缩小后的图片。
-const externalCoverDecoder = d.object({
-  width: d.integer({ min: 1 }),
-  height: d.integer({ min: 1 }),
-  mime: d.string({ min: 1, max: 100 }),
-  preview: d.string({ min: 1, max: Number.MAX_SAFE_INTEGER }),
-});
 
-// 操作记录（管理员）。type 是记录自己的类型；changes.kind 是前后状态按哪种类型解释（撤销记录与它所撤销的操作同类型）。
+// 操作记录（管理员）。type 是记录自己的类型，不认识的写成 other；changes.kind 是前后状态按哪种类型解释（撤销记录与它所撤销的操作同类型）。
 // 目标是发行的记录给 release、album 为 null，目标是专辑的记录反过来；目标已不存在时对应的一项也是 null；
 // 撤销记录与被撤销的记录互相指向（reverts、reverted_by）。
 const MAX_OPERATION_PAGE_ITEMS = 100;
-const OPERATION_TYPES = [
+export const OPERATION_TYPES = [
   "release_correction",
   "release_group_change",
   "release_group_default",
@@ -433,6 +427,9 @@ const OPERATION_TYPES = [
   "artist_candidate_ignore",
   "artist_external_artwork",
   "artist_external_bio",
+  "artist_manual_image",
+  "artist_manual_bio",
+  "artist_link",
   "release_external_description",
   "release_manual_description",
   "model_correction",
@@ -440,7 +437,6 @@ const OPERATION_TYPES = [
   "curation_match_dismissal",
   "verification_decision",
 ] as const;
-export type OperationType = (typeof OPERATION_TYPES)[number];
 
 const operationActorDecoder = d.object({ id: d.uuid(), username: d.string({ max: 200 }) });
 const operationReleaseDecoder = d.object({ id: d.uuid(), title: d.string(), group_id: d.uuid(), visible: d.boolean() });
@@ -530,6 +526,24 @@ const artistExternalBioChangesDecoder = d.object({
   lang: d.oneOf(["zh", "en"] as const),
   length: d.integer({ min: 1, max: 4000 }),
 });
+// 管理员设定的艺人图片与简介：前后各是当时的摘要，没有时为 null（首次设定、删除）；撤销记录的前后已经对调。
+const artistImageSummaryDecoder = d.nullable(d.object({
+  resource_id: d.string({ min: 1, max: 255 }),
+  mime: d.string({ min: 1, max: 100 }),
+  width: d.integer({ min: 1 }),
+  height: d.integer({ min: 1 }),
+}));
+const artistManualImageChangesDecoder = d.object({ kind: d.literal("artist_manual_image"), from: artistImageSummaryDecoder, to: artistImageSummaryDecoder });
+const artistBioSummaryDecoder = d.nullable(d.object({ lang: d.oneOf(["zh", "en"] as const), length: d.integer({ min: 1 }) }));
+const artistManualBioChangesDecoder = d.object({ kind: d.literal("artist_manual_bio"), from: artistBioSummaryDecoder, to: artistBioSummaryDecoder });
+// 管理员指定的外部艺人：links 是来源到外部编号；换了外部艺人时，原来自动补全的图片与简介一并移除，这里是数目。
+// 撤销记录带的是被撤销的那一条的内容（撤销就是解除匹配、恢复移除的资料）。
+const artistLinkChangesDecoder = d.object({
+  kind: d.literal("artist_link"),
+  links: d.record(d.string({ min: 1, max: 512 })),
+  removed_images: d.integer({ min: 0 }),
+  removed_bios: d.integer({ min: 0 }),
+});
 // 版本介绍：自动补全的带来源、外部编号与正文（撤销记录带被撤销的那一份）；管理员的带前后快照，没有时为 null（删除、首次填写）。
 const releaseExternalDescriptionChangesDecoder = d.object({
   kind: d.literal("release_external_description"),
@@ -552,6 +566,8 @@ const externalLyricsChangesDecoder = d.object({
   lyrics_kind: d.oneOf(["synced", "plain"] as const),
   lines: d.integer({ min: 1, max: 2000 }),
 });
+export const EXTERNAL_LINK_OBJECTS = ["release", "release_group", "release_group_match", "track", "artist"] as const;
+
 // 自动整理建立的外部对应（M7 C）：一次匹配是一条记录，含发行、配对上的曲目与必要时它所在的专辑；external 是外部发行的展示信息，按不可信文本显示。
 // 撤销记录带的是被撤销的那一条的内容（撤销就是去掉这些对应）。
 const externalLinkChangesDecoder = d.object({
@@ -564,7 +580,7 @@ const externalLinkChangesDecoder = d.object({
     d.object({
       // 艺人对应（M7 G）：程序层在匹配上的发行里把本地艺人对上外部艺人。
       // 发行组级对应（整理链 C）：只认定到外部专辑这一层，object_id 是这张本地发行。
-      object_type: d.oneOf(["release", "release_group", "release_group_match", "track", "artist"] as const),
+      object_type: d.oneOf(EXTERNAL_LINK_OBJECTS),
       object_id: d.uuid(),
       external_id: d.string({ min: 1, max: 128 }),
       external_group_id: d.optional(d.string({ min: 1, max: 128 })),
@@ -595,12 +611,8 @@ const issueReviewChangesDecoder = d.object({
   to: issueReviewStateDecoder,
 });
 
-// 认领里的核对键：对象级问题（含只属于旧版本文件的识别不了、修正搁置），以及字段级的“种类:字段”或“种类:曲目编号:字段”
-// （含历史上的 model_external_mismatch 与 model_rejected:model_output）。
-const claimIssueDecoder = d.string({
-  max: 128,
-  pattern: /^(grouping|missing_tracks|source_type|media_type|unidentified|correction_shelved|artwork_unselected|artwork_missing|(uncertain|model_rejected|model_unverified|plugin_unverified|model_external_mismatch):([0-9a-f-]{36}:)?[a-z0-9_]+)$/,
-}) as d.Decoder<ReviewableIssue>; // 历史核对里的 model_external_mismatch 键在类型上按字段级键处理
+// 认领里的核对键：另含历史核对留下的 model_external_mismatch（类型上按字段级键处理）。
+const claimIssueDecoder = issueKeyOf([...FIELD_ISSUE_KINDS, "model_external_mismatch"]);
 // 认领迁移的发行修正可以是编辑发行信息里的任何字段（含外部资料补上的那些，如 album_types、status）。
 const claimReleaseField = d.oneOf(releaseManualFields);
 const MAX_CLAIM_FIELDS = releaseManualFields.length;
@@ -657,11 +669,17 @@ const localModelGroupingChangesDecoder = d.object({
 // 按发行撤回其中一张时另记一条 model_correction_withdrawal（它自己不能再撤销）。
 const modelCorrectionChangesDecoder = d.object({ kind: d.literal("model_correction"), fields: d.integer({ min: 0 }) });
 const modelCorrectionWithdrawalChangesDecoder = d.object({ kind: d.literal("model_correction_withdrawal") });
-// 外部匹配冲突确认不对应：来源、当时的候选快照与理由（不可信文本）；撤销记录带的是被撤销的那一条的内容。
+// 确认不匹配外部信息：针对一个来源的带 source，依据是当时的匹配结果 snapshot_id（没有匹配结果时为空，改带文件摘要）；
+// 针对整张发行的 scope 是 release，source 与 snapshot_id 为空，另带一并确认的来源 sources（只核对了“未识别”时没有，reviewed 为真）。
+// 理由是不可信文本；撤销记录带的是被撤销的那一条的内容。
 const matchDismissalChangesDecoder = d.object({
   kind: d.literal("curation_match_dismissal"),
-  source: d.string({ min: 1, max: MAX_PROVIDER }),
-  snapshot_id: d.uuid(),
+  scope: d.optional(d.literal("release")),
+  source: d.string({ max: MAX_PROVIDER }),
+  sources: d.optional(d.array(d.string({ min: 1, max: MAX_PROVIDER }), { max: d.unbounded })),
+  snapshot_id: d.string({ max: 36 }),
+  file_digest: d.optional(d.string({ max: 64 })),
+  reviewed: d.optional(d.boolean()),
   reason: d.string({ max: 4000 }),
 });
 // 身份核对的结论：same 沿用关联或合并自己的记录，这里只有 different（记为不同）和 keep（保持现状）；理由是不可信文本。
@@ -689,79 +707,60 @@ const artistIgnoreChangesDecoder = d.object({ kind: d.literal("artist_candidate_
 const artistAliasAddChangesDecoder = d.object({ kind: d.literal("artist_alias_add"), name: d.string() });
 const artistAliasRemoveChangesDecoder = d.object({ kind: d.literal("artist_alias_remove"), name: d.string() });
 
-type OperationChanges =
-  | d.Infer<typeof artistMergeChangesDecoder>
-  | d.Infer<typeof artistSplitChangesDecoder>
-  | d.Infer<typeof artistRenameChangesDecoder>
-  | d.Infer<typeof artistAliasAddChangesDecoder>
-  | d.Infer<typeof artistAliasRemoveChangesDecoder>
-  | d.Infer<typeof artistIgnoreChangesDecoder>
-  | d.Infer<typeof correctionChangesDecoder>
-  | d.Infer<typeof autoCorrectionChangesDecoder>
-  | d.Infer<typeof trackCorrectionChangesDecoder>
-  | d.Infer<typeof trackAutoCorrectionChangesDecoder>
-  | d.Infer<typeof externalArtworkChangesDecoder>
-  | d.Infer<typeof externalLyricsChangesDecoder>
-  | d.Infer<typeof artistExternalArtworkChangesDecoder>
-  | d.Infer<typeof artistExternalBioChangesDecoder>
-  | d.Infer<typeof releaseExternalDescriptionChangesDecoder>
-  | d.Infer<typeof releaseManualDescriptionChangesDecoder>
-  | d.Infer<typeof externalLinkChangesDecoder>
-  | d.Infer<typeof groupChangesDecoder>
-  | d.Infer<typeof defaultChangesDecoder>
-  | d.Infer<typeof issueReviewChangesDecoder>
-  | d.Infer<typeof claimChangesDecoder>
-  | d.Infer<typeof releaseMergeChangesDecoder>
-  | d.Infer<typeof releaseAutoMergeChangesDecoder>
-  | d.Infer<typeof localModelGroupingChangesDecoder>
-  | d.Infer<typeof autoInvalidationChangesDecoder>
-  | d.Infer<typeof trackAutoInvalidationChangesDecoder>
-  | d.Infer<typeof modelCorrectionChangesDecoder>
-  | d.Infer<typeof modelCorrectionWithdrawalChangesDecoder>
-  | d.Infer<typeof matchDismissalChangesDecoder>
-  | d.Infer<typeof verificationDecisionChangesDecoder>;
-// 按 kind 选择解码器；未知的 kind 整体拒绝（后端新增操作类型时，样本契约测试先失败，在这里补上才算确认前端已经知道）。
-const operationChangesDecoder: d.Decoder<OperationChanges> = (input, path) => {
-  const kind = typeof input === "object" && input !== null && "kind" in input ? input.kind : undefined;
-  if (kind === "release_correction") return correctionChangesDecoder(input, path);
-  if (kind === "release_auto_correction") return autoCorrectionChangesDecoder(input, path);
-  if (kind === "track_correction") return trackCorrectionChangesDecoder(input, path);
-  if (kind === "track_auto_correction") return trackAutoCorrectionChangesDecoder(input, path);
-  if (kind === "release_auto_invalidation") return autoInvalidationChangesDecoder(input, path);
-  if (kind === "track_auto_invalidation") return trackAutoInvalidationChangesDecoder(input, path);
-  if (kind === "release_external_artwork") return externalArtworkChangesDecoder(input, path);
-  if (kind === "track_external_lyrics") return externalLyricsChangesDecoder(input, path);
-  if (kind === "artist_external_artwork") return artistExternalArtworkChangesDecoder(input, path);
-  if (kind === "artist_external_bio") return artistExternalBioChangesDecoder(input, path);
-  if (kind === "release_external_description") return releaseExternalDescriptionChangesDecoder(input, path);
-  if (kind === "release_manual_description") return releaseManualDescriptionChangesDecoder(input, path);
-  if (kind === "external_link") return externalLinkChangesDecoder(input, path);
-  if (kind === "release_group_change") return groupChangesDecoder(input, path);
-  if (kind === "release_group_default") return defaultChangesDecoder(input, path);
-  if (kind === "release_issue_review") return issueReviewChangesDecoder(input, path);
-  if (kind === "release_claim") return claimChangesDecoder(input, path);
-  if (kind === "release_merge") return releaseMergeChangesDecoder(input, path);
-  if (kind === "release_auto_merge") return releaseAutoMergeChangesDecoder(input, path);
-  if (kind === "local_model_grouping") return localModelGroupingChangesDecoder(input, path);
-  if (kind === "artist_merge") return artistMergeChangesDecoder(input, path);
-  if (kind === "artist_split") return artistSplitChangesDecoder(input, path);
-  if (kind === "artist_rename") return artistRenameChangesDecoder(input, path);
-  if (kind === "artist_alias_add") return artistAliasAddChangesDecoder(input, path);
-  if (kind === "artist_alias_remove") return artistAliasRemoveChangesDecoder(input, path);
-  if (kind === "artist_candidate_ignore") return artistIgnoreChangesDecoder(input, path);
-  if (kind === "model_correction") return modelCorrectionChangesDecoder(input, path);
-  if (kind === "model_correction_withdrawal") return modelCorrectionWithdrawalChangesDecoder(input, path);
-  if (kind === "curation_match_dismissal") return matchDismissalChangesDecoder(input, path);
-  if (kind === "verification_decision") return verificationDecisionChangesDecoder(input, path);
-  throw new d.DecodeError(`${path}.kind`, "不是已知的操作类型");
+// 改动按 kind 选解码器。kind 多数与操作类型同名；自动值作废（*_auto_invalidation）的记录类型仍是自动补全，只有改动另有 kind。
+const operationChangeDecoders = {
+  release_correction: correctionChangesDecoder,
+  release_auto_correction: autoCorrectionChangesDecoder,
+  track_correction: trackCorrectionChangesDecoder,
+  track_auto_correction: trackAutoCorrectionChangesDecoder,
+  release_auto_invalidation: autoInvalidationChangesDecoder,
+  track_auto_invalidation: trackAutoInvalidationChangesDecoder,
+  release_external_artwork: externalArtworkChangesDecoder,
+  track_external_lyrics: externalLyricsChangesDecoder,
+  artist_external_artwork: artistExternalArtworkChangesDecoder,
+  artist_external_bio: artistExternalBioChangesDecoder,
+  artist_manual_image: artistManualImageChangesDecoder,
+  artist_manual_bio: artistManualBioChangesDecoder,
+  artist_link: artistLinkChangesDecoder,
+  release_external_description: releaseExternalDescriptionChangesDecoder,
+  release_manual_description: releaseManualDescriptionChangesDecoder,
+  external_link: externalLinkChangesDecoder,
+  release_group_change: groupChangesDecoder,
+  release_group_default: defaultChangesDecoder,
+  release_issue_review: issueReviewChangesDecoder,
+  release_claim: claimChangesDecoder,
+  release_merge: releaseMergeChangesDecoder,
+  release_auto_merge: releaseAutoMergeChangesDecoder,
+  local_model_grouping: localModelGroupingChangesDecoder,
+  artist_merge: artistMergeChangesDecoder,
+  artist_split: artistSplitChangesDecoder,
+  artist_rename: artistRenameChangesDecoder,
+  artist_alias_add: artistAliasAddChangesDecoder,
+  artist_alias_remove: artistAliasRemoveChangesDecoder,
+  artist_candidate_ignore: artistIgnoreChangesDecoder,
+  model_correction: modelCorrectionChangesDecoder,
+  model_correction_withdrawal: modelCorrectionWithdrawalChangesDecoder,
+  curation_match_dismissal: matchDismissalChangesDecoder,
+  verification_decision: verificationDecisionChangesDecoder,
 };
+type OperationChangeDecoders = typeof operationChangeDecoders;
+type OperationChanges = { [Kind in keyof OperationChangeDecoders]: d.Infer<OperationChangeDecoders[Kind]> }[keyof OperationChangeDecoders];
+export const OPERATION_CHANGE_KINDS = Object.keys(operationChangeDecoders) as (keyof OperationChangeDecoders)[];
+const operationChangeKindDecoder = d.object({ kind: d.oneOfOrOther(OPERATION_CHANGE_KINDS) });
+// 不认识的 kind 给 null：界面把那一条写成“无法显示修改内容”，其余记录照常。
+const operationChangesDecoder: d.Decoder<OperationChanges | null> = (input, path) => {
+  const { kind } = operationChangeKindDecoder(input, path);
+  return kind === "other" ? null : operationChangeDecoders[kind](input, path);
+};
+
+export const OPERATION_SOURCES = ["chat", "mcp", "curation", "web"] as const;
 
 // 操作的来源（M6 C6）：经管家对话（确认方案后执行时带 plan_id，直接执行时没有）或 MCP 令牌；页面上的操作没有来源（null 或省略）。
 // C7：Steward 模式下审查批准后执行的项另带 review_id 与该项的审查结论 review_decision。
 // M7 A：后台自动整理的操作来源是 curation，带来源的种类（外部源或模型）、标识与依据的摘要；标识与依据按不可信文本显示。
 // web：页面上的外部编号点名（与管家共用写入，须带来源），显示上与没有来源的页面操作相同。
 const operationOriginDecoder = d.object({
-  source: d.oneOf(["chat", "mcp", "curation", "web"] as const),
+  source: d.oneOfOrOther(OPERATION_SOURCES),
   provider_kind: d.optional(d.nullable(d.oneOf(["source", "model"] as const))),
   provider: d.optional(d.nullable(d.string({ max: MAX_PROVIDER }))),
   basis: d.optional(d.nullable(d.string({ max: 500 }))),
@@ -776,7 +775,7 @@ const operationItemDecoder = d.object({
   origin: d.optional(d.nullable(operationOriginDecoder)),
   // 自动整理的批次（M7 A）；不属于任何批次的操作是 null。
   batch_id: d.optional(d.nullable(d.uuid())),
-  type: d.oneOf(OPERATION_TYPES),
+  type: d.oneOfOrOther(OPERATION_TYPES),
   created_at: d.timestamp(),
   actor: operationActorDecoder,
   release: d.nullable(operationReleaseDecoder),
@@ -800,6 +799,8 @@ const operationPageDecoder = d.object({
 // 专辑详情的修改记录按批合并（GET /operations/groups）：同一批的记录一组，没有批号的各自一组；field_summary 按字段汇总条数，
 // shown_count 是写入后页面确实显示新值的条数；组里只有一条时 item 是这条记录（走单条撤销），多条时为 null（整批撤销）。
 const MAX_OPERATION_GROUPS = 50;
+/** 一组里有几种操作时是 mixed。 */
+export const OPERATION_GROUP_TYPES = [...OPERATION_TYPES, "mixed"] as const;
 const operationGroupDecoder = d.object({
   batch_id: d.nullable(d.uuid()),
   release_id: d.optional(d.nullable(d.uuid())),
@@ -807,10 +808,10 @@ const operationGroupDecoder = d.object({
   earliest_at: d.timestamp(),
   actor: operationActorDecoder,
   origin: d.nullable(operationOriginDecoder),
-  type: d.oneOf([...OPERATION_TYPES, "mixed"] as const),
+  type: d.oneOfOrOther(OPERATION_GROUP_TYPES),
   count: d.integer({ min: 1 }),
   // 组内各操作类型与条数（条数多的在前）：一批里常混着几种，标题据此写。
-  types: d.optional(d.array(d.object({ type: d.oneOf(OPERATION_TYPES), count: d.integer({ min: 1 }) }), { max: 64 })),
+  types: d.optional(d.array(d.object({ type: d.oneOfOrOther(OPERATION_TYPES), count: d.integer({ min: 1 }) }), { max: 64 })),
   field_summary: d.array(d.object({ field: d.string({ min: 1, max: 64 }), target: d.oneOf(["release", "track"] as const), count: d.integer({ min: 0 }), shown_count: d.integer({ min: 0 }) }), { max: 200 }),
   revertable: d.boolean(),
   not_revertible_reason: d.nullable(d.string({ max: 200 })),
@@ -824,11 +825,13 @@ const batchRevertDecoder = d.object({
   next_cursor: d.nullable(d.string({ max: 500 })),
 });
 
+export const OPERATION_TARGETS = ["release", "release_group", "artist"] as const;
+
 // 撤销成功的响应：新的撤销记录、被撤销的记录、目标（发行或专辑）与目标新的人工修改版本号。
 const revertResultDecoder = d.object({
   operation_id: d.uuid(),
   reverts_operation_id: d.uuid(),
-  target_type: d.oneOf(["release", "release_group", "artist"] as const),
+  target_type: d.oneOf(OPERATION_TARGETS),
   target_id: d.uuid(),
   revision: d.integer({ min: 1 }),
 });
@@ -1137,16 +1140,20 @@ const webIdentityDecoder = d.object({
   note: d.string({ max: 4000 }),
   citations: d.array(d.object({ url: d.string({ max: 2048 }), title: d.string({ max: 1000 }) }), { max: 50 }),
 });
+export const VERIFICATION_KINDS = ["verify_artist_credit", "verify_artist_merge"] as const;
+export const VERIFICATION_STATES = ["undetermined", "shelved"] as const;
+export const VERIFICATION_RESOLUTIONS = ["same", "different", "kept", "already_linked", "stale"] as const;
+
 // 署名核对另带本地署名（local）与外部艺人（external），合并核对带双方署名 before/after；外部名字与理由是不可信文本。
 const verifyIdentityDecoder = d.object({
-  kind: d.oneOf(["verify_artist_credit", "verify_artist_merge"] as const),
+  kind: d.oneOf(VERIFICATION_KINDS),
   pending_item_id: d.uuid(),
   basis: d.optional(d.record(fieldJSONDecoder)),
   artist_a: d.optional(d.uuid()),
   artist_b: d.optional(d.uuid()),
   external_id: d.optional(d.string()),
   shelved_reason: d.optional(d.string()),
-  state: d.oneOf(["undetermined", "shelved"] as const),
+  state: d.oneOf(VERIFICATION_STATES),
   artists: d.array(identityNameDecoder, { max: 20 }),
   release: d.nullable(d.object({ id: d.uuid(), group_id: d.uuid(), title: d.string() })),
   local: d.optional(
@@ -1177,8 +1184,6 @@ const identityCandidateDecoder = d.object({
   identity: (raw: unknown, path: string) =>
     d.object({ kind: d.string({ max: 64 }) })(raw, path).kind === "resolve_artist_identity" ? webIdentityDecoder(raw, path) : verifyIdentityDecoder(raw, path),
 });
-export const ARTIST_CANDIDATE_KINDS = ["name", "same_external", "identity"] as const;
-export type ArtistCandidateKind = (typeof ARTIST_CANDIDATE_KINDS)[number];
 // 三类同一个接口，按行的 kind 选解码器；名字候选的旧样本没有 kind。
 export const candidateRowDecoder = (raw: unknown, path: string) => {
   const kind = d.object({ kind: d.optional(d.string({ max: 64 })) })(raw, path).kind;
@@ -1193,7 +1198,7 @@ const artistCandidatePageDecoder = d.object({
     page_size: d.integer({ min: 1, max: MAX_CANDIDATE_PAGE_ITEMS }),
     total: d.integer({ min: 0 }),
   }),
-  // 三类的待处理数，标签栏用。
+  // 三类的待处理数。
   summary: d.object({ name: d.integer({ min: 0 }), same_external: d.integer({ min: 0 }), identity: d.integer({ min: 0 }) }),
 });
 
@@ -1239,14 +1244,13 @@ export type ArtistIgnoreResultDTO = d.Infer<typeof ignoreResultDecoder>;
 export const decodeIdentityDecision = d.defineDecoder(d.object({ operation_ids: d.optional(d.array(d.uuid(), { max: 50 })) }));
 /** POST /admin/curation/verifications/{id}/decision：resolution 是落库的结论。 */
 export const decodeVerificationDecision = d.defineDecoder(
-  d.object({ operation_id: d.optional(d.uuid()), pending_item_id: d.uuid(), resolution: d.oneOf(["same", "different", "kept", "already_linked", "stale"] as const) }),
+  d.object({ operation_id: d.optional(d.uuid()), pending_item_id: d.uuid(), resolution: d.oneOf(VERIFICATION_RESOLUTIONS) }),
 );
 export type ArtistCandidateDTO = d.Infer<typeof artistCandidateDecoder>;
 export type SameExternalCandidateDTO = d.Infer<typeof sameExternalCandidateDecoder>;
 export type IdentityCandidateDTO = d.Infer<typeof identityCandidateDecoder>;
 export type WebIdentityDTO = d.Infer<typeof webIdentityDecoder>;
 export type VerifyIdentityDTO = d.Infer<typeof verifyIdentityDecoder>;
-export type ArtistCandidatePageDTO = d.Infer<typeof artistCandidatePageDecoder>;
 
 export const decodeCorrectionState = d.defineDecoder(correctionStateDecoder);
 export const decodeTrackCorrectionState = d.defineDecoder(trackCorrectionStateDecoder);
@@ -1262,7 +1266,6 @@ export const decodeReleaseArtworkResult = d.defineDecoder(releaseArtworkResultDe
 export const decodeReleaseDescriptionResult = d.defineDecoder(releaseDescriptionResultDecoder);
 // 管理员按语言读的版本介绍（编辑时切换语言用）：只取这种语言，没有时为 null。
 export const decodeReleaseDescriptionByLang = d.defineDecoder(d.object({ description: d.nullable(releaseDescriptionDecoder) }));
-export const decodeExternalCover = d.defineDecoder(externalCoverDecoder);
 export const decodeOperationPage = d.defineDecoder(operationPageDecoder);
 export const decodeOperationGroupPage = d.defineDecoder(operationGroupPageDecoder);
 export const decodeBatchRevert = d.defineDecoder(batchRevertDecoder);
@@ -1288,7 +1291,6 @@ export type GroupDefaultResultDTO = d.Infer<typeof groupDefaultResultDecoder>;
 export type IssueReviewResultDTO = d.Infer<typeof issueReviewResultDecoder>;
 export type IssueCountsDTO = d.Infer<typeof issueCountsDecoder>;
 export type IssueListItemDTO = d.Infer<typeof issueListItemDecoder>;
-export type IssuePageDTO = d.Infer<typeof issuePageDecoder>;
 export type IssueReviewDTO = d.Infer<typeof issueReviewDecoder>;
 export type FieldIssueDTO = d.Infer<typeof fieldIssueDecoder>;
 export type GroupingIssueDTO = d.Infer<typeof groupingIssueDecoder>;
@@ -1296,7 +1298,6 @@ export type MissingTrackDTO = d.Infer<typeof missingTrackDecoder>;
 export type MissingTracksIssueDTO = d.Infer<typeof missingTracksIssueDecoder>;
 /** POST /admin/curation/releases/{id}/correction：放回修正队列的目录数。 */
 export const decodeCorrectionRetry = d.defineDecoder(d.object({ count: d.integer({ min: 0 }) }));
-export type UnidentifiedIssueDTO = d.Infer<typeof unidentifiedIssueDecoder>;
 export type CorrectionShelvedIssueDTO = d.Infer<typeof correctionShelvedIssueDecoder>;
 export type ReleaseIssuesDTO = d.Infer<typeof releaseIssuesDecoder>;
 export type ReleaseAttachmentsDTO = d.Infer<typeof releaseAttachmentsDecoder>;
@@ -1313,7 +1314,6 @@ export type OperationPageDTO = d.Infer<typeof operationPageDecoder>;
 export type OperationChangesDTO = OperationChanges;
 export type RevertResultDTO = d.Infer<typeof revertResultDecoder>;
 export type ClaimEntryDTO = d.Infer<typeof claimEntryDecoder>;
-export type ClaimPageDTO = d.Infer<typeof claimPageDecoder>;
 export type ClaimDetailDTO = d.Infer<typeof claimDetailDecoder>;
 export type ClaimSuggestionDTO = d.Infer<typeof claimSuggestionDecoder>;
 export type ClaimHintsDTO = d.Infer<typeof claimHintsDecoder>;

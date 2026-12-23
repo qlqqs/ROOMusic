@@ -37,12 +37,24 @@ frontend/
     │   ├── scrobbling/             # 听歌同步：账号页的 Last.fm 与 ListenBrainz 连接、Last.fm 授权回调（?lastfm=callback 完成后替换地址）、管理员的 Last.fm 应用密钥对话框；合同见 backend/scrobbling-contracts.md
     │   ├── subsonic/               # 第三方客户端（Subsonic）：账号页的连接方式、确认密码与点唱机控制（可选播放区由 app/routes/account-page 从播放器设备算出，subsonic 不导入 player）、设置 › 第三方客户端的实例开关（管理员）
     │   ├── steward/                # 管家（M6 C3/C4）：访问令牌、管家卡片与整页对话、运行 store、设置页 Agent 栏目；轻量入口 index.ts 与按需加载的 chat.ts
+    │   ├── curation/               # 自动整理：设置、进度、批次、全库处理与外部来源对照
+    │   ├── inbox/                  # 待处理页：元数据、外部匹配、待认领、重复艺人合在一处
+    │   ├── background/             # 后台处理页的队列表；各项开关由各自的功能模块提供
+    │   ├── recommendations/        # 每日推荐的管理员设置；推荐的展示在 personal
+    │   ├── lan-devices/            # 局域网设备设置（管理员）
+    │   ├── network/                # 出站代理设置（管理员）
+    │   ├── insights/               # 匿名统计与“关于”
+    │   ├── system/                 # 备份、运行版本、新版本检查与诊断信息
+    │   ├── tagwriteback/           # 写入文件标签：专辑页、列表与全库的写入和恢复
     │   ├── governance/             # 受治理操作（M3，管理员）：编辑发行信息、调整归组、设定默认版本（M4）、撤销、操作记录页与专辑详情的“修改记录”
     │   └── catalog/                # 专辑：列表（M1b）、详情（M1b）、封面、证据展示、默认版本标签与版本对比（M4），以及概览的计数（M1a）
     ├── shared/
     │   ├── api/                    # 请求、错误分类、解码原语、错误信封、重试策略、失败文案
     │   ├── ui/                     # 无策略的表现组件
+    │   ├── i18n/                   # 界面语言、词条与按语言的格式化器
+    │   ├── diagnostics/            # 页面诊断：请求、错误、操作轨迹与环境的采集，管家下发的现场只读检查
     │   └── lib/                    # 与领域无关的小机制：幂等键与请求 ID、时间、数字、类名、页面标题、页码解析与越界规范化
+    ├── assets/                     # 随应用打包的图片
     ├── styles/                     # tokens.css、base.css、fonts.ts
     └── test/                       # 测试共用基础设施：渲染、替身后端、样本读取、受控通道；专辑数据与接口行为（catalog-data.ts）、受治理操作的接口行为（governance-data.ts）
 ```
@@ -69,36 +81,32 @@ Vitest 的替身（`fake-catalog.ts`、`fake-governance.ts`）与 Playwright 的
 所以 e2e 只能导入这类纯模块（不能导入 vitest、`*.module.css` 或会连带导入它们的应用代码；各 feature 的 `api/decoders.ts` 只依赖 `shared/api`，真实服务用例可以直接导入）。
 一个 feature 的解码器要复用另一个的解码器时，直接取对方的 `api/decoders` 模块（governance 取 catalog 的版本摘要解码器）：公开入口会连带导入组件与样式。
 
-M1b 的 `features/catalog/` 实际布局（只列与 library 不同的部分）：
+`features/catalog/` 的布局（只列与 library 不同的部分）：
 
 ```text
 features/catalog/
-├── album-search.ts                 # 列表与详情的 URL 参数校验与规范化（纯函数）、从 history state 取返回列表的参数
-├── labels.ts                       # 署名与证据词表的中文名，未知值原样显示
-├── format.ts                       # 卡片摘要、时长、介质标题、署名文字、发行信息条目
-├── comparison.ts                   # 版本对比表的行、差异与格式文字（M4，纯函数）
-├── api/                            # decoders.ts（含样本往返与上限）、endpoints.ts（列表、组、版本、证据、对比、封面地址）
-├── hooks/                          # use-album-page、use-album、use-release、use-release-evidence、use-release-comparison（M4）、use-library-totals
-└── components/                     # cover、album-card/grid/filters/list-view、album-detail-view、album-header、version-nav、release-media/facts、evidence-section、library-summary、
-                                    # default-version-tag、version-comparison-dialog、comparison-table（M4）
+├── album-search.ts、song-search.ts  # 专辑与歌曲列表的 URL 参数校验与规范化、从 history state 取返回列表的参数（纯函数）
+├── labels.ts                       # 署名与证据词表的文案，未知值原样显示
+├── format.ts、track-credits.ts     # 卡片摘要、时长、介质标题、署名文字、发行信息条目
+├── comparison.ts                   # 版本对比表的行、差异与格式文字（纯函数）
+├── provenance-digest.ts            # 字段来源对照：各层的值与正在显示的那一层（纯函数）
+├── api/                            # decoders.ts、artist-summary.ts、track-summary.ts（含样本往返与上限）、endpoints.ts、songs/（歌曲列表）
+├── hooks/                          # 专辑页、版本、证据、对比、歌曲列表与总数的查询
+└── components/                     # 封面、专辑卡片与网格、筛选、专辑详情、版本切换与对比、发行资料与曲目、证据、歌曲列表
 ```
 
-M3 的 `features/governance/` 实际布局（只列与 library 不同的部分）：
+`features/governance/` 的布局（只列与 library 不同的部分）：
 
 ```text
 features/governance/
-├── labels.ts、field-draft.ts       # 可修正字段的中文名与取值显示；编辑对话框的草稿模型（只记动过的字段，规划要提交的修改与校验）
+├── labels.ts、field-draft.ts       # 可修正字段的名称与取值显示；编辑对话框的草稿模型（只记动过的字段，规划要提交的修改与校验）
 ├── change-summary.ts               # 操作记录的类型名、改动逐行描述、撤销前的“会改回什么”预览、不能撤销的原因（纯函数）
+├── operation-ledger.ts             # 操作记录按日分组，同一页里的撤销并进被撤销的记录（纯函数）
 ├── operations-search.ts            # 操作记录页的 URL 参数校验与规范化（纯函数）
-├── issues-search.ts、issue-text.ts # 问题页的 URL 参数（status、category、page、release）；类别名与每行的数目文字（M4，纯函数）
-├── claims-search.ts、claim-text.ts # 待认领页的 URL 参数（page、release、target）；留着的修改、位置、理由与预览每项的文字（M4 第三项，纯函数）
-├── api/                            # decoders.ts（含样本往返）、endpoints.ts（修正、归组、默认版本、问题与核对、认领、撤销、操作记录）
-├── hooks/                          # use-release-commands（命令状态机）、use-release-corrections、use-operations、use-revert-flow（撤销对话框的开合与焦点兜底）、
-│                                   # use-issues（问题列表与版本的问题）、use-claims（待认领列表、详情、预览与提示）、use-container-wide（问题页与待认领页的两栏与顺序导航）
-└── components/                     # edit-release-dialog、join-album-dialog、detach-album-dialog、release-admin-actions、release-command-notice、
-                                    # operation-list、revert-operation-dialog、operations-view（操作记录页内容）、release-history（专辑详情的“修改记录”）、
-                                    # issues-view、issue-list、release-issues-detail、issue-actions（元数据页，M4）、
-                                    # claims-view、claim-list、claim-detail、claim-target-picker、claim-preview（待认领页，M4 第三项）
+├── claim-text.ts                   # 认领：留着的修改、位置、理由与预览每项的文字（纯函数）
+├── api/                            # decoders.ts（含样本往返）、endpoints.ts
+├── hooks/                          # 发行与艺人的命令状态机、修正、版本的问题、认领、合并预览、操作记录、撤销对话框的开合与焦点兜底
+└── components/                     # 编辑、归组、合并、认领、艺人改名与拆分、操作记录与撤销、专辑详情的“修改记录”；待处理页的认领与艺人两栏由 inbox 从这里的公开入口引用
 ```
 
 ## 归属
@@ -128,7 +136,7 @@ features/governance/
   这些详情组件由 inbox 的“待处理”页组合，governance 自己不再有列表页。
   只读的默认版本标签与版本对比（所有成员可见）在 catalog；问题页用的证据字段与原因码的中文名由 catalog 公开。
   它导入 catalog 的公开合同（封面、专辑艺人的显示规则、专辑搜索与专辑详情的读取），**catalog 从不导入 governance**：专辑详情里的管理员区块由 app 经插槽
-  （`renderAdminActions`、`renderAdminSections`）传给 catalog 的详情视图；写操作之后刷新什么缓存、版本换了专辑组之后导航到哪里，由 app 提供给命令 hook，
+  （`renderReleaseActions`、`renderAdminSections`、`renderCoverAction` 等）传给 catalog 的详情视图；写操作之后刷新什么缓存、版本换了专辑组之后导航到哪里，由 app 提供给命令 hook，
   governance 不知道别的 feature 的查询键，也不依赖路由的页面。
 - `inbox`（2026-12-04）拥有管理员的“待处理”页（`/inbox`）：汇总接口的解码器、查询键与 URL 校验（`inbox-search.ts`），列表（一个对象一行，行尾按类别的图标与数目）与按对象种类的详情窗格。
   原元数据、外部匹配、待认领、重复艺人四页合在这里。详情由 curation（外部来源对照、已处理里的放宽匹配与模型修正、批量撤销）与 governance（字段、归组、缺失曲目、修正搁置、认领、艺人候选）的公开组件组成，
@@ -153,15 +161,13 @@ features/governance/
 
 ## Import Rules
 
-- `app` may compose feature public surfaces.
-- Features may import `shared` and a deliberately published contract from
-  another feature. They do not import another feature's private component, hook,
-  API endpoint, or state.
-- `shared` never imports `features` or `app`.
-- Feature-to-feature cycles are forbidden. Move orchestration to `app` or
-  publish a smaller typed contract.
-- Avoid deep relative imports across boundaries. A public entry is narrow; it is
-  not a barrel that re-exports the whole feature.
+前三条由 lint 检查：`frontend/eslint/module-boundaries.js`，规则名 `roomusic/module-boundaries`。它按解析后的真实路径判断，动态 `import()` 也管；测试与 `src/test/` 不受限。
+
+- 引用别的 feature，只能经它的 `index` 或 `api/decoders`。另外开放三个模块：catalog 的 `api/artist-summary`、`api/track-summary`（给别的解码器复用），steward 的 `chat`（按需加载）。需要的内容没有导出时，加到对方的 `index`。
+- feature 不引用 `app`：需要多个 feature 配合的流程放在 `app`。
+- `shared` 不引用 `app` 和 feature。几个 feature 都要用的通用函数放 `shared/lib`（如 `bytes.ts` 的 `utf8ByteLength`）。
+
+另外两条靠审查：feature 之间不能循环引用；公开入口保持窄，只导出别处真正用到的内容。
 
 ### 按需加载与 `sideEffects`（2026-11-15）
 

@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import { FilterField, SortMenu, type SortOption } from "../../../shared/ui";
-import { utf8ByteLength } from "../../auth";
+import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { MAX_SEARCH_BYTES, parseSearchText } from "../album-search";
 import { catalogMessages } from "../messages";
 import type { SongSearch, SongSort } from "../song-search";

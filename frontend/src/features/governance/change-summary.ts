@@ -13,6 +13,7 @@ export function operationOriginLabel(origin: OperationOriginDTO | null | undefin
   const m = messagesFor(governanceMessages);
   if (origin === null || origin === undefined || origin.source === "web") return null;
   if (origin.source === "mcp") return "MCP";
+  if (origin.source === "other") return m.originOther;
   if (origin.source === "curation") return origin.provider === null || origin.provider === undefined || origin.provider === "" ? m.curation : m.curationFrom(sourceName(origin.provider));
   const reviewed = origin.review_id !== null && origin.review_id !== undefined && (origin.review_decision ?? "approved") === "approved";
   if (reviewed) return m.stewardReviewed;
@@ -50,7 +51,53 @@ export function sourceName(source: string): string {
   return sourceNames[source] ?? (source.startsWith("plugin:") ? source.slice("plugin:".length) : source);
 }
 
-/** 记录自己的类型：修正、归组、默认版本、核对与认领按它改的东西命名；撤销记录写“撤销”，并说明撤销的是哪一类（记录坏了读不出改动时只写“撤销”）。 */
+type ChangeKind = OperationChangesDTO["kind"];
+
+/** 撤销记录的名称，按它撤销的改动写；新增一种改动时必须在这里补上。拆分艺人与撤回单张专辑的模型修正不能再撤销，只写“撤销”。 */
+const revertNames = {
+  release_correction: "rvCorrection",
+  release_auto_correction: "rvAuto",
+  track_correction: "rvTrack",
+  track_auto_correction: "rvTrackAuto",
+  release_auto_invalidation: "rvInvalidation",
+  track_auto_invalidation: "rvTrackInvalidation",
+  release_external_artwork: "rvArtwork",
+  track_external_lyrics: "rvLyrics",
+  artist_external_artwork: "rvArtistArtwork",
+  artist_external_bio: "rvArtistBio",
+  artist_manual_image: "rvArtistImage",
+  artist_manual_bio: "rvArtistBioEdit",
+  artist_link: "rvArtistLink",
+  release_external_description: "rvAlbumDescription",
+  release_manual_description: "rvDescriptionEdit",
+  external_link: "rvExternalLink",
+  release_group_change: "rvGroup",
+  release_group_default: "rvDefault",
+  release_issue_review: "rvReview",
+  release_claim: "rvClaim",
+  release_merge: "rvMerge",
+  release_auto_merge: "rvMerge",
+  local_model_grouping: "rvModelGrouping",
+  artist_merge: "rvArtistMerge",
+  artist_split: "rvGeneric",
+  artist_rename: "rvRename",
+  artist_alias_add: "rvAliasAdd",
+  artist_alias_remove: "rvAliasRemove",
+  artist_candidate_ignore: "rvIgnoreHint",
+  model_correction: "rvModelCorrection",
+  model_correction_withdrawal: "rvGeneric",
+  curation_match_dismissal: "rvDismissal",
+  verification_decision: "rvVerification",
+} as const satisfies Record<ChangeKind, string>;
+
+function revertLabel(changes: OperationChangesDTO | null): string {
+  const m = messagesFor(governanceMessages);
+  if (changes === null) return m.rvGeneric;
+  if (changes.kind === "artist_candidate_ignore" && !changes.ignored) return m.rvRestoreHint;
+  return m[revertNames[changes.kind]];
+}
+
+/** 记录自己的类型：修正、归组、默认版本、核对与认领按它改的东西命名；撤销记录写“撤销”，并说明撤销的是哪一类（读不出改动时只写“撤销”）；不认识的类型写“其他操作”。 */
 export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "changes">): string {
   const m = messagesFor(governanceMessages);
   switch (item.type) {
@@ -84,6 +131,12 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
       return m.opArtistArtwork;
     case "artist_external_bio":
       return m.opArtistBio;
+    case "artist_manual_image":
+      return item.changes?.kind === "artist_manual_image" && item.changes.to === null ? m.opArtistImageDelete : m.opArtistImageSet;
+    case "artist_manual_bio":
+      return item.changes?.kind === "artist_manual_bio" && item.changes.to === null ? m.opArtistBioDelete : m.opArtistBioEdit;
+    case "artist_link":
+      return m.opArtistLink;
     case "release_external_description":
       return m.opAlbumDescription;
     case "release_manual_description":
@@ -111,34 +164,9 @@ export function operationTypeLabel(item: Pick<OperationItemDTO, "type" | "change
     case "verification_decision":
       return item.changes?.kind === "verification_decision" && item.changes.verdict === "keep" ? m.opKeepCredit : m.opNotSame;
     case "revert":
-      if (item.changes?.kind === "release_correction") return m.rvCorrection;
-      if (item.changes?.kind === "release_group_change") return m.rvGroup;
-      if (item.changes?.kind === "release_group_default") return m.rvDefault;
-      if (item.changes?.kind === "release_issue_review") return m.rvReview;
-      if (item.changes?.kind === "release_claim") return m.rvClaim;
-      if (item.changes?.kind === "release_merge" || item.changes?.kind === "release_auto_merge") return m.rvMerge;
-      if (item.changes?.kind === "local_model_grouping") return m.rvModelGrouping;
-      if (item.changes?.kind === "model_correction") return m.rvModelCorrection;
-      if (item.changes?.kind === "release_auto_correction") return m.rvAuto;
-      if (item.changes?.kind === "track_correction") return m.rvTrack;
-      if (item.changes?.kind === "track_auto_correction") return m.rvTrackAuto;
-      if (item.changes?.kind === "release_auto_invalidation") return m.rvInvalidation;
-      if (item.changes?.kind === "track_auto_invalidation") return m.rvTrackInvalidation;
-      if (item.changes?.kind === "release_external_artwork") return m.rvArtwork;
-      if (item.changes?.kind === "track_external_lyrics") return m.rvLyrics;
-      if (item.changes?.kind === "artist_external_artwork") return m.rvArtistArtwork;
-      if (item.changes?.kind === "artist_external_bio") return m.rvArtistBio;
-      if (item.changes?.kind === "release_external_description") return m.rvAlbumDescription;
-      if (item.changes?.kind === "release_manual_description") return m.rvDescriptionEdit;
-      if (item.changes?.kind === "external_link") return m.rvExternalLink;
-      if (item.changes?.kind === "curation_match_dismissal") return m.rvDismissal;
-      if (item.changes?.kind === "verification_decision") return m.rvVerification;
-      if (item.changes?.kind === "artist_merge") return m.rvArtistMerge;
-      if (item.changes?.kind === "artist_rename") return m.rvRename;
-      if (item.changes?.kind === "artist_alias_add") return m.rvAliasAdd;
-      if (item.changes?.kind === "artist_alias_remove") return m.rvAliasRemove;
-      if (item.changes?.kind === "artist_candidate_ignore") return item.changes.ignored ? m.rvIgnoreHint : m.rvRestoreHint;
-      return m.rvGeneric;
+      return revertLabel(item.changes);
+    case "other":
+      return m.opOther;
   }
 }
 
@@ -201,8 +229,8 @@ function trackAutoText(auto: HistoryIntent | null, field: string): string {
   return auto.mode === "null" || auto.value === undefined ? m.leftBlank : displayValue(auto.value, field);
 }
 
-// 匹配依据的中文名：程序层的六种依据；以后新增的（如模型判断）按标识原样显示。
-const linkMethodLabels: Record<string, string> = {
+// 匹配依据的名称；不认识的依据写标识本身。
+const linkMethodLabels: Readonly<Record<string, string>> = {
   get tag_id() { return messagesFor(governanceMessages).linkTagId; },
   get barcode() { return messagesFor(governanceMessages).linkBarcode; },
   get catalog_number() { return messagesFor(governanceMessages).linkCatalog; },
@@ -211,6 +239,10 @@ const linkMethodLabels: Record<string, string> = {
   get acoustid() { return messagesFor(governanceMessages).linkAcoustid; },
   get search() { return messagesFor(governanceMessages).linkSearch; },
   get model() { return messagesFor(governanceMessages).linkModel; },
+  get album_structure() { return messagesFor(governanceMessages).linkAlbumStructure; },
+  get independent_review() { return messagesFor(governanceMessages).linkReview; },
+  get artist_credit() { return messagesFor(governanceMessages).linkArtistCredit; },
+  get split_credit() { return messagesFor(governanceMessages).linkSplitCredit; },
 };
 
 /** 外部发行的一行说明：《标题》— 艺人（年份 · 地区），空的部分不写。 */
@@ -219,6 +251,14 @@ function externalReleaseText(external: { title: string; artist: string; date: st
   const detail = [external.date.slice(0, 4), external.country].filter((part) => part !== "").join(" · ");
   const title = external.title === "" ? m.externalRelease : m.work(external.title);
   return m.externalReleaseText(title, external.artist, detail);
+}
+
+/** 模型归组的一句说明：几个文件归成几张专辑、几碟。每行是一个文件的归法。 */
+export function localGroupingText(rows: readonly { album?: unknown; disc?: unknown }[]): string {
+  const m = messagesFor(governanceMessages);
+  const albums = new Set(rows.map((row) => row.album)).size;
+  const discs = new Set(rows.map((row) => `${String(row.album)}/${String(row.disc)}`)).size;
+  return albums === 1 ? m.groupedOne(rows.length, discs) : m.groupedMany(rows.length, albums);
 }
 
 function sameValue(a: FieldJSON | null, b: FieldJSON | null): boolean {
@@ -275,7 +315,9 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
   }
   if (changes.kind === "model_correction_withdrawal") return [m.withdrawalNote];
   if (changes.kind === "curation_match_dismissal") {
-    return reverse ? [m.backToConflicts(sourceName(changes.source))] : [m.noCandidateMatched(sourceName(changes.source), changes.reason)];
+    const sources = (changes.source === "" ? (changes.sources ?? []) : [changes.source]).map(sourceName).join(m.listJoin);
+    if (sources === "") return [reverse ? m.backToPending : m.noExternalMatch(changes.reason)];
+    return [reverse ? m.backToConflicts(sources) : m.noCandidateMatched(sources, changes.reason)];
   }
   if (changes.kind === "verification_decision") {
     return reverse ? [m.backToIdentity] : [changes.reason];
@@ -283,10 +325,7 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
   // 模型归组：写出归成几张专辑、几碟；撤销（或分配为空）就是恢复为扫描时的归组，之后按目录重扫。
   if (changes.kind === "local_model_grouping") {
     const to = reverse ? changes.previous : changes.assignments;
-    if (to === null || to.length === 0) return [m.restoredScanGrouping];
-    const albums = new Set(to.map((row) => row.album)).size;
-    const discs = new Set(to.map((row) => `${row.album}/${row.disc}`)).size;
-    return [albums === 1 ? m.groupedOne(to.length, discs) : m.groupedMany(to.length, albums)];
+    return [to === null || to.length === 0 ? m.restoredScanGrouping : localGroupingText(to)];
   }
   // 发行整张并入（M7 H）：来源的碟接在这个版本后面；撤销时把碟还给来源，来源恢复为单独的发行。
   if (changes.kind === "release_merge" || changes.kind === "release_auto_merge") {
@@ -315,6 +354,24 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
   if (changes.kind === "artist_external_bio") {
     const what = m.bioWhat(changes.lang === "zh", changes.length, sourceName(changes.source));
     return [reverse ? m.removeAuto(what) : m.fillInJoined(what)];
+  }
+  if (changes.kind === "artist_manual_image") {
+    const [from, to] = reverse ? [changes.to, changes.from] : [changes.from, changes.to];
+    const size = (image: { width: number; height: number } | null) => (image === null ? "" : `${image.width}×${image.height}`);
+    if (to === null) return [m.artistImageDeleted(size(from))];
+    return [from === null ? m.artistImageSet(size(to)) : m.artistImageReplaced(size(from), size(to))];
+  }
+  if (changes.kind === "artist_manual_bio") {
+    const [from, to] = reverse ? [changes.to, changes.from] : [changes.from, changes.to];
+    const chinese = (to ?? from)?.lang === "zh";
+    if (to === null) return [m.artistBioDeleted(chinese, from?.length ?? 0)];
+    return [from === null ? m.artistBioWritten(chinese, to.length) : m.artistBioRewritten(chinese, from.length, to.length)];
+  }
+  if (changes.kind === "artist_link") {
+    const links = Object.entries(changes.links).map(([source, id]) => `${sourceName(source)} ${id}`).join(m.listJoin);
+    const media = [changes.removed_images === 0 ? null : m.imageCount(changes.removed_images), changes.removed_bios === 0 ? null : m.bioCount(changes.removed_bios)].filter((part) => part !== null).join(m.listJoin);
+    if (reverse) return [m.artistUnlinked(links), ...(media === "" ? [] : [m.alsoRestored(media)])];
+    return [m.artistLinked(links), ...(media === "" ? [] : [m.alsoRemoved(media)])];
   }
   if (changes.kind === "release_external_description") {
     const what = m.descriptionWhat(changes.lang === "zh", Array.from(changes.text).length, sourceName(changes.source));
@@ -357,15 +414,15 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
       return m.valueChange(label, displayValue(from.effective, field.field), displayValue(to.effective, field.field), to.auto === null ? m.autoCanceled : "");
     });
   }
-  // 自动值作废：依据的扫描值变了，显示回到新的扫描值；撤销是恢复自动值。
+  // 自动值作废：依据的扫描值变了，显示回到新的扫描值；撤销是恢复自动值（撤销记录的前后已经对调，所以按结果有没有自动值来写）。
   if (changes.kind === "release_auto_invalidation" || changes.kind === "track_auto_invalidation") {
     const prefix = changes.kind === "track_auto_invalidation" ? m.work(changes.track.title) : "";
     return changes.fields.map((field) => {
       const [from, to] = reverse ? [field.after, field.before] : [field.before, field.after];
       const label = `${prefix}${changes.kind === "track_auto_invalidation" ? trackFieldLabel(field.field) : releaseFieldLabel(field.field)}`;
-      const note = reverse ? m.restoreAuto : m.tagChanged;
-      if (sameValue(from.effective, to.effective)) return m.invalidatedSame(label);
-      return m.valueChange(label, displayValue(from.effective, field.field), displayValue(to.effective, field.field), note);
+      const restored = to.auto !== null;
+      if (sameValue(from.effective, to.effective)) return restored ? m.autoRestoredSame(label) : m.invalidatedSame(label);
+      return m.valueChange(label, displayValue(from.effective, field.field), displayValue(to.effective, field.field), restored ? m.restoreAuto : m.tagChanged);
     });
   }
   if (changes.kind === "release_auto_correction") {
@@ -385,22 +442,49 @@ function linesOf(changes: OperationChangesDTO | null, reverse: boolean): string[
   });
 }
 
+// 撤销记录里带的是被撤销的那一份内容、不分前后的改动。
+const undoneContentKinds: ReadonlySet<ChangeKind> = new Set([
+  "release_external_artwork",
+  "track_external_lyrics",
+  "artist_external_artwork",
+  "artist_external_bio",
+  "release_external_description",
+  "external_link",
+  "artist_link",
+  "release_merge",
+  "release_auto_merge",
+  "artist_merge",
+  "artist_rename",
+  "artist_alias_add",
+  "artist_alias_remove",
+  "artist_candidate_ignore",
+  "curation_match_dismissal",
+  "verification_decision",
+]);
+
 /**
- * 这条记录改了什么。撤销记录的前后状态与它撤销的操作相反，所以同样的写法读起来就是“恢复成了什么”。
- * 自动补的封面、歌词、外部对应与整张并入例外：它们的撤销记录带的是被撤销的那一份（不分前后），所以按记录的类型写成“去掉”或“恢复”。
+ * 这条记录改了什么。撤销记录的前后状态与它撤销的操作相反，所以同样的写法读起来就是“恢复成了什么”；
+ * 带着被撤销那一份内容的（undoneContentKinds）没有前后可换，按撤销写成“移除”“解除”或“恢复”。
  */
 export function changeLines(item: Pick<OperationItemDTO, "changes"> & Partial<Pick<OperationItemDTO, "type">>): string[] {
-  const kind = item.changes?.kind;
-  const removal =
-    item.type === "revert" &&
-    (kind === "release_external_artwork" || kind === "track_external_lyrics" || kind === "artist_external_artwork" || kind === "artist_external_bio" || kind === "release_external_description" || kind === "external_link" || kind === "release_merge" || kind === "release_auto_merge" || kind === "verification_decision");
-  return linesOf(item.changes, removal);
+  return linesOf(item.changes, item.type === "revert" && item.changes !== null && undoneContentKinds.has(item.changes.kind));
 }
 
 /** 撤销这条记录会把什么改回去：撤销前的确认对话框用它说明影响。 */
 export function revertLines(item: Pick<OperationItemDTO, "changes">): string[] {
   return linesOf(item.changes, true);
 }
+
+const artistEditTypes: ReadonlySet<OperationItemDTO["type"]> = new Set([
+  "artist_merge",
+  "artist_rename",
+  "artist_alias_add",
+  "artist_alias_remove",
+  "artist_candidate_ignore",
+  "artist_manual_image",
+  "artist_manual_bio",
+  "artist_link",
+]);
 
 /** 这条记录现在为什么不能撤销（可以撤销时是 null）：列表在“撤销”按钮的位置写出原因，不让用户猜。 */
 export function notRevertibleReason(item: Pick<OperationItemDTO, "type" | "revertible" | "reverted_by" | "release" | "album">): string | null {
@@ -410,8 +494,9 @@ export function notRevertibleReason(item: Pick<OperationItemDTO, "type" | "rever
   // 拆分不可撤销（M7 G）：它就是纠正错误合并的手段，需要时再合并。
   if (item.type === "artist_split") return m.stCanRemerge;
   if (item.reverted_by !== null) return m.stReverted;
-  // 合并、改名、忽略候选可以撤销（M7 G）：撤不了是这位艺人之后又有修改（倒序撤销更晚的那些之后就能撤）。
-  if (item.type === "artist_merge" || item.type === "artist_rename" || item.type === "artist_alias_add" || item.type === "artist_alias_remove" || item.type === "artist_candidate_ignore") return m.stChangedLater;
+  if (item.type === "other") return m.cannotUndo;
+  // 艺人的合并、改名、别名、忽略候选、图片、简介与外部匹配：撤不了是这位艺人之后又有修改（倒序撤销更晚的那些之后就能撤）。
+  if (artistEditTypes.has(item.type)) return m.stChangedLater;
   // 自动补全的撤销不看专辑是否可见，也不受之后的人工修改影响：撤不了只可能是同一个字段又被更晚的自动整理改写了。
   if (item.type === "release_auto_correction" || item.type === "track_auto_correction") return m.stRewrittenByCuration;
   // 曲目的人工修改：撤不了是这首曲目之后又被修改过，或已经不在库里。

@@ -650,7 +650,8 @@ func (p *airplayOutput) updateControls() error {
 
 func (p *airplayOutput) updateVolume(ctx context.Context) error {
 	if level, ok := p.manager.zones.ManagedOutputVolume(p.actor.ID, p.sessionID); ok && (p.volumeSent == nil || *p.volumeSent != level) {
-		if err := p.sender.SetVolume(ctx, level, level == 0); err != nil {
+		// 被拒的值也记成已发送，同一个值不再重试。
+		if err := p.sender.SetVolume(ctx, level, level == 0); err != nil && !airplay.VolumeRejected(p.manager.logger, p.receiver.Key, err) {
 			return err
 		}
 		p.volumeSent = &level

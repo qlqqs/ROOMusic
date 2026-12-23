@@ -54,17 +54,22 @@ function noteOf(ended: Ended, hasSteps: boolean): Note | null {
       return { tone: "warning", title: m.notSent, detail: describeFailure(ended.failure, { context: "write", messages: requestMessages }).message };
     case "done": {
       const end = ended.end;
+      // 没有 reason：运行中存储失败（合同第 5 节）。
+      if (end.reason === undefined) return { tone: "warning", title: m.saveError, detail: saved || undefined, action: "retry" };
       switch (end.reason) {
         case "completed":
         case "awaiting_confirmation":
         case "awaiting_answer":
         case "review_unavailable":
-          // 等用户确认方案，或审查不可用（C7）：方案与审查的区块写明了下一步，不另加说明。
+        case "other":
+          // 等用户确认方案，或审查不可用（C7）：方案与审查的区块写明了下一步，不另加说明。前端不认识的原因也按普通结束处理。
           return null;
         case "cancelled":
           return { tone: "calm", title: m.stopped };
         case "curation_stopped":
           return { tone: "calm", title: m.curationStopped, detail: m.curationStoppedDetail };
+        case "item_limit":
+          return { tone: "calm", title: m.itemLimit };
         case "step_limit":
           // 上限由服务端给出（后台整理可能另有上限），没有时不写这一句。
           return { tone: "warning", title: m.stepLimit, ...(end.step_limit === undefined ? {} : { detail: m.stepLimitDetail(end.step_limit) }), action: "continue" };
@@ -82,9 +87,6 @@ function noteOf(ended: Ended, hasSteps: boolean): Note | null {
         }
         case "internal_error":
           return { tone: "warning", title: m.internalError, detail: saved || undefined, action: "retry" };
-        default:
-          // 没有 reason：运行中存储失败（合同第 5 节）。
-          return { tone: "warning", title: m.saveError, detail: saved || undefined, action: "retry" };
       }
     }
   }

@@ -38,9 +38,13 @@ func (g *airplayGroup) broadcast(job airplayJob) {
 	}
 }
 
-func airplayMemberVolume(m zones.GroupMember) airplayJob {
+// memberVolume 与主输出用同一判断：成员拒绝调音量只记日志，不让它掉出组。
+func (g *airplayGroup) memberVolume(m zones.GroupMember) airplayJob {
 	return func(ctx context.Context, s airplayGroupSender) error {
-		return s.SetVolume(ctx, m.Volume, m.Muted)
+		if err := s.SetVolume(ctx, m.Volume, m.Muted); err != nil && !airplay.VolumeRejected(g.logger, m.UDN, err) {
+			return err
+		}
+		return nil
 	}
 }
 
@@ -102,7 +106,7 @@ func (g *airplayGroup) reconcile(roster []zones.GroupMember, newStream bool) {
 			cfg := g.config
 			g.workers.Go(func() { g.runMember(ctx, m, row, cfg) })
 		} else if !row.Fixed && !row.VolumeDisplayOnly && (previous.VolumeDisplayOnly || previous.Volume != row.Volume || previous.Muted != row.Muted) {
-			job := airplayMemberVolume(row)
+			job := g.memberVolume(row)
 			if m.jobs != nil && m.opening {
 				g.prepare(m, job)
 			} else {
@@ -180,7 +184,7 @@ func (g *airplayGroup) runMember(ctx context.Context, m *airplayPeer, row zones.
 			break
 		}
 		if !row.Fixed && !row.VolumeDisplayOnly {
-			if err = airplayMemberVolume(row)(run, sender); err != nil {
+			if err = g.memberVolume(row)(run, sender); err != nil {
 				sender.Close()
 				break
 			}
@@ -277,7 +281,7 @@ func (g *airplayGroup) onMember(e airplayMemberEvent, paused bool) error {
 				row := m.GroupMember
 				g.prepare(m, func(ctx context.Context, s airplayGroupSender) error {
 					if volumeChanged {
-						if err := airplayMemberVolume(row)(ctx, s); err != nil {
+						if err := g.memberVolume(row)(ctx, s); err != nil {
 							return err
 						}
 					}

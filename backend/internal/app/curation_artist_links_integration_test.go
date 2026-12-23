@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 	"time"
@@ -88,8 +89,19 @@ func TestPostgreSQLCurationArtistLinks(t *testing.T) {
 		f.assertCount(t, 0, `SELECT count(*) FROM external_links WHERE object_type='artist' AND object_id=$1`, artistIDByName(t, f, "Artist A"))
 		f.assertCount(t, 1, `SELECT count(*) FROM external_links WHERE object_type='artist' AND object_id=$1 AND external_id=$2`, artistIDByName(t, f, "外部艺人"), r.Artists[0].ArtistID)
 		state := f.stateFor(t, "release", f.a)
-		proposals, err := f.writer.OpenArtistCreditProposals(t.Context(), f.a, state.IdentityDigest)
+		rows, err := f.application.database.QueryContext(t.Context(), `SELECT evidence FROM curation_artist_credit_proposals
+ WHERE release_id=$1 AND identity_digest=$2 AND status='open' ORDER BY id`, f.a, state.IdentityDigest)
 		requireCurationOK(t, err)
+		var proposals []curation.ArtistCreditProposal
+		for rows.Next() {
+			var raw []byte
+			requireCurationOK(t, rows.Scan(&raw))
+			var p curation.ArtistCreditProposal
+			requireCurationOK(t, json.Unmarshal(raw, &p))
+			proposals = append(proposals, p)
+		}
+		requireCurationOK(t, rows.Err())
+		requireCurationOK(t, rows.Close())
 		if len(proposals) != 1 {
 			t.Fatalf("发行异名应保存一条候选修改，得到 %+v", proposals)
 		}

@@ -402,8 +402,8 @@ func TestAlbumISRCUnrelatedCandidates(t *testing.T) {
 				return
 			}
 			if got.Release != nil || got.GroupID != "" || len(got.Pairs) != 0 ||
-				out.match.Route != "" || len(out.trackRequests) != 0 || len(out.resultConflicts()) != 0 {
-				t.Fatalf("异名未匹配不应留下待办、冲突或新对应，识别结果 %+v，曲目写入 %+v", out.match, out.trackRequests)
+				len(out.trackRequests) != 0 || len(out.resultConflicts()) != 0 {
+				t.Fatalf("异名未匹配不应留下冲突或新对应，识别结果 %+v，曲目写入 %+v", out.match, out.trackRequests)
 			}
 			var saved struct {
 				Snapshot MatchSnapshot `json:"match_snapshot"`

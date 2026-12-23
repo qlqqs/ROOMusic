@@ -35,6 +35,14 @@ type session struct {
 	state                     string
 	seconds, offset           float64
 	started                   time.Time
+	// 播完的当前流；下一条流断开时退回这里。
+	finished struct {
+		seq     *int64
+		path    string
+		seconds float64
+	}
+	// 启动或加载被拒后到点再加载，到点前不加载。
+	retry <-chan time.Time
 }
 
 var errTaken = errors.New("Cast 输出已被接管")
@@ -120,6 +128,9 @@ func (s *session) run(sub *zones.Subscription) error {
 			}
 		case e := <-s.client.Events():
 			err = s.event(e)
+		case <-s.retry:
+			s.retry = nil
+			err = s.apply()
 		case <-ticker.C:
 			if !s.Online() {
 				return nil
@@ -216,11 +227,12 @@ func (s *session) receiver(e castv2.Event, launch bool) error {
 
 func (s *session) apply() error {
 	if v, ok := s.Zones.ManagedOutputVolume(s.UserID, s.SessionID); ok && s.volume.ControlType != "fixed" && (s.sentVolume == nil || *s.sentVolume != v) {
-		if err := s.setVolume(map[string]any{"level": v}); err != nil {
+		// 被拒的值也记成已发送，同一个值不再重试。
+		if err := s.setVolume(map[string]any{"level": v}); err != nil && !s.refused("SET_VOLUME", err) {
 			return err
 		}
 		if v > 0 && s.volume.Muted {
-			if err := s.setVolume(map[string]any{"muted": false}); err != nil {
+			if err := s.setVolume(map[string]any{"muted": false}); err != nil && !s.refused("SET_VOLUME", err) {
 				return err
 			}
 		}
@@ -228,15 +240,7 @@ func (s *session) apply() error {
 	}
 	z := s.zone
 	if z.Stream == nil {
-		if s.mediaID != 0 {
-			_, err := s.client.Request(s.ctx, s.transport, castv2.Media, map[string]any{"type": "STOP", "mediaSessionId": s.mediaID})
-			if err != nil {
-				return err
-			}
-		}
-		s.seq, s.path, s.mediaID = nil, "", 0
-		s.seconds, s.offset, s.started = 0, 0, time.Time{}
-		return nil
+		return s.dropMedia()
 	}
 	if z.Intent == "play" && (s.seq == nil || (*s.seq != z.Stream.Seq && (z.NextStream == nil || *s.seq != z.NextStream.Seq))) {
 		return s.load(z.Stream)
@@ -248,11 +252,37 @@ func (s *session) apply() error {
 		return nil
 	}
 	if z.Intent == "pause" && (s.state == "PLAYING" || s.state == "BUFFERING") {
-		return s.control("PAUSE")
+		err := s.control("PAUSE")
+		if err == nil || !s.refused("PAUSE", err) {
+			return err
+		}
+		// 暂停被拒改用停止，继续时重新加载；只记日志的话界面显示已暂停、设备一直出声，每 5 秒还会重发一次。
+		if err := s.report("status", "paused", nil); err != nil {
+			return err
+		}
+		return s.dropMedia()
 	}
 	if z.Intent == "play" && s.state == "PAUSED" {
-		return s.control("PLAY")
+		if err := s.control("PLAY"); err != nil {
+			if !s.refused("PLAY", err) {
+				return err
+			}
+			return s.streamLost()
+		}
 	}
+	return nil
+}
+
+// dropMedia 停止并清掉会话里的媒体。mediaID 清零后，接收端随后发来的 IDLE/CANCELLED 由 event 忽略，不会当成被其他发送端接管。
+func (s *session) dropMedia() error {
+	if s.mediaID != 0 {
+		_, err := s.client.Request(s.ctx, s.transport, castv2.Media, map[string]any{"type": "STOP", "mediaSessionId": s.mediaID})
+		if err != nil {
+			return err
+		}
+	}
+	s.seq, s.path, s.mediaID = nil, "", 0
+	s.seconds, s.offset, s.started = 0, 0, time.Time{}
 	return nil
 }
 
@@ -281,6 +311,9 @@ type mediaInfo struct {
 }
 
 func (s *session) load(stream *zones.Stream) error {
+	if s.retry != nil {
+		return nil
+	}
 	info, err := s.Zones.ManagedStream(s.UserID, s.SessionID, stream.Seq)
 	if err != nil {
 		return err
@@ -302,7 +335,14 @@ func (s *session) load(stream *zones.Stream) error {
 			return err
 		}
 		if err = s.receiver(e, true); err != nil {
-			return err
+			if !s.refused("LAUNCH", err) {
+				return err
+			}
+			// 被拒时先记下这条流再报流中断：回报按 seq 匹配，不先记会被当成旧流的回报丢掉。
+			s.path, s.seq, s.mediaID = info.Path, &stream.Seq, 0
+			s.seconds, s.offset, s.started = 0, 0, time.Time{}
+			s.retry = time.After(time.Second)
+			return s.streamLost()
 		}
 	}
 	uri := s.BaseURL + info.Path
@@ -327,7 +367,12 @@ func (s *session) load(stream *zones.Stream) error {
 	s.path, s.seq, s.mediaID = info.Path, &stream.Seq, 0
 	s.seconds, s.offset, s.started = 0, 0, time.Time{}
 	if err := s.media(e, true, false); err != nil {
-		return err
+		if !s.refused("LOAD", err) {
+			return err
+		}
+		s.loadingPath = ""
+		s.retry = time.After(time.Second)
+		return s.streamLost()
 	}
 	s.loadingPath = ""
 	return nil
@@ -408,6 +453,7 @@ func (s *session) media(e castv2.Event, loading, remote bool) error {
 		switch m.IdleReason {
 		case "FINISHED":
 			s.state = "FINISHED"
+			s.finished.seq, s.finished.path, s.finished.seconds = s.seq, s.path, s.seconds
 			if s.zone.NextStream != nil && s.zone.Intent == "play" {
 				return s.load(s.zone.NextStream)
 			}
@@ -415,8 +461,7 @@ func (s *session) media(e castv2.Event, loading, remote bool) error {
 		case "CANCELLED", "INTERRUPTED":
 			return errTaken
 		case "ERROR":
-			fault := "stream_lost"
-			return s.report("fault", "paused", &fault)
+			return s.streamLost()
 		}
 		return nil
 	default:
@@ -446,6 +491,29 @@ func (s *session) position() float64 {
 		return s.seconds + time.Since(s.started).Seconds()
 	}
 	return s.seconds
+}
+
+// streamLost 报这条流中断。断的是还没接上的下一条流时，退回播完的当前流，之后只加载新的下一条流；
+// 不退回的话下一轮 seq 对不上，会把播完的当前流重新加载一遍。
+func (s *session) streamLost() error {
+	next := s.seq != nil && s.zone.NextStream != nil && *s.seq == s.zone.NextStream.Seq
+	fault := "stream_lost"
+	err := s.report("fault", "paused", &fault)
+	if next {
+		s.seq, s.path, s.seconds = s.finished.seq, s.finished.path, s.finished.seconds
+		s.state, s.mediaID, s.offset, s.started = "FINISHED", 0, 0, time.Time{}
+	}
+	return err
+}
+
+// refused 在接收端明确拒绝时记一条警告并返回 true；断线、超时等其他错误返回 false。
+func (s *session) refused(action string, err error) bool {
+	var rejected *castv2.Rejected
+	if !errors.As(err, &rejected) {
+		return false
+	}
+	s.Logger.Warn("设备拒绝了命令", "event", "devices.output.rejected", "module", "cast", "device_id", s.DeviceID, "action", action, "error", err)
+	return true
 }
 
 func (s *session) report(kind, status string, fault *string) error {

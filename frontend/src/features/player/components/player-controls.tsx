@@ -82,7 +82,9 @@ export function SeekControl({ layout = "inline", wave }: { layout?: "inline" | "
     }}
     onKeyUp={(event) => {
       if (seekKeyDirections[event.key] !== undefined) engine.commitSeek();
-    }} />;
+    }}
+    // 按着方向键切到别的窗口时收不到松键：失去焦点就按预览位置定位。
+    onBlur={() => engine.commitSeek()} />;
   const input = wave === undefined ? range : <div className={styles.wave}>{wave}{range}</div>;
   if (layout === "ends") return <div className={styles.seek} data-stale={stale ? "" : undefined}><span aria-hidden="true">{position}</span>{input}<span aria-hidden="true">{duration}</span></div>;
   return <div className={styles.seek} data-stale={stale ? "" : undefined}>{input}<span>{text}</span></div>;

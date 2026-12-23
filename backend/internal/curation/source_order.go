@@ -120,19 +120,6 @@ type MatchSource struct {
 	InactiveReason *string `json:"inactive_reason"`
 }
 
-func (s *Sources) MatchSources(ctx context.Context) ([]MatchSource, error) {
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	items, err := s.matchSources(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	return items, tx.Commit()
-}
-
 func (s *Sources) matchSources(ctx context.Context, tx *sql.Tx) ([]MatchSource, error) {
 	order, err := s.loadOrder(ctx, tx, sources.Identification)
 	if err != nil {
