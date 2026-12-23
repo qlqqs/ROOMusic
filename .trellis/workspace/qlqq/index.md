@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 151
-- **Last Active**: 2026-12-22
+- **Total Sessions**: 152
+- **Last Active**: 2026-12-23
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~1037 | Active |
+| `journal-3.md` | ~1101 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 152 | 2026-12-23 | 落实 12-22 代码与架构审查 | `2103b2ea`, `20c556d8`, `860e0f05`, `4c5b02d6`, `9d8439aa`, `b5cf81a2`, `561ce345`, `017fe4d6`, `68a13393`, `ca36d059`, `b9211b01`, `bb8117a8`, `12ade4e3`, `e6a1cb25`, `40173a58`, `1717951e`, `7f00adc9`, `708fac24`, `149bc476`, `4eec6080`, `be63ecf5`, `0c0dd461` | `qlqqs/review-1222` |
 | 151 | 2026-12-22 | WAV/AIFF/DFF 无编码文本按旧编码处理 | `6a02be55` | `qlqqs/riff-legacy-text` |
 | 150 | 2026-12-22 | 扫描整理阶段归组核对慢查询与取消不及时 | `9c2a5689`, `82a2800a` | `qlqqs/riff-legacy-text` |
 | 149 | 2026-12-21 | 12-20 代码扫描问题修复 | `ae9ecafd`, `f1ec25f1`, `5a281666`, `f0a01cf8`, `15d2caeb`, `b19f51cb`, `648682b1`, `792ce2b1`, `cb5d4c6e`, `a86cf242`, `c93bd1c2`, `3551b22a`, `074c474d`, `0a677fff`, `4b5cd7d7` | `fix/scan-20261220` |
