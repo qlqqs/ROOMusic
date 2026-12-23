@@ -402,7 +402,8 @@ func TestPostgreSQLAPIResponseSamples(t *testing.T) {
 	const (
 		sampleChangedPassword = "archivist-changed-secret"
 		sampleWrongPassword   = "wrong-current-secret"
-		sampleInvalidPassword = "bad-5"
+		// 只有五位，比最短长度少一位；用十六进制以外的字母，不会碰巧出现在随机 UUID 里被当成泄露。
+		sampleInvalidPassword = "tiny5"
 	)
 	samples.forbid(sampleChangedPassword)
 	samples.forbid(sampleWrongPassword)
