@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端测试与门禁要求"}
-{"file": ".trellis/spec/backend/playback-zone-lan-contracts.md", "reason": "核对流中断回报的语义"}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端测试要求"}
-{"file": ".trellis/spec/frontend/playback-and-personal-state.md", "reason": "核对接替规则"}
