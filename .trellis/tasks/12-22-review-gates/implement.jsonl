@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "现有门禁与测试约定"}
-{"file": ".trellis/spec/backend/directory-structure.md", "reason": "能力包边界，表归属按它划分"}
-{"file": ".trellis/spec/frontend/type-safety.md", "reason": "解码器约定"}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "lint 与契约测试约定"}
