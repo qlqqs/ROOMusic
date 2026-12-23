@@ -395,10 +395,13 @@ func projectLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, scopes []
 			return err
 		}
 	}
+	// 范围会连到传入发行之外的成员，那些发行原有的未结束项也要让位。
+	affectedIDs := slices.Clone(ids)
 	for _, a := range scopes {
 		current = append(current, ns.key(a.itemID()))
+		affectedIDs = append(affectedIDs, a.ReleaseIDs...)
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items p SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE kind='local_cleanup' AND (target_id=ANY($1::uuid[]) OR p.member_release_ids ?| $1::uuid[]::text[]) AND status<>'resolved' AND NOT(id=ANY($2::uuid[]))`, ids, current)
+	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items p SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE kind='local_cleanup' AND (target_id=ANY($1::uuid[]) OR p.member_release_ids ?| $1::uuid[]::text[]) AND status<>'resolved' AND NOT(id=ANY($2::uuid[]))`, affectedIDs, current)
 	if err != nil {
 		return err
 	}
