@@ -1099,3 +1099,40 @@ effnet 声音向量与 505 个声音标签、相似曲目与自动续播、每�
 - 下一版更新说明写 PR #34 的修复与迁移 0194，没有其他升级注意
 - 没在真实音箱上试过被拒的命令，设备部分只用假设备核对
 - curation_pending_items.route 列与 waiting_route 状态只剩历史数据，彻底去掉要加迁移，未立项
+
+
+## Session 153: 重新设计 Agent 设置页，准备 v0.8.39
+<!-- trellis-session: v=2 fp=61921aef84536588 -->
+
+**Date**: 2026-12-24
+**Task**: 重新设计 Agent 设置页，准备 v0.8.39
+**Branch**: `main`
+
+### Summary
+
+Agent 设置页改成三个标签页与两步接入，PR #39 合入；v0.8.39 更新说明已写。
+
+### Main Changes
+
+- 模型用途集中在一张卡，换模型先检测；访问标签页改名 MCP与访问
+- OptionPicker 提交中用 aria-disabled 保留焦点（首轮 CI 查出）
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `b3920c5a` | feat(frontend): 重新设计 Agent 设置页 |
+| `74dea9e2` | fix(frontend): 选完模型后保存期间焦点留在按钮上 |
+| `9e41a392` | Merge pull request #39 from qlqqs/qlqqs/agent-settings-redesign |
+
+### Testing
+
+- [OK] [OK] 远程 CI run 51523027189（74dea9e2）全部通过
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 没有连真实模型服务试过；手机上令牌的删除图标单独占一行、英文 OpenAI-compatible 折行未改
