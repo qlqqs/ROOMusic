@@ -483,6 +483,8 @@ func safeDiagnosticMessage(kind, _ string, locale i18n.Locale) string {
 		return i18n.T("文件链接目标不可安全读取", "The file link target could not be read safely.").In(locale)
 	case "unsupported_cue":
 		return i18n.T("CUE 文件无法安全处理", "The CUE file could not be processed safely.").In(locale)
+	case ingest.PlanDiagnosticFingerprintFailure:
+		return i18n.T("音频内容读不了，文件可能已损坏", "The audio content could not be read. The file may be damaged.").In(locale)
 	case "parse_failure":
 		return i18n.T("音频文件解析失败", "The audio file could not be parsed.").In(locale)
 	case "unsupported_format":

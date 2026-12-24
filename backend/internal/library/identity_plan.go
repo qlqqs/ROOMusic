@@ -79,8 +79,10 @@ func (service *Service) planRootIdentities(ctx context.Context, executor scanExe
 		return false, err
 	}
 	var problems []error
+	var diagnosticFailed bool
 	record := func(kind, relativePath, message string) {
 		if err := service.recordDiagnosticWith(ctx, executor, scanID, relativePath, kind, message); err != nil {
+			diagnosticFailed = true
 			problems = append(problems, fmt.Errorf("record %s diagnostic: %w", kind, err))
 		}
 	}
@@ -99,7 +101,11 @@ func (service *Service) planRootIdentities(ctx context.Context, executor scanExe
 		problems = append(problems, errors.New("fingerprint computation failed"))
 	}
 	service.logIdentityPlan(scanID, root, walkComplete, plan)
-	return true, errors.Join(problems...)
+	problem = errors.Join(problems...)
+	if !diagnosticFailed && (plan.ScopeFailures > 0 || plan.FingerprintFailures > 0) {
+		return true, localScanFailure{problem}
+	}
+	return true, problem
 }
 
 // logIdentityPlan 每个 root 规划结束时记一条聚合日志，只含计数，不含路径。

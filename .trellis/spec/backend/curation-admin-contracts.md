@@ -15,7 +15,7 @@
 | 表 | 字段和约束 |
 | --- | --- |
 | `release_external_values`、`track_external_values` | 对象编号、字段和来源为主键，JSON 值、扫描依据、写入操作、级别和快照编号随行保存 |
-| `releases` | `auto_revision BIGINT NOT NULL DEFAULT 1`、`curation_attempted_change_at` |
+| `releases` | `auto_revision BIGINT NOT NULL DEFAULT 1`、`curation_attempted_change_at`、`curation_retry_at timestamptz`、`curation_confirm_failures smallint NOT NULL DEFAULT 0` |
 | `operations` | `batch_id UUID` 可空，`origin` 含 `provider_kind`、`provider`、`basis`。自动字段类型为 `release_auto_correction` |
 | `curation_batches` | `id`、`tier`（`program` 或 `model`）、`opened_at`、`closed_at`、`actor_id`。详情实时统计 `operations` 和 `reverted` |
 | `curation_suppressions` | `id`、`target_type`、`target_id`、`subject`、`value_hash`、展示用 `value`、`operation_id`、`created_by`、`created_at`，唯一键为目标、主题和值哈希 |

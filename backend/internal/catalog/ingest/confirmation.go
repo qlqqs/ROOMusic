@@ -9,7 +9,7 @@ import (
 const confirmationWindow = `interval '60 seconds'`
 
 const confirmationDue = `NOT r.curation_confirmed AND r.curation_changed_at<=now()-` + confirmationWindow + `
-	AND r.curation_attempted_change_at IS DISTINCT FROM r.curation_changed_at
+	AND (r.curation_attempted_change_at IS DISTINCT FROM r.curation_changed_at OR r.curation_retry_at<=now())
 	AND EXISTS (SELECT FROM curation_scan_files f WHERE f.release_id=r.id)
 	AND NOT EXISTS (SELECT FROM curation_scan_files f JOIN library_roots l ON l.id=f.root_id
 	   WHERE f.release_id=r.id AND l.status<>'active')`
@@ -76,9 +76,13 @@ func DueConfirmations(ctx context.Context, tx *sql.Tx) ([]PendingConfirmation, e
 	return albums, rows.Err()
 }
 
-// ClaimConfirmation 只领取变化时间仍匹配且尚未尝试的窗口；调用方在本事务内创建扫描。
+// ClaimConfirmation 与创建扫描同事务，先约定下次重试时间，进程中断也能再次领取。
 func ClaimConfirmation(ctx context.Context, tx *sql.Tx, album PendingConfirmation) (bool, error) {
-	result, err := tx.ExecContext(ctx, `UPDATE releases r SET curation_attempted_change_at=$2
+	result, err := tx.ExecContext(ctx, `UPDATE releases r SET curation_attempted_change_at=$2,
+		(curation_confirm_failures,curation_retry_at)=(
+			SELECT failures,now()+LEAST(interval '12 hours',interval '15 minutes' * (1 << LEAST(failures-1,6)))
+			FROM (SELECT CASE WHEN r.curation_attempted_change_at=$2
+				THEN LEAST(r.curation_confirm_failures::int+1,32767) ELSE 1 END AS failures) attempt)
 		WHERE id=$1 AND curation_changed_at=$2 AND `+confirmationDue, album.ReleaseID, album.ChangedAt)
 	if err != nil {
 		return false, err

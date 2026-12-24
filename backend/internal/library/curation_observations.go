@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"maps"
@@ -58,11 +59,7 @@ func (f *scanFeedback) checkCandidate(root registeredRoot, candidate ingest.Orga
 	for _, disc := range candidate.Mediums {
 		for _, track := range disc {
 			o := track.Observation
-			path := o.RelativePath
-			if o.CueParentRelativePath != "" {
-				path = o.CueParentRelativePath
-			}
-			sizes[path] = o.SourceSize
+			sizes[cmp.Or(o.CueParentRelativePath, o.RelativePath)] = o.SourceSize
 			if sheet, ok := f.observedFiles[scanFileKey{root.ID, o.CueSheetPath}]; ok {
 				sizes[sheet.Path] = sheet.Size
 			}
@@ -70,6 +67,26 @@ func (f *scanFeedback) checkCandidate(root registeredRoot, candidate ingest.Orga
 	}
 	for path, before := range sizes {
 		f.checkMember(root, path, before)
+	}
+}
+
+// 封面失败时源数据可能已经提交。单独记文件，避免扩大未读范围或撤销原有确认。
+func (f *scanFeedback) excludeCandidate(root registeredRoot, candidate ingest.OrganizedCandidate) {
+	if f == nil {
+		return
+	}
+	if f.failedFiles == nil {
+		f.failedFiles = make(map[ingest.ConfirmationSource]struct{})
+	}
+	for _, disc := range candidate.Mediums {
+		for _, track := range disc {
+			o := track.Observation
+			path := cmp.Or(o.CueParentRelativePath, o.RelativePath)
+			f.failedFiles[ingest.ConfirmationSource{Root: root.ID, Path: path}] = struct{}{}
+			if o.CueSheetPath != "" {
+				f.failedFiles[ingest.ConfirmationSource{Root: root.ID, Path: o.CueSheetPath}] = struct{}{}
+			}
+		}
 	}
 }
 
@@ -106,8 +123,8 @@ func (f *scanFeedback) checkHeldFiles(root registeredRoot) {
 	}
 }
 
-func finishCurationObservation(ctx context.Context, tx *sql.Tx, scanID string, roots []string, feedback *scanFeedback, succeeded bool) error {
-	scan := ingest.ConfirmationScan{ID: scanID, RootIDs: roots, Succeeded: succeeded}
+func finishCurationObservation(ctx context.Context, tx *sql.Tx, scanID string, roots []string, feedback *scanFeedback, succeeded, localFailure bool) error {
+	scan := ingest.ConfirmationScan{ID: scanID, RootIDs: roots, Succeeded: succeeded, LocalFailure: localFailure}
 	if feedback != nil {
 		if succeeded {
 			if err := feedback.observeSkippedDirectories(ctx, tx, &scan); err != nil {
@@ -115,6 +132,7 @@ func finishCurationObservation(ctx context.Context, tx *sql.Tx, scanID string, r
 			}
 		} else {
 			scan.Coverage = feedback.coverage.json()
+			scan.FailedFiles = slices.Collect(maps.Keys(feedback.failedFiles))
 		}
 		scan.AffectedReleases = feedback.affectedReleases
 		scan.Files = slices.Collect(maps.Values(feedback.observedFiles))

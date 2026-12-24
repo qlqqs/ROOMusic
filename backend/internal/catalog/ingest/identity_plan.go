@@ -218,7 +218,9 @@ func assignScopeCandidateKeys(ctx context.Context, database StagingDB, scanID, r
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		// 单个 scope 读不出来（超过上限或载荷损坏）：暂缓该 scope，不阻断其它 scope。
+		if !errors.Is(err, ErrInvalidStagedScope) {
+			return err
+		}
 		plan.ScopeFailures++
 		if _, err := database.ExecContext(ctx, `UPDATE scan_observations SET withheld=TRUE
 					WHERE scan_run_id=$1::uuid AND root_id=$2::uuid AND organization_scope=$3`, scanID, rootID, scope); err != nil {

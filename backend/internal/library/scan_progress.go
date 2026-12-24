@@ -53,6 +53,7 @@ type scanFeedback struct {
 	coverage                  scanCoverage
 	affectedReleases          []string
 	observedFiles             map[scanFileKey]ingest.ConfirmationFile
+	failedFiles               map[ingest.ConfirmationSource]struct{}
 	progress                  ScanProgress
 	root                      RootProgress
 	counts                    []rootCount
