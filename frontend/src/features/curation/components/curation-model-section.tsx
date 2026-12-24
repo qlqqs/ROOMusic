@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Check, ChevronRight, DatabasePlus, DatabaseZap, Pause, Play, PlugZap } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { ArrowDown, ArrowUp, ChevronRight, DatabasePlus, DatabaseZap, Pause, Play, PlugZap } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { formatTokens } from "../../../shared/lib/number";
 import { formatDateTime } from "../../../shared/lib/time";
-import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast } from "../../../shared/ui";
+import { Button, CheckboxRow, Disclosure, FailureNotice, FieldError, Meter, OptionPicker, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, useMutationToast, useToast } from "../../../shared/ui";
 import { utf8ByteLength } from "../../../shared/lib/bytes";
 import type { CorrectionProgressDTO, CurationModelProgressDTO, CurationSettingsDTO } from "../api/decoders";
 import { modelPauseText, modelUnavailableText, needsAgentSettings } from "../curation-text";
@@ -27,7 +27,7 @@ const MAX_LIMIT_TOKENS = 1_000_000_000_000;
 
 /**
  * 后台处理 › “模型整理”（ADR 0009 第 6 节、ADR 0010 第 3 节）：模型修正、模型判断两层各一个开关（开着时左侧是暂停/继续），
- * 今天的用量（自动整理开着时）、搁置项与最近的后台会话。整理用的模型与各项上限在 设置 › Agent 的“整理模型”一组（CurationModelSettings）。
+ * 今天的用量（自动整理开着时）、搁置项与最近的后台会话。整理用的模型与各项上限在 设置 › Agent › 模型用途（CurationModelSettings）。
  * 进度数字在页面下方的队列表里，这里不重复。模型层整体出问题（配置、额度、临时故障、连续空回复）时多一行“模型状态”写原因，
  * 能测试连接时组标题右侧是“测试模型连接”。自动整理没开、开启者不可用或没配模型时两层停用，说明写原因，各自保留原来的值。
  * mine：当前管理员就是开启者（原因说的是他自己的管家设置，可以链接过去）。
@@ -46,35 +46,51 @@ export function CurationModelSection({ settings, mine }: { settings: CurationSet
 }
 
 /**
- * 设置 › Agent › “整理模型”（管理员）：整理用的模型、同时运行、上下文长度（单次最多发送与单次最多回复）、每日上限，一直展开。
- * 上下文长度一行的说明来自整理进度里的 context_hint（按模型上下文封顶时写实际单次最多发送）。
- * sameReviewModel：当前管理员的审查模型与有效的整理模型相同（U11），说明换成提示去上方“模型”一组另选。
+ * 设置 › Agent › 模型用途里管理员的两行（由路由层放进那张卡片）：自动整理用的模型，选中即保存；下面是可展开的整理限额。
+ * models 是候选模型；启用者是别的管理员时为空，只能手填。sameReviewModel：当前管理员的审查模型与有效的整理模型相同（U11），说明换成提示另选。
  */
-export function CurationModelSettings({ sameReviewModel }: { sameReviewModel: boolean }) {
+export function CurationModelSettings({ sameReviewModel, models }: { sameReviewModel: boolean; models: readonly { id: string; display_name?: string | undefined }[] }) {
   const m = useMessages(curationMessages);
   const settings = useCurationSettings();
   const progress = useCurationProgress(settings.data);
-  const [savedText, setSavedText] = useState("");
   return (
-    <SettingsGroup
-      title={m.curationModelRow}
-      status={
-        <p role="status" className={styles.saved}>
-          {savedText === "" ? null : (
-            <>
-              <Check size={14} aria-hidden="true" />
-              {savedText}
-            </>
-          )}
-        </p>
+    <QueryContent query={progress} loading={<Skeleton label={m.loadingModel} lines={2} />}>
+      {(data) =>
+        settings.data === undefined ? null : (
+          <>
+            <CurationModelRow settings={settings.data} sameReviewModel={sameReviewModel} models={models} />
+            <CurationLimits settings={settings.data} hint={data.model.context_hint} />
+          </>
+        )
       }
-    >
-      <QueryContent query={progress} loading={<Skeleton label={m.loadingModel} lines={4} />}>
-        {(data) =>
-          settings.data === undefined ? null : <ModelForm settings={settings.data} hint={data.model.context_hint} sameReviewModel={sameReviewModel} onSaved={setSavedText} />
-        }
-      </QueryContent>
-    </SettingsGroup>
+    </QueryContent>
+  );
+}
+
+function CurationModelRow({ settings, sameReviewModel, models }: { settings: CurationSettingsDTO; sameReviewModel: boolean; models: readonly { id: string; display_name?: string | undefined }[] }) {
+  const m = useMessages(curationMessages);
+  const update = useUpdateCurationSettings();
+  const toast = useToast();
+  useMutationToast(update, { success: m.saved, failure: { title: m.changeFailed } });
+  const listed = settings.model === "" || models.length === 0 || models.some((model) => model.id === settings.model);
+  return (
+    <SettingRow label={m.curation} description={!listed ? m.modelNotListed : sameReviewModel ? m.sameReviewModel : m.curationModelHint} plainLabel>
+      {({ descriptionId }) => (
+        <OptionPicker
+          label={m.curationModel}
+          options={models.map((model) => ({ value: model.id, hint: model.display_name }))}
+          value={settings.model}
+          emptyLabel={m.sameAsChatModel}
+          placeholder={models.length === 0 ? m.typeModel : m.searchModel}
+          busyValue={update.isPending ? (update.variables.model ?? null) : null}
+          describedBy={descriptionId}
+          onPick={(model) => {
+            if (utf8ByteLength(model) > MAX_MODEL_BYTES) toast.show({ tone: "error", title: m.changeFailed, message: m.modelNameTooLong });
+            else update.mutate({ model });
+          }}
+        />
+      )}
+    </SettingRow>
   );
 }
 
@@ -235,8 +251,8 @@ function LayerRow({ layer, settings, blocked, correction }: { layer: CurationLay
   );
 }
 
-type ModelDraft = { model: string; concurrency: string; requestSize: string; reply: string; replyUnlimited: boolean; limit: string; unlimited: boolean };
-type ModelErrors = Partial<Record<"model" | "concurrency" | "requestSize" | "reply" | "limit", string>>;
+type LimitsDraft = { concurrency: string; requestSize: string; reply: string; replyUnlimited: boolean; limit: string; unlimited: boolean };
+type LimitsErrors = Partial<Record<"concurrency" | "requestSize" | "reply" | "limit", string>>;
 
 /** 单次最多回复从“不限”改成有上限时先填的值。 */
 const DEFAULT_REPLY_TOKENS = 8192;
@@ -247,10 +263,9 @@ function limitUnit(limit: number | null): number {
   return limit % THOUSAND === 0 ? THOUSAND : 1;
 }
 
-function draftOf(settings: CurationSettingsDTO): ModelDraft {
+function draftOf(settings: CurationSettingsDTO): LimitsDraft {
   const unit = limitUnit(settings.daily_token_limit);
   return {
-    model: settings.model,
     concurrency: String(settings.model_concurrency),
     requestSize: String(settings.max_request_tokens),
     reply: String(settings.max_output_tokens ?? DEFAULT_REPLY_TOKENS),
@@ -267,13 +282,10 @@ const integerIn = (text: string, min: number, max: number): number | null => {
 };
 
 /** 校验草稿并算出要提交的改动（只含和服务器不同的字段）；有错误时 change 为 null。 */
-function changeOf(draft: ModelDraft, settings: CurationSettingsDTO): { change: CurationSettingsChange | null; errors: ModelErrors } {
+function changeOf(draft: LimitsDraft, settings: CurationSettingsDTO): { change: CurationSettingsChange | null; errors: LimitsErrors } {
   const m = messagesFor(curationMessages);
-  const errors: ModelErrors = {};
+  const errors: LimitsErrors = {};
   const change: CurationSettingsChange = {};
-  const model = draft.model.trim();
-  if (utf8ByteLength(model) > MAX_MODEL_BYTES) errors.model = m.modelNameTooLong;
-  else if (model !== settings.model) change.model = model;
   const concurrency = integerIn(draft.concurrency, 1, 16);
   if (concurrency === null) errors.concurrency = m.concurrencyInvalid;
   else if (concurrency !== settings.model_concurrency) change.model_concurrency = concurrency;
@@ -299,25 +311,26 @@ function changeOf(draft: ModelDraft, settings: CurationSettingsDTO): { change: C
 }
 
 /**
- * 模型设置是一张表单：整理用的模型、同时运行、上下文长度（单次最多发送与单次最多回复两项）、每日上限一起编辑，底部一个“保存”。
- * 上下文长度一行本身不填值：说明写后端给的本机模型提示，回复有上限且两项都有效时右侧写两项之和，便于对照模型服务加载的上下文。
- * 没有改动时“保存”停用；有改动时旁边写“有未保存的改动”；回车等于点“保存”。只提交和服务器不同的字段，
- * 成功后写“已保存。”并回到服务器的值，失败时保留草稿并就近提示。
+ * 整理限额：折叠时一行摘要（同时几项、每天多少），展开是一张表单：同时运行、上下文长度（单次最多发送与单次最多回复两项）、每日上限，底部一个“保存”。
+ * 上下文长度一行本身不填值：说明写后端给的本机模型提示（按模型上下文封顶时写实际单次最多发送），回复有上限且两项都有效时右侧写两项之和。
+ * 没有改动时“保存”停用；回车等于点“保存”。只提交和服务器不同的字段，成功后回到服务器的值，失败时保留草稿；收起再展开草稿还在。
  */
-function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: CurationSettingsDTO; hint: string | null; sameReviewModel: boolean; onSaved: (text: string) => void }) {
+function CurationLimits({ settings, hint }: { settings: CurationSettingsDTO; hint: string | null }) {
   const m = useMessages(curationMessages);
+  const formId = useId();
+  const [open, setOpen] = useState(false);
   const update = useUpdateCurationSettings();
-  const [draft, setDraft] = useState<ModelDraft | null>(null);
-  const [errors, setErrors] = useState<ModelErrors>({});
+  useMutationToast(update, { success: m.saved, failure: { title: m.changeFailed } });
+  const [draft, setDraft] = useState<LimitsDraft | null>(null);
+  const [errors, setErrors] = useState<LimitsErrors>({});
   const limitRef = useRef<HTMLInputElement>(null);
   const replyRef = useRef<HTMLInputElement>(null);
   const form = draft ?? draftOf(settings);
   const pending = changeOf(form, settings);
   const dirty = draft !== null && (pending.change === null || Object.keys(pending.change).length > 0);
-  const edit = (patch: Partial<ModelDraft>, field?: keyof ModelErrors) => {
+  const edit = (patch: Partial<LimitsDraft>, field?: keyof LimitsErrors) => {
     setDraft({ ...form, ...patch });
     if (field !== undefined) setErrors((current) => ({ ...current, [field]: undefined }));
-    onSaved("");
   };
   const submit = () => {
     if (!dirty || update.isPending) return;
@@ -329,7 +342,6 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
     update.mutate(change, {
       onSuccess: () => {
         setDraft((current) => (current === submitted ? null : current));
-        onSaved(m.saved);
       },
     });
   };
@@ -341,30 +353,18 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
   const unit = limitUnit(settings.daily_token_limit);
   const sent = integerIn(form.requestSize, 1, MAX_LIMIT_TOKENS);
   const reply = form.replyUnlimited ? null : integerIn(form.reply, 1, MAX_LIMIT_TOKENS);
-  const modelDescription = sameReviewModel ? m.sameReviewModel : m.blankUsesChatModel;
+  const summary = m.limitsSummary(settings.model_concurrency, settings.daily_token_limit === null ? null : formatTokens(settings.daily_token_limit));
   return (
     <>
-      <SettingRow label={m.curationModel} description={modelDescription} plainLabel>
-        {(ids) => (
-          <div className={styles.field}>
-            <input
-              id={ids.controlId}
-              className={styles.input}
-              aria-label={m.curationModel}
-              aria-describedby={ids.descriptionId}
-              aria-invalid={errors.model === undefined ? undefined : true}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder={m.sameAsChatModel}
-              value={form.model}
-              onChange={(event) => edit({ model: event.target.value }, "model")}
-              onKeyDown={onKeyDown}
-            />
-            <ErrorLine error={errors.model ?? null} />
-          </div>
-        )}
-      </SettingRow>
-      <SettingRow label={m.concurrency} description={m.concurrencyDescription}>
+      <div className={styles.limitsHead} data-settings-flush="">
+        <button type="button" className={styles.limitsToggle} aria-expanded={open} aria-controls={open ? formId : undefined} onClick={() => setOpen(!open)}>
+          <ChevronRight size={16} aria-hidden="true" />
+          {m.curationLimits}
+        </button>
+        <span className={styles.limitsSummary}>{dirty ? m.unsavedChanges : open ? null : summary}</span>
+      </div>
+      {open ? <div id={formId} role="group" aria-label={m.curationLimits} className={styles.limits} data-settings-flush="">
+      <SettingRow label={m.concurrency} description={m.concurrencyDescription} nested>
         {(ids) => (
           <div className={styles.field}>
             <div className={styles.limitRow}>
@@ -390,7 +390,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
           </div>
         )}
       </SettingRow>
-      <SettingRow label={m.contextLength} description={hint ?? undefined} plainLabel>
+      <SettingRow label={m.contextLength} description={hint ?? undefined} nested plainLabel>
         {sent === null || reply === null ? null : <span className={styles.value}>{m.contextTotal(sent + reply)}</span>}
       </SettingRow>
       <SettingRow label={m.maxPerRequest} description={m.maxPerRequestDescription} nested>
@@ -457,7 +457,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
           </div>
         )}
       </SettingRow>
-      <SettingRow label={m.dailyLimit} description={limitDescription(settings.daily_token_limit)} plainLabel>
+      <SettingRow label={m.dailyLimit} description={limitDescription(settings.daily_token_limit)} nested plainLabel>
         {(ids) => (
           <div role="group" aria-labelledby={ids.labelId} className={styles.field}>
             <div className={styles.limitRow}>
@@ -496,7 +496,6 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
         )}
       </SettingRow>
       <div className={styles.saveRow}>
-        {dirty ? <span className={styles.unsaved}>{m.unsavedChanges}</span> : null}
         {dirty ? (
           <Button
             onClick={() => {
@@ -512,7 +511,7 @@ function ModelForm({ settings, hint, sameReviewModel, onSaved }: { settings: Cur
           {update.isPending ? m.saving : m.save}
         </Button>
       </div>
-      {update.isError ? <FailureNotice error={update.error} context="write" /> : null}
+      </div> : null}
     </>
   );
 }

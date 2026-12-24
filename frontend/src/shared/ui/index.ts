@@ -42,6 +42,7 @@ export { Switch } from "./switch";
 export { MenuButton, useMenu, type MenuAction, type MenuChoice } from "./menu-button";
 export { useRowContextMenu } from "./context-menu";
 export { OptionCard } from "./option-card";
+export { OptionList, OptionPicker, type PickerOption } from "./option-picker";
 export { PlayButton, type PlayButtonSize } from "./play-button";
 export { AnchoredPopover } from "./anchored-popover";
 export { BackLink, type BackLinkProps } from "./back-link";

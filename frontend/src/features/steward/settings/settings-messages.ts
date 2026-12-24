@@ -46,9 +46,16 @@ export const protocolLabels: Readonly<Record<Protocol, string>> = {
   get responses() { return t().protoResponses; },
 };
 
+/** 接口类型的短名称，用在“接口类型”这一格与它的菜单里。 */
+export const protocolNames: Readonly<Record<Protocol, string>> = {
+  get openai() { return t().protoOpenaiShort; },
+  messages: "Anthropic Messages",
+  responses: "OpenAI Responses",
+};
+
 export const toolSupportLabels: Readonly<Record<ToolSupport, string>> = {
   get supported() { return t().supported; },
-  get unsupported() { return t().tsUnsupported; },
+  get unsupported() { return t().unsupported; },
   get unconfirmed() { return t().unconfirmed; },
 };
 
@@ -59,8 +66,8 @@ export const nativeSearchLabels: Readonly<Record<NativeSearchSupport, string>> =
 };
 
 export const visionLabels: Readonly<Record<VisionSupport, string>> = {
-  get yes() { return t().can; },
-  get no() { return t().cannot; },
+  get yes() { return t().supported; },
+  get no() { return t().unsupported; },
   get unknown() { return t().unconfirmed; },
 };
 

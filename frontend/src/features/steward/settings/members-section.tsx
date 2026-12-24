@@ -1,45 +1,39 @@
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { formatDate } from "../../../shared/lib/time";
-import { Button, type Column, ConfirmDialog, DataTable, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, TextField, VisuallyHidden } from "../../../shared/ui";
+import { Button, ConfirmDialog, DialogBody, DialogFooter, DialogHeader, FailureNotice, ModalDialog, QueryContent, SettingRow, SettingsGroup, Skeleton, Switch, TextField, useMutationToast } from "../../../shared/ui";
 import type { AllowlistEntryDTO } from "../api/decoders";
 import { useAddAllowlistEntry, useAllowlist, useInstanceSettings, useRemoveAllowlistEntry, useSetMembersEnabled } from "../hooks/use-agent-settings";
 import styles from "./settings.module.css";
 import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
 
-/** 管理员的“成员”一段：成员开关与成员可以连接的内网地址。后端接口本身要求管理员，改动立即生效。 */
+/** 管理员的“成员”一组：成员开关，启用时下面是成员可以连接的内网地址。后端接口本身要求管理员，改动立即生效。 */
 export function MembersSection() {
-  return (
-    <>
-      <MembersSwitch />
-      <Allowlist />
-    </>
-  );
-}
-
-function MembersSwitch() {
   const m = useMessages(stewardMessages);
   const instance = useInstanceSettings();
   const setEnabled = useSetMembersEnabled();
+  useMutationToast(setEnabled, { failure: { title: m.changeMembersFailed } });
   return (
     <SettingsGroup title={m.members}>
       <QueryContent query={instance} loading={<Skeleton label={m.loadingMemberSettings} lines={1} />}>
         {(data) => (
-          <SettingRow label={m.allowMembers} description={m.allowMembersHint}>
-            {({ controlId, descriptionId }) => (
-              <Switch
-                id={controlId}
-                aria-describedby={descriptionId}
-                checked={setEnabled.isPending ? setEnabled.variables : data.members_enabled}
-                disabled={setEnabled.isPending}
-                onChange={(checked) => setEnabled.mutate(checked)}
-              />
-            )}
-          </SettingRow>
+          <>
+            <SettingRow label={m.allowMembers} description={m.allowMembersHint}>
+              {({ controlId, descriptionId }) => (
+                <Switch
+                  id={controlId}
+                  aria-describedby={descriptionId}
+                  checked={setEnabled.isPending ? setEnabled.variables : data.members_enabled}
+                  disabled={setEnabled.isPending}
+                  onChange={(checked) => setEnabled.mutate(checked)}
+                />
+              )}
+            </SettingRow>
+            {data.members_enabled ? <Allowlist /> : null}
+          </>
         )}
       </QueryContent>
-      {setEnabled.isError ? <FailureNotice error={setEnabled.error} context="write" title={m.changeMembersFailed} /> : null}
     </SettingsGroup>
   );
 }
@@ -57,58 +51,41 @@ function Allowlist() {
   const remove = useRemoveAllowlistEntry();
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<AllowlistEntryDTO | null>(null);
-  const columns: Column<AllowlistEntryDTO>[] = [
-    { id: "host", header: m.host, rowHeader: true, cell: (entry) => entry.host },
-    { id: "port", header: m.port, cell: (entry) => String(entry.port) },
-    { id: "added", header: m.addedAt, cell: (entry) => formatDate(entry.created_at) },
-    {
-      id: "actions",
-      header: m.actions,
-      headerContent: <VisuallyHidden>{m.actions}</VisuallyHidden>,
-      hideLabelWhenStacked: true,
-      cell: (entry) => (
-        <Button
-          aria-label={m.removeAddressLabel(`${entry.host}:${entry.port}`)}
-          disabled={remove.isPending}
-          onClick={() => {
-            remove.reset();
-            setRemoving(entry);
-          }}
-        >
-          {m.removeEllipsis}
-        </Button>
-      ),
-    },
-  ];
+  useMutationToast(remove, { failure: { title: m.removeFailed } });
   return (
     <>
-      <SettingsGroup
-        title={m.privateAddresses}
-        action={
-          <Button
-            variant="primary"
-            icon={<Plus size={16} />}
-            onClick={() => {
-              add.reset();
-              setAdding(true);
-            }}
-          >
-            {m.addAddress}
-          </Button>
+      <SettingRow label={m.privateAddresses} description={m.privateNote} plainLabel>
+        <Button
+          icon={<Plus size={16} />}
+          onClick={() => {
+            add.reset();
+            setAdding(true);
+          }}
+        >
+          {m.addAddress}
+        </Button>
+      </SettingRow>
+      <QueryContent query={list} loading={<Skeleton label={m.loadingAddresses} lines={1} />}>
+        {(items) =>
+          items.length === 0 ? null : (
+            <ul className={styles.addresses} aria-label={m.privateAddresses} data-settings-flush="">
+              {items.map((entry) => (
+                <li key={`${entry.host}:${entry.port}`}>
+                  <span className={styles.address}>{entry.host.includes(":") ? `[${entry.host}]:${entry.port}` : `${entry.host}:${entry.port}`}</span>
+                  <span className={styles.muted}>{formatDate(entry.created_at)}</span>
+                  <Button
+                    variant="icon"
+                    icon={<Trash2 size={16} />}
+                    label={m.removeAddressLabel(`${entry.host}:${entry.port}`)}
+                    disabled={remove.isPending}
+                    onClick={() => setRemoving(entry)}
+                  />
+                </li>
+              ))}
+            </ul>
+          )
         }
-      >
-        <p className={styles.note}>{m.privateNote}</p>
-        <QueryContent query={list} loading={<Skeleton label={m.loadingAddresses} lines={2} />}>
-          {(items) =>
-            items.length === 0 ? (
-              <p className={styles.muted}>{m.noAddresses}</p>
-            ) : (
-              <DataTable caption={m.privateAddresses} columns={columns} rows={items} rowKey={(entry) => `${entry.host}:${entry.port}`} />
-            )
-          }
-        </QueryContent>
-        {remove.isError && removing === null ? <FailureNotice error={remove.error} context="write" title={m.removeFailed} /> : null}
-      </SettingsGroup>
+      </QueryContent>
       {/* 每次打开都是新的表单。 */}
       {adding ? (
         <AddAddressDialog pending={add.isPending} error={add.isError ? add.error : null} onClose={() => setAdding(false)} onSubmit={(entry) => add.mutate(entry, { onSuccess: () => setAdding(false) })} />

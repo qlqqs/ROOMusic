@@ -522,6 +522,25 @@ export async function installStewardMock(
       else if (typeof key === "string") settings = { ...settings, search_key_saved: true, search_key_last_four: key.slice(-4), search_key_needs_reentry: false };
       return json(route, 200, settings);
     }
+    // 检测：按提交的地址、密钥与模型保存，结论取样本；模型为空时与后端一样只列模型（工具与自带搜索没有确认）。
+    // 换主机时清密钥等合并规则由 Vitest 的替身覆盖，这里只服务首次配置。
+    if (path === `${BASE}/settings/probe` && method === "POST") {
+      const input = body as { endpoint?: string; key?: string | null; model?: string };
+      const supported = sampleBody("steward/probe-supported") as Record<string, unknown>;
+      const report = supported["probe_result"] as Record<string, unknown>;
+      const model = input.model ?? settings["model"];
+      settings = {
+        ...settings,
+        ...(typeof input.key === "string" ? { key_saved: true, key_last_four: input.key.slice(-4), key_needs_reentry: false } : {}),
+        endpoint: input.endpoint ?? settings["endpoint"],
+        model,
+        protocol: "openai",
+        overrides: {},
+        probe_result: model === "" ? { models: report["models"], protocol: "openai", tool_support: "unconfirmed", native_search: "unknown", vision: "unknown" } : report,
+        probed_at: supported["probed_at"],
+      };
+      return json(route, 200, settings);
+    }
     if (path === `${BASE}/settings/search-test` && method === "POST") {
       const source = settings["search_source"];
       return json(route, 200, source === "searxng" || source === "tavily" ? { ok: true, result_count: 3 } : { ok: false, code: "search_not_configured" });

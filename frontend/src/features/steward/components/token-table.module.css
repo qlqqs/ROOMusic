@@ -1,0 +1,7 @@
+/* 末四位跟在名称后面，用来认出是哪一个。 */
+.tokenTail {
+  margin-inline-start: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
+}

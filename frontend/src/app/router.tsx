@@ -33,6 +33,7 @@ import { ArtistsPage } from "./routes/artists-page";
 import { SetupPage } from "./routes/setup-page";
 import { LazyPage } from "./routes/lazy-page";
 import { legacyCurationTarget } from "./routes/legacy-curation";
+import type { AgentSettingsSearch } from "./routes/agent-settings-page";
 import type { LibrarySearch } from "./routes/library-page";
 
 // 管理页与播放设置页按需加载：成员首屏不下载这些代码与样式。AdminGate、守卫与 validateSearch 仍在下面的静态路由里，
@@ -135,8 +136,14 @@ const legacyRoutes = [
   legacyRedirectRoute("/members", "/members", "/settings/members"),
   legacyRedirectRoute("/operations", "/operations", "/settings/operations"),
   legacyRedirectRoute("/system/backups", "/system/backups", "/settings/backups"),
-  // 访问令牌并进了 Agent 栏目（C4）。
-  legacyRedirectRoute("/settings/tokens", "/settings/tokens", "/settings/agent"),
+  // 访问令牌在 Agent 栏目的“MCP与访问”标签页。
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings/tokens",
+    beforeLoad: () => {
+      throw redirect({ to: "/settings/agent", search: { tab: "access" }, replace: true });
+    },
+  }),
   // 正在播放页改成了全屏播放器：旧地址回到概览，不带路径后缀与 #queue。
   createRoute({
     getParentRoute: () => rootRoute,
@@ -403,12 +410,18 @@ const playbackSettingsRoute = createRoute({
 function AgentSettingsRoute() {
   return (
     <LazyPage>
-      <AgentSettingsPage />
+      <AgentSettingsPage search={agentSettingsRoute.useSearch()} />
     </LazyPage>
   );
 }
 
-const agentSettingsRoute = createRoute({ getParentRoute: () => settingsRoute, path: "/agent", component: AgentSettingsRoute });
+// tab 是标签页，模型页是默认的，不写进地址。
+const agentSettingsRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/agent",
+  validateSearch: (search: Record<string, unknown>): AgentSettingsSearch => ({ tab: search["tab"] === "chat" || search["tab"] === "access" ? search["tab"] : undefined }),
+  component: AgentSettingsRoute,
+});
 
 function LibraryRoute() {
   return (

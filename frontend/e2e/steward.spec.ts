@@ -193,11 +193,51 @@ test.describe("管家对话", () => {
     for (const route of mock.heldEvents) await route.abort().catch(() => undefined);
   });
 
-  test("旧地址 /settings/tokens 转到 /settings/agent", async ({ page, backend }) => {
+  for (const width of [1440, 390]) {
+    test(`${width}px：首次配置用键盘完成两步，之后是连接卡；各步与三个标签页都没有横向溢出`, async ({ page, backend }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await backend.start({ signedInAs: "curator" });
+      const mock = await installStewardMock(page, { settings: { endpoint: "", key_saved: false, key_last_four: "", model: "", protocol: "", probe_result: null, probed_at: null } });
+      await page.goto("/settings/agent");
+      const setup = page.getByRole("region", { name: "设置模型" });
+      await expect(setup.getByRole("heading", { level: 3, name: "连接模型服务" })).toBeVisible();
+      await expectNoHorizontalOverflow(page, `首次配置第一步 ${width}`);
+
+      await setup.getByLabel("接口地址").fill("https://api.example.com");
+      await setup.getByLabel("接口地址").press("Tab");
+      await page.keyboard.type("sk-synthetic-secret");
+      await page.keyboard.press("Enter");
+      const picker = setup.getByRole("combobox", { name: "对话模型" });
+      await expect(picker).toBeFocused();
+      await expect(setup.getByRole("heading", { level: 3, name: "https://api.example.com" })).toBeVisible();
+      await expectNoHorizontalOverflow(page, `首次配置第二步 ${width}`);
+      await page.keyboard.press("Enter");
+
+      const connection = page.getByRole("region", { name: "连接" });
+      await expect(connection.getByText("已连接")).toBeVisible();
+      await expect(connection.getByText("密钥末四位 cret")).toBeVisible();
+      const probes = mock.requests.filter((request) => request.method === "POST" && request.path.endsWith("/settings/probe")).map((request) => request.body);
+      expect(probes).toEqual([{ endpoint: "https://api.example.com", key: "sk-synthetic-secret", model: "" }, { model: "synthetic-model" }]);
+      await expectNoHorizontalOverflow(page, `模型页 ${width}`);
+
+      const tabs = page.getByRole("navigation", { name: "Agent" });
+      await tabs.getByRole("link", { name: "对话" }).click();
+      await expect(page).toHaveURL(/\?tab=chat$/);
+      await expect(page.getByRole("textbox", { name: "助手名称" })).toBeVisible();
+      await expectNoHorizontalOverflow(page, `对话页 ${width}`);
+      await tabs.getByRole("link", { name: "MCP与访问" }).click();
+      await expect(page).toHaveURL(/\?tab=access$/);
+      await expect(page.getByRole("heading", { level: 2, name: "访问令牌" })).toBeVisible();
+      await expectNoHorizontalOverflow(page, `访问页 ${width}`);
+    });
+  }
+
+  test("旧地址 /settings/tokens 转到 /settings/agent 的访问标签页", async ({ page, backend }) => {
     await backend.start({ signedInAs: "curator" });
     await installStewardMock(page);
     await page.goto("/settings/tokens");
-    await expect(page).toHaveURL(/\/settings\/agent$/);
+    await expect(page).toHaveURL(/\/settings\/agent\?tab=access$/);
+    await expect(page.getByRole("navigation", { name: "Agent" }).getByRole("link", { name: "MCP与访问" })).toHaveAttribute("aria-current", "page");
     await expect(heading(page, "Agent")).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "访问令牌" })).toBeVisible();
   });

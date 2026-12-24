@@ -143,7 +143,7 @@
 - 发送处的新错误：`409 steward_run_limit`、`steward_run_invalidated` 显示服务端给的原因；`503 steward_shutting_down` 写“服务正在关闭，请稍后再试。”。
 - 记忆（`settings/agent-memories.tsx`、`hooks/use-memories.ts`）：
   - 列表按更新时间倒序，每条内容保留换行、只按文字显示，下面是更新时间与“修改…”“删除…”（按钮经 `aria-describedby` 指向这条内容）；
-    条数与字数的上限取自接口的 `limit`、`max_length`，写在列表上方，并说明只有自己能看到、每次对话都会发给配置的模型。空状态说明记忆的来源（管家在对话里记下的或手动添加的）。
+    条数与字数的上限取自接口的 `limit`、`max_length`；条数写在标题旁（“12 / 50”），“全部清除”在更多菜单里，并说明只有自己能看到、每次对话都会发给配置的模型。空状态说明记忆的来源（管家在对话里记下的或手动添加的）。
   - 添加与修改用对话框（`textarea`，字数按 Unicode 字符计、去掉首尾空白，超出上限时说明并停用“保存”）；删除与全部清除先确认。
     写操作没有幂等键、不自动重试，无论成败都重读列表；`invalid_input`、`memory_limit_reached`、`not_found`、`steward_disabled` 有各自的说明。
   - 成员开关关闭时成员仍能查看与删除，“添加记忆”停用、没有“修改…”，上方说明原因。

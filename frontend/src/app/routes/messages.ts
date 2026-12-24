@@ -213,6 +213,9 @@ export const routeMessages = defineMessages({
     saveAsPlaylist: "存为歌单",
     savedAsPlaylist: (name: string, n: number) => `已存为《${name}》，共 ${formatCount(n)} 首。`,
     language: "语言",
+    tabModel: "模型",
+    tabChat: "对话",
+    tabAccess: "MCP与访问",
   },
   en: {
     about: "About",
@@ -413,5 +416,8 @@ export const routeMessages = defineMessages({
     saveAsPlaylist: "Save as playlist",
     savedAsPlaylist: (name, n) => `Saved as “${name}” with ${tracksEn(n)}.`,
     language: "Language",
+    tabModel: "Model",
+    tabChat: "Conversations",
+    tabAccess: "MCP & access",
   },
 });

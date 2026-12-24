@@ -65,13 +65,21 @@ const httpFailure = (status: number, code: string, message: string) => {
 const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 const group = (name: string) => screen.findByRole("region", { name });
 
-/** 设置 › Agent 的“整理模型”一组（管理员）：表单一直展开。steward 是当前管理员的管家设置。 */
-async function openCurationModel(api: FakeApi, steward: Record<string, unknown> = settingsOf()) {
+/**
+ * 设置 › Agent › 模型用途里管理员的整理行（管理员）：整理模型选中即保存，整理限额折叠，expand 时先展开。steward 是当前管理员的管家设置。
+ */
+async function openCurationModel(api: FakeApi, steward: Record<string, unknown> = settingsOf(), { expand = true }: { expand?: boolean } = {}) {
   api.on("GET", "/api/v1/me/steward/tokens", () => sampleResponse("steward/tokens/list"));
   installStewardApi(api, { settings: steward });
   renderApp({ path: "/settings/agent" });
-  return within(await group("整理模型"));
+  const uses = within(await group("模型用途"));
+  const toggle = await uses.findByRole("button", { name: "整理限额" });
+  if (expand) await userEvent.click(toggle);
+  return uses;
 }
+
+/** 保存成功的顶部提示（同一句可能叠着几条）。 */
+const savedToast = () => within(screen.getByRole("region", { name: "提示" })).findAllByText("已保存");
 
 describe("自动整理设置：入口与权限", () => {
   it("管理员从曲库通过设置导航进入后台处理", async () => {
@@ -178,11 +186,18 @@ describe("总开关与暂停", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "暂停自动整理" })).toBeNull());
   });
 
-  it("整理模型在 Agent 页一直展开，同时运行仅保存合法值", async () => {
+  it("整理限额默认折叠，标题旁是摘要；展开后同时运行仅保存合法值", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
-    const model = await openCurationModel(api);
+    const model = await openCurationModel(api, settingsOf(), { expand: false });
+    const toggle = model.getByRole("button", { name: "整理限额" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(model.getByText("同时 4 项，每天 10M token")).toBeTruthy();
+    expect(model.queryByRole("spinbutton", { name: "同时运行" })).toBeNull();
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(model.getByRole("group", { name: "整理限额" })).toBeTruthy();
     const input = await model.findByRole("spinbutton", { name: "同时运行" });
     await user.clear(input);
     await user.type(input, "20");
@@ -197,10 +212,73 @@ describe("总开关与暂停", () => {
     await user.tab();
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);
     await user.click(save);
-    expect(await model.findByText("已保存")).toBeTruthy();
+    expect(await savedToast()).not.toHaveLength(0);
     expect(input).toHaveProperty("value", "8");
     expect(save).toHaveProperty("disabled", true);
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body)).toEqual([{ model_concurrency: 8 }]);
+  });
+
+  it("收起再展开时草稿还在，收起时标题旁写有未保存的更改；统一保存", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    const user = userEvent.setup();
+    const model = await openCurationModel(api);
+    const toggle = model.getByRole("button", { name: "整理限额" });
+    const concurrency = await model.findByRole("spinbutton", { name: "同时运行" });
+    await user.clear(concurrency);
+    await user.type(concurrency, "6");
+    const requestSize = model.getByRole("spinbutton", { name: "单次最多发送" });
+    await user.clear(requestSize);
+    await user.type(requestSize, "64000");
+    await user.click(toggle);
+    expect(model.queryByRole("spinbutton", { name: "同时运行" })).toBeNull();
+    expect(model.getByText("有未保存的更改")).toBeTruthy();
+    expect(model.queryByText("同时 4 项，每天 10M token")).toBeNull();
+    await user.click(toggle);
+    expect(model.getByRole("spinbutton", { name: "同时运行" })).toHaveProperty("value", "6");
+    expect(model.getByRole("spinbutton", { name: "单次最多发送" })).toHaveProperty("value", "64000");
+    await user.click(model.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body)).toEqual([{ model_concurrency: 6, max_request_tokens: 64_000 }]));
+    await user.click(toggle);
+    expect(await model.findByText("同时 6 项，每天 10M token")).toBeTruthy();
+  });
+
+  it("整理模型选中即保存，只提交 model；候选来自当前管理员检测到的模型，也可以手填", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    const user = userEvent.setup();
+    const model = await openCurationModel(api, settingsOf({ probe_result: { models: [{ id: "synthetic-model" }, { id: "bigger-model", display_name: "Bigger" }], protocol: "openai", tool_support: "supported" } }), { expand: false });
+    const requests = () => api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
+    const trigger = model.getByRole("button", { name: "整理模型：与对话相同", description: "整理曲库时使用，对所有用户生效。" });
+    await user.click(trigger);
+    const list = within(screen.getByRole("listbox", { name: "整理模型" }));
+    expect(list.getAllByRole("option").map((option) => option.textContent)).toEqual(["与对话相同", "synthetic-model", "bigger-modelBigger"]);
+    await user.click(list.getByRole("option", { name: /^bigger-model/ }));
+    await waitFor(() => expect(requests()).toEqual([{ model: "bigger-model" }]));
+    expect(await model.findByRole("button", { name: "整理模型：bigger-model" })).toBeTruthy();
+    expect(document.activeElement).toBe(model.getByRole("button", { name: "整理模型：bigger-model" }));
+
+    await user.click(model.getByRole("button", { name: "整理模型：bigger-model" }));
+    await user.type(screen.getByRole("combobox", { name: "整理模型" }), "typed-model{Enter}");
+    await waitFor(() => expect(requests()).toEqual([{ model: "bigger-model" }, { model: "typed-model" }]));
+    // 不在列表里的模型在这一行说明。
+    expect(await model.findByRole("button", { name: "整理模型：typed-model", description: "当前服务的模型列表中没有此模型，请确认名称或重新选择。" })).toBeTruthy();
+  });
+
+  it("启用者是别的管理员时整理模型不列候选，只能手填", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    curation.settings = { ...curation.settings, enabled_by: { id: "00000000-0000-4000-8000-0000000000e9", username: "other-admin" } };
+    const user = userEvent.setup();
+    const model = await openCurationModel(api, settingsOf({ probe_result: { models: [{ id: "synthetic-model" }, { id: "bigger-model" }], protocol: "openai", tool_support: "supported" } }), { expand: false });
+    await user.click(model.getByRole("button", { name: "整理模型：与对话相同" }));
+    const input = screen.getByRole("combobox", { name: "整理模型" });
+    expect(input.getAttribute("placeholder")).toBe("输入模型名称");
+    expect(within(screen.getByRole("listbox", { name: "整理模型" })).getAllByRole("option").map((option) => option.textContent)).toEqual(["与对话相同"]);
+    await user.type(input, "their-model{Enter}");
+    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body)).toEqual([{ model: "their-model" }]));
+    // 没有候选时不提示“不在列表里”。
+    expect(await model.findByRole("button", { name: "整理模型：their-model", description: "整理曲库时使用，对所有用户生效。" })).toBeTruthy();
   });
 
   it("保存失败时回到服务器的值并就近提示", async () => {
@@ -1125,11 +1203,41 @@ describe("模型判断（E2）", () => {
     expect(curation.model.retries).toBe(1);
   });
 
-  it("开启者的审查模型与实际整理模型相同时，提示去“模型”一组另选（U11）", async () => {
+  it("管理员自己没配模型、自动整理已由别人启用时，模型页在首次配置下仍有整理模型与限额；没启用时没有", async () => {
+    const unconfigured = settingsOf({ endpoint: "", key_last_four: "", key_saved: false, model: "", protocol: "", probe_result: null, probed_at: null });
+    const { api } = setup();
+    api.on("GET", "/api/v1/me/steward/tokens", () => sampleResponse("steward/tokens/list"));
+    installStewardApi(api, { settings: unconfigured });
+    renderApp({ path: "/settings/agent" });
+    expect(await group("设置模型")).toBeTruthy();
+    await waitFor(() => expect(api.requestsTo("GET", "/api/v1/admin/curation/settings").length).toBeGreaterThan(0));
+    expect(screen.queryByRole("region", { name: "模型用途" })).toBeNull();
+  });
+
+  it("自动整理已由别的管理员启用、当前管理员还没配模型：整理的几行单独成一组，可以手填与改限额", async () => {
+    const unconfigured = settingsOf({ endpoint: "", key_last_four: "", key_saved: false, model: "", protocol: "", probe_result: null, probed_at: null });
     const { api, curation } = setup();
     enableCuration(curation);
-    const model = await openCurationModel(api, settingsOf({ review_model: "" }));
-    expect(await model.findByRole("textbox", { name: "整理用的模型", description: "审查模型与此模型相同，审查的独立性有限。可以在上方“模型”中另选审查模型。" })).toBeTruthy();
+    curation.settings = { ...curation.settings, enabled_by: { id: "00000000-0000-4000-8000-0000000000e9", username: "other-admin" } };
+    const user = userEvent.setup();
+    api.on("GET", "/api/v1/me/steward/tokens", () => sampleResponse("steward/tokens/list"));
+    installStewardApi(api, { settings: unconfigured });
+    renderApp({ path: "/settings/agent" });
+    expect(await group("设置模型")).toBeTruthy();
+    const uses = within(await group("模型用途"));
+    expect(uses.queryByRole("button", { name: /^对话模型：/ })).toBeNull();
+    await user.click(await uses.findByRole("button", { name: "整理模型：与对话相同" }));
+    await user.type(screen.getByRole("combobox", { name: "整理模型" }), "their-model{Enter}");
+    await waitFor(() => expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body)).toEqual([{ model: "their-model" }]));
+    await user.click(uses.getByRole("button", { name: "整理限额" }));
+    expect(uses.getByRole("spinbutton", { name: "同时运行" })).toBeTruthy();
+  });
+
+  it("开启者的审查模型与实际整理模型相同时，提示在“审查”中另选（U11）", async () => {
+    const { api, curation } = setup();
+    enableCuration(curation);
+    const model = await openCurationModel(api, settingsOf({ review_model: "" }), { expand: false });
+    expect(await model.findByRole("button", { name: "整理模型：与对话相同", description: "与审查模型相同，审查的独立性有限。建议在“审查”中选择其他模型。" })).toBeTruthy();
   });
 
   it("模型上下文封顶时，上下文长度一行写模型上下文与实际单次最多发送", async () => {
@@ -1178,7 +1286,7 @@ describe("模型判断（E2）", () => {
       expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(0);
       await user.click(model.getByRole("button", { name: "保存" }));
     }
-    expect(await model.findByText("已保存")).toBeTruthy();
+    expect(await savedToast()).not.toHaveLength(0);
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map((request) => request.body)).toEqual([{ max_request_tokens: tokens }]);
     expect(input).toHaveProperty("value", String(tokens));
   });
@@ -1202,13 +1310,13 @@ describe("模型判断（E2）", () => {
     await user.type(input, "4096");
     expect(requests()).toEqual([]);
     await user.click(save);
-    await model.findByText("已保存");
+    await savedToast();
     expect(requests()).toEqual([{ max_output_tokens: 4096 }]);
 
     await user.click(unlimited);
     expect(input).toHaveProperty("disabled", true);
     await user.click(save);
-    await model.findByText("已保存");
+    await savedToast();
     expect(requests()).toEqual([{ max_output_tokens: 4096 }, { max_output_tokens: null }]);
   });
 
@@ -1245,20 +1353,18 @@ describe("模型判断（E2）", () => {
     expect(model.queryByText(/^合计 /)).toBeNull();
   });
 
-  it("一起提交四个字段；上限越界时整份草稿不发送，保存后只提交再次改动的字段", async () => {
+  it("一起提交三个限额；上限越界时整份草稿不发送，保存后只提交再次改动的字段", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     const user = userEvent.setup();
     const model = await openCurationModel(api);
-    const name = await model.findByRole("textbox", { name: "整理用的模型" });
-    const limit = model.getByRole("spinbutton", { name: "每日上限" });
+    const limit = await model.findByRole("spinbutton", { name: "每日上限" });
     const save = model.getByRole("button", { name: "保存" });
     const requests = () => api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
     expect(save).toHaveProperty("disabled", true);
     expect(model.getByText("整理和艺人联网每天共用 10M token，达到后当天不再发起新请求。")).toBeTruthy();
     expect(model.queryByText("联网每日上限")).toBeNull();
 
-    await user.type(name, "  curation-model  ");
     const concurrency = model.getByRole("spinbutton", { name: "同时运行" });
     await user.clear(concurrency);
     await user.type(concurrency, "8");
@@ -1275,9 +1381,9 @@ describe("模型判断（E2）", () => {
     expect(requests()).toEqual([]);
     await user.clear(limit);
     await user.type(limit, "5{Enter}");
-    expect(await model.findByText("已保存")).toBeTruthy();
-    expect(requests()).toEqual([{ model: "curation-model", model_concurrency: 8, max_request_tokens: 64_000, daily_token_limit: 5_000_000 }]);
-    expect(name).toHaveProperty("value", "curation-model");
+    expect(await savedToast()).not.toHaveLength(0);
+    expect(requests()).toEqual([{ model_concurrency: 8, max_request_tokens: 64_000, daily_token_limit: 5_000_000 }]);
+    expect(concurrency).toHaveProperty("value", "8");
     expect(model.getByText("整理和艺人联网每天共用 5M token，达到后当天不再发起新请求。")).toBeTruthy();
 
     const unlimited = within(model.getByRole("group", { name: "每日上限" })).getByRole("checkbox", { name: "不限" });
@@ -1320,7 +1426,7 @@ describe("模型判断（E2）", () => {
       await user.type(limit, edit);
     }
     await user.click(model.getByRole("button", { name: "保存" }));
-    expect(await model.findByText("已保存")).toBeTruthy();
+    expect(await savedToast()).not.toHaveLength(0);
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body)).toEqual([{ daily_token_limit: saved }]);
   });
 
@@ -1336,9 +1442,10 @@ describe("模型判断（E2）", () => {
     });
     const user = userEvent.setup();
     const model = await openCurationModel(api);
-    const name = await model.findByRole("textbox", { name: "整理用的模型" });
+    const requestSize = await model.findByRole("spinbutton", { name: "单次最多发送" });
     const concurrency = model.getByRole("spinbutton", { name: "同时运行" });
-    await user.type(name, "curation-model{Enter}");
+    await user.clear(requestSize);
+    await user.type(requestSize, "64000{Enter}");
     try {
       await model.findByRole("button", { name: "正在保存…" });
       await user.clear(concurrency);
@@ -1349,26 +1456,26 @@ describe("模型判断（E2）", () => {
     }
 
     await model.findByRole("button", { name: "保存" });
-    expect(api.requestsTo("PUT", path).map(({ body }) => body)).toEqual([{ model: "curation-model" }]);
+    expect(api.requestsTo("PUT", path).map(({ body }) => body)).toEqual([{ max_request_tokens: 64_000 }]);
     expect(concurrency).toHaveProperty("value", "8");
     expect(model.getByText("有未保存的更改")).toBeTruthy();
   });
 
-  it("保存失败保留草稿并就近提示，放弃改动恢复服务器值", async () => {
+  it("保存失败保留草稿并在顶部提示，放弃改动恢复服务器值", async () => {
     const { api, curation } = setup();
     enableCuration(curation);
     api.on("PUT", "/api/v1/admin/curation/settings", () => httpFailure(503, "database_unavailable", "数据库不可用"));
     const user = userEvent.setup();
     const model = await openCurationModel(api);
-    const name = await model.findByRole("textbox", { name: "整理用的模型" });
-    await user.type(name, "x{Enter}");
-    expect(await model.findByRole("alert")).toBeTruthy();
-    expect(name).toHaveProperty("value", "x");
+    const concurrency = await model.findByRole("spinbutton", { name: "同时运行" });
+    await user.clear(concurrency);
+    await user.type(concurrency, "6{Enter}");
+    expect(within(await screen.findByRole("alert")).getByText("无法更改设置")).toBeTruthy();
+    expect(concurrency).toHaveProperty("value", "6");
     expect(model.getByText("有未保存的更改")).toBeTruthy();
     expect(model.getByRole("button", { name: "保存" })).toHaveProperty("disabled", false);
     await user.click(model.getByRole("button", { name: "放弃更改" }));
-    expect(name).toHaveProperty("value", "");
-    expect(model.queryByRole("alert")).toBeNull();
+    expect(concurrency).toHaveProperty("value", "4");
     expect(model.queryByText("有未保存的更改")).toBeNull();
     expect(api.requestsTo("PUT", "/api/v1/admin/curation/settings")).toHaveLength(1);
   });

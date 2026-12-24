@@ -44,25 +44,27 @@ function setup(options: { role?: "admin" | "user"; available?: boolean; tokens?:
 
 async function openTokens(options: Parameters<typeof setup>[0] = {}) {
   const context = setup(options);
-  renderApp({ path: "/settings/agent" });
+  renderApp({ path: "/settings/agent?tab=access" });
   await screen.findByRole("heading", { level: 1, name: "Agent" });
   return context;
 }
 
-// C4 起访问令牌是“设置 › Agent”里的一组，功能不变；旧地址 /settings/tokens 转到新栏目。
+// 访问令牌在“设置 › Agent”的访问标签页，功能不变；旧地址 /settings/tokens 转到这个标签页。
 describe("设置 › Agent › 访问令牌", () => {
-  it("旧地址 /settings/tokens 转到 /settings/agent", async () => {
+  it("旧地址 /settings/tokens 转到 /settings/agent 的访问标签页", async () => {
     setup();
     const { history } = renderApp({ path: "/settings/tokens" });
     await screen.findByRole("heading", { level: 1, name: "Agent" });
     expect(history.location.pathname).toBe("/settings/agent");
+    expect(history.location.search).toBe("?tab=access");
+    expect(screen.getByRole("link", { name: "MCP与访问" }).getAttribute("aria-current")).toBe("page");
     expect(await screen.findByRole("heading", { level: 2, name: "访问令牌" })).toBeTruthy();
-    expect(await screen.findByRole("rowheader", { name: "书房电脑" })).toBeTruthy();
+    expect(await screen.findByRole("rowheader", { name: /^书房电脑 / })).toBeTruthy();
   });
 
-  it("列出令牌：名称、权限、末四位、不过期与从未使用", async () => {
+  it("列出令牌：名称与末四位、权限、不过期与从未使用", async () => {
     await openTokens();
-    const row = (await screen.findByRole("rowheader", { name: "书房电脑" })).closest("tr");
+    const row = (await screen.findByRole("rowheader", { name: "书房电脑 wxyz" })).closest("tr");
     expect(row).not.toBeNull();
     const cells = within(row as HTMLElement);
     expect(cells.getByText("只读")).toBeTruthy();
@@ -73,7 +75,7 @@ describe("设置 › Agent › 访问令牌", () => {
 
   it("成员也能打开这一栏", async () => {
     await openTokens({ role: "user" });
-    expect(await screen.findByRole("rowheader", { name: "书房电脑" })).toBeTruthy();
+    expect(await screen.findByRole("rowheader", { name: /^书房电脑 / })).toBeTruthy();
   });
 
   it("新建令牌：提交名称、权限与有效期，明文与接入命令只在对话框里显示，关闭后页面上不再有明文", async () => {
@@ -95,7 +97,7 @@ describe("设置 › Agent › 访问令牌", () => {
 
     await userEvent.click(within(done).getByRole("button", { name: "完成" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByRole("rowheader", { name: "笔记本" })).toBeTruthy();
+    expect(await screen.findByRole("rowheader", { name: /^笔记本 / })).toBeTruthy();
     expect(document.body.textContent).not.toContain(secret);
   });
 
@@ -114,7 +116,7 @@ describe("设置 › Agent › 访问令牌", () => {
     expect(within(done).getByRole("link", { name: "使用说明" }).getAttribute("href")).toBe("https://github.com/qlqqs/ROOMusic/blob/main/docs/upload-api.md");
     expect(within(done).queryByLabelText("在 Claude Code 中接入")).toBeNull();
     await userEvent.click(within(done).getByRole("button", { name: "完成" }));
-    const row = (await screen.findByRole("rowheader", { name: "下载机" })).closest("tr") as HTMLElement;
+    const row = (await screen.findByRole("rowheader", { name: /^下载机 / })).closest("tr") as HTMLElement;
     expect(within(row).getByText("仅上传")).toBeTruthy();
   });
 
@@ -168,7 +170,7 @@ describe("设置 › Agent › 访问令牌", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "吊销令牌" }));
     expect(await screen.findByText("已吊销令牌“书房电脑”，使用它的客户端将无法连接")).toBeTruthy();
     expect(api.requestsTo("DELETE", tokenPath).map((request) => request.path)).toEqual([`${tokensPath}/${existing.id}`]);
-    await waitFor(() => expect(screen.queryByRole("rowheader", { name: "书房电脑" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("rowheader", { name: /^书房电脑 / })).toBeNull());
   });
 
   it("成员开关关闭时说明原因，不能新建，仍能吊销已有的令牌", async () => {

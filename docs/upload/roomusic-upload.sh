@@ -6,7 +6,7 @@
 # 地址和令牌从环境变量读取，也可以写进配置文件（默认 ~/.config/roomusic/upload.env，可用 ROOMUSIC_UPLOAD_CONFIG 指定）：
 #   ROOMUSIC_URL=https://music.example.com
 #   ROOMUSIC_TOKEN=rmt_...
-# 令牌在 ROOMusic 的“设置 › Agent › 访问令牌”里创建，权限选“仅上传”。
+# 令牌在 ROOMusic 的“设置 › Agent › MCP与访问”里创建，权限选“仅上传”。
 #
 # 依赖：bash、curl、jq、GNU find（macOS 用 Homebrew 安装 findutils，并把 FIND 设为 gfind）。
 # 退出码：0 已入库或文件均已存在；1 参数或配置错误（含令牌无效或无上传权限）；2 上传失败；3 等待入库超时。
