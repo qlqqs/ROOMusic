@@ -168,13 +168,21 @@ test("Agent 模型用途里的整理：模型选中即保存；限额折叠，�
   const mock = await backend.start({ signedInAs: "curator" });
   seedCuration(mock);
   await installStewardMock(page);
+  // 保存慢一点，经过“正在保存”的停用状态：这期间与之后焦点都留在按钮上。
+  await page.route("**/api/v1/admin/curation/settings", async (route) => {
+    if (route.request().method() === "PUT") await new Promise((resolve) => setTimeout(resolve, 300));
+    await route.fallback();
+  });
   await page.goto("/settings/agent");
   const model = page.getByRole("region", { name: "模型用途", exact: true });
   const writes = () => mock.callsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
   await model.getByRole("button", { name: "整理模型：与对话相同" }).click();
   await page.getByRole("combobox", { name: "整理模型" }).fill("curation-model");
   await page.keyboard.press("Enter");
-  await expect(model.getByRole("button", { name: "整理模型：curation-model" })).toBeFocused();
+  const picked = model.getByRole("button", { name: "整理模型：curation-model" });
+  await expect(picked).toHaveAttribute("aria-busy", "true");
+  await expect(picked).not.toHaveAttribute("aria-busy");
+  await expect(picked).toBeFocused();
   expect(writes()).toEqual([{ model: "curation-model" }]);
 
   const limits = model.getByRole("button", { name: "整理限额" });

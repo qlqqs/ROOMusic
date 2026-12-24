@@ -132,6 +132,7 @@ export function OptionPicker({ unset = "", describedBy, ...listProps }: OptionPi
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const popover = useRef<HTMLDivElement>(null);
+  const busy = busyValue !== null;
   const shown = busyValue ?? value;
   const text = shown === "" ? (emptyLabel ?? unset) : shown;
 
@@ -172,18 +173,22 @@ export function OptionPicker({ unset = "", describedBy, ...listProps }: OptionPi
         aria-expanded={open}
         aria-label={m.labelValue(label, text)}
         aria-describedby={describedBy}
-        aria-busy={busyValue !== null ? true : undefined}
-        disabled={disabled || busyValue !== null}
-        onClick={() => setOpen(!open)}
+        aria-busy={busy ? true : undefined}
+        // 提交中不用 disabled：选中后焦点刚还给这个按钮，停用会让浏览器丢掉焦点。
+        aria-disabled={busy ? true : undefined}
+        disabled={disabled && !busy}
+        onClick={() => {
+          if (!busy) setOpen(!open);
+        }}
         onKeyDown={(event) => {
-          if (!open && event.key === "ArrowDown") {
+          if (!open && !busy && event.key === "ArrowDown") {
             event.preventDefault();
             setOpen(true);
           }
         }}
       >
         <span className={styles.value}>{text}</span>
-        {busyValue === null ? <ChevronDown size={16} aria-hidden="true" /> : <Spinner />}
+        {busy ? <Spinner /> : <ChevronDown size={16} aria-hidden="true" />}
       </button>
       {open ? (
         <div ref={popover} className={styles.popover}>

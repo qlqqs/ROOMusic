@@ -22,11 +22,11 @@
   cursor: pointer;
 }
 
-.trigger:hover:not(:disabled) {
+.trigger:hover:not(:disabled, [aria-disabled]) {
   border-color: var(--color-neutral-800);
 }
 
-.trigger:disabled {
+.trigger:is(:disabled, [aria-disabled]) {
   opacity: 0.6;
   cursor: not-allowed;
 }

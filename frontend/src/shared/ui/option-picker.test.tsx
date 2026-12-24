@@ -135,11 +135,17 @@ describe("OptionPicker", () => {
     expect(screen.getByRole("button", { name: "对话模型：未选择" })).toBeTruthy();
   });
 
-  it("正在提交时按钮显示提交中的值、标记忙碌并停用；停用时打不开", async () => {
+  it("正在提交时按钮显示提交中的值、标记忙碌、打不开但保留焦点；停用时打不开", async () => {
     const { rerender } = render(<Picker onPick={vi.fn()} busyValue="beta-model" />);
     const trigger = screen.getByRole("button", { name: "对话模型：beta-model" }) as HTMLButtonElement;
     expect(trigger.getAttribute("aria-busy")).toBe("true");
-    expect(trigger.disabled).toBe(true);
+    // 不用原生 disabled，焦点留在按钮上；点击与方向键都打不开。
+    expect(trigger.getAttribute("aria-disabled")).toBe("true");
+    expect(trigger.disabled).toBe(false);
+    await userEvent.click(trigger);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(trigger);
+    expect(screen.queryByRole("listbox")).toBeNull();
     rerender(<Picker onPick={vi.fn()} disabled />);
     const disabled = screen.getByRole("button", { name: "对话模型：alpha-model" }) as HTMLButtonElement;
     expect(disabled.disabled).toBe(true);
