@@ -1,8 +1,10 @@
+import { Trash2 } from "lucide-react";
 import { formatDate, formatDateTime } from "../../../shared/lib/time";
 import { Button, type Column, DataTable, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import type { TokenDTO } from "../api/decoders";
 import { scopeLabels } from "./token-messages";
 import { ScopeIcon } from "./token-scope";
+import styles from "./token-table.module.css";
 import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
 
@@ -15,14 +17,16 @@ type TokenTableProps = {
   onRevoke: (token: TokenDTO) => void;
 };
 
-/** 令牌列表：名称、权限、末四位、创建与过期时间、上次使用时间，行尾是“吊销”。已过期的令牌仍列出，方便清理。 */
+/** 令牌列表：名称与末四位、权限、过期时间、上次使用时间，行尾是“吊销”。已过期的令牌仍列出，方便清理。 */
 export function TokenTable({ tokens, now, busy, onRevoke }: TokenTableProps) {
   const m = useMessages(stewardMessages);
   const columns: Column<TokenDTO>[] = [
-    { id: "name", header: m.tokenName, rowHeader: true, cell: (token) => token.name },
+    { id: "name", header: m.tokenName, rowHeader: true, cell: (token) => (
+        <>
+          {token.name} <code className={styles.tokenTail} title={m.lastFour}>{token.tail}</code>
+        </>
+      ) },
     { id: "scope", header: m.scope, nowrap: true, cell: (token) => <StatusTag icon={<ScopeIcon scope={token.scope} size={14} />}>{scopeLabels[token.scope]}</StatusTag> },
-    { id: "tail", header: m.lastFour, nowrap: true, cell: (token) => <code>{token.tail}</code> },
-    { id: "created", header: m.createdAt, nowrap: true, cell: (token) => formatDate(token.created_at) },
     {
       id: "expires",
       header: m.expiresAt,
@@ -40,9 +44,7 @@ export function TokenTable({ tokens, now, busy, onRevoke }: TokenTableProps) {
       hideLabelWhenStacked: true,
       nowrap: true,
       cell: (token) => (
-        <Button disabled={busy} aria-label={m.revokeTokenLabel(token.name)} onClick={() => onRevoke(token)}>
-          {m.revokeEllipsis}
-        </Button>
+        <Button variant="icon" icon={<Trash2 size={16} />} label={m.revokeTokenLabel(token.name)} disabled={busy} onClick={() => onRevoke(token)} />
       ),
     },
   ];

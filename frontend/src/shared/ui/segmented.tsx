@@ -2,7 +2,7 @@ import { useId } from "react";
 import { useSettingsNarrow } from "./settings-group";
 import styles from "./segmented.module.css";
 
-export type SegmentedOption<T extends string | number> = { value: T; label: string };
+export type SegmentedOption<T extends string | number> = { value: T; label: string; /** 现在不能选；原因由调用方写在说明里。 */ disabled?: boolean };
 
 type SegmentedProps<T extends string | number> = {
   options: readonly SegmentedOption<T>[];
@@ -38,7 +38,7 @@ export function Segmented<T extends string | number>({ options, value, onChange,
         }}
       >
         {options.map((option, index) => (
-          <option key={option.value} value={index}>
+          <option key={option.value} value={index} disabled={option.disabled}>
             {option.label}
           </option>
         ))}
@@ -49,7 +49,7 @@ export function Segmented<T extends string | number>({ options, value, onChange,
     <div role="radiogroup" className={styles.segments} aria-labelledby={labelId} aria-describedby={descriptionId} aria-disabled={disabled ? true : undefined}>
       {options.map((option) => (
         <label key={option.value} className={styles.segment}>
-          <input type="radio" name={name} checked={option.value === value} disabled={disabled} onChange={() => onChange(option.value)} />
+          <input type="radio" name={name} checked={option.value === value} disabled={disabled || option.disabled === true} onChange={() => onChange(option.value)} />
           <span>{option.label}</span>
         </label>
       ))}

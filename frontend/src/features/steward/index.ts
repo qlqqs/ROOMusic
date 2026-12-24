@@ -6,7 +6,7 @@ import { resetPlans } from "./run/plan-store";
 import { resetReviews } from "./run/review-store";
 import { resetRuns } from "./run/run-store";
 
-export { AgentSettings } from "./settings/agent-settings";
+export { AgentSettings, type AgentSettingsTab } from "./settings/agent-settings";
 export { stewardPrivateQueries } from "./query-keys";
 export { StewardHandoffButton, useStewardHandoff } from "./components/handoff-button";
 export { StewardPlaylistButton } from "./components/generate-playlist-button";

@@ -174,5 +174,7 @@ for (const width of [390, 1440]) {
 
     await search.click();
     await expect(page).toHaveURL("/settings/agent");
+    // 落在模型页（联网搜索的来源在这一页）。
+    await expect(page.getByRole("navigation", { name: "Agent" }).getByRole("link", { name: "模型" })).toHaveAttribute("aria-current", "page");
   });
 }

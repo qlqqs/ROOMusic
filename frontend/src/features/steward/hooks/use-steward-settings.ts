@@ -1,7 +1,7 @@
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { failureOf, isHttpFailure } from "../../../shared/api";
 import { useViewerScope } from "../../auth";
-import type { SettingsDTO } from "../api/decoders";
+import type { ProbeResultDTO, SettingsDTO } from "../api/decoders";
 import { fetchSettings } from "../api/endpoints";
 import { stewardKeys } from "../query-keys";
 import { messagesFor } from "../../../shared/i18n";
@@ -67,11 +67,11 @@ export function isStewardDisabled(error: unknown): boolean {
 
 /**
  * 本人的对话模型与审查模型（自动整理的设置里用：整理用的模型为空时用对话模型；审查模型与它相同时提示另选一个，U11）。
- * 没读到设置或管家被关闭时是 undefined；审查模型为空表示与对话同一个模型。
+ * models 是检测到的模型列表。没读到设置或管家被关闭时是 undefined；审查模型为空表示与对话同一个模型。
  */
-export function useStewardModels(): { model: string; reviewModel: string } | undefined {
+export function useStewardModels(): { model: string; reviewModel: string; models: ProbeResultDTO["models"] } | undefined {
   const settings = useStewardSettings().data;
   if (settings === undefined) return undefined;
   const model = effectiveModelOf(settings);
-  return { model, reviewModel: settings.review_model === undefined || settings.review_model === "" ? model : settings.review_model };
+  return { model, reviewModel: settings.review_model === undefined || settings.review_model === "" ? model : settings.review_model, models: settings.probe_result?.models ?? [] };
 }

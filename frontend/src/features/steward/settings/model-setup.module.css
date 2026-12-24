@@ -1,0 +1,115 @@
+/* 两步的卡片：左边是步骤编号，右边是标题、操作与这一步的内容。 */
+.step {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.number {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-accent);
+  border-radius: 50%;
+  color: var(--text-accent);
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+
+.step[data-state="done"] .number {
+  background: var(--color-selected);
+}
+
+.step[data-state="upcoming"] {
+  color: var(--text-secondary);
+}
+
+.step[data-state="upcoming"] .number {
+  border-color: var(--color-neutral-400);
+  color: var(--text-secondary);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.titles {
+  min-width: 0;
+}
+
+.head > button {
+  flex: none;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs-16);
+  font-weight: 600;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.detail,
+.hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  line-height: var(--lh-ui);
+}
+
+.body {
+  display: grid;
+  grid-column: 2;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: var(--space-3);
+}
+
+.field {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--fs-13);
+}
+
+.input {
+  composes: input from "../../../shared/ui/input.module.css";
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.actions .hint {
+  flex: 1 1 14em;
+}
+
+@container settings-card (max-width: 639px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .title {
+    font-size: var(--fs-14);
+  }
+}

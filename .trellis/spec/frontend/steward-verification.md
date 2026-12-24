@@ -6,7 +6,7 @@
 
 | 位置 | 内容 |
 | --- | --- |
-| `src/test/fake-steward.ts` | Vitest 的管家替身（C8 起设置带联网搜索的字段（`searchSettingsDefaults`，样本有这些字段时以样本为准），`PUT` 处理 `search_source`、`searxng_url`、`search_key`，提交来源 `native` 而生效的自带搜索不是 `supported` 时 `400 invalid_input`；测试搜索按已保存的来源回答，`searchTestResult` 预置结果；C6 起另有方案：会话详情带 `pending_plan` 与 `plans`（调用已有结果的项带 `result`），读取时判定过期；发新消息作废未处理的方案；确认接口按设计的校验顺序——会话与方案归属且 pending → 未过期 → 摘要 → 会话空闲 → 选择的项与工具（免确认的工具须全部可撤销且至少有一项被接受）——返回 `plan_not_found`、`plan_expired`、`plan_digest_mismatch`、`conversation_busy`、`invalid_input`，通过后记下 `decisions[i].stream`；新建与 `PATCH` 接受 `assistant`、`steward`、`operator`，有运行或未处理方案时改模式 409；撤销接口记下操作 ID 与幂等键，`nextRevertResponse` 预置拒绝；
+| `src/test/fake-steward.ts` | Vitest 的管家替身（检测替身与后端 `mergeSettings` 一致：换了主机或端口又没提交 `key` 时清掉已存密钥，`model` 为空时只列模型、工具支持未确认；C8 起设置带联网搜索的字段（`searchSettingsDefaults`，样本有这些字段时以样本为准），`PUT` 处理 `search_source`、`searxng_url`、`search_key`，提交来源 `native` 而生效的自带搜索不是 `supported` 时 `400 invalid_input`；测试搜索按已保存的来源回答，`searchTestResult` 预置结果；C6 起另有方案：会话详情带 `pending_plan` 与 `plans`（调用已有结果的项带 `result`），读取时判定过期；发新消息作废未处理的方案；确认接口按设计的校验顺序——会话与方案归属且 pending → 未过期 → 摘要 → 会话空闲 → 选择的项与工具（免确认的工具须全部可撤销且至少有一项被接受）——返回 `plan_not_found`、`plan_expired`、`plan_digest_mismatch`、`conversation_busy`、`invalid_input`，通过后记下 `decisions[i].stream`；新建与 `PATCH` 接受 `assistant`、`steward`、`operator`，有运行或未处理方案时改模式 409；撤销接口记下操作 ID 与幂等键，`nextRevertResponse` 预置拒绝；
 C7 起方案可带 `review`（`reviewOf` 合成）与 `reviewed`（审查已处理的项：批准执行的 `accepted` 带操作记录，拒绝的 `rejected_by_review`，这些项不能再确认），
 会话列表带 `pending_item_count`；Steward 模式会话的确认带非空 `auto_approve_tools` 是 `400 invalid_input`；
 重新审查接口的校验顺序是会话与方案归属且 pending → 未过期 → 会话是 Steward 模式（否则 `409 review_not_applicable`）→ 会话空闲，`nextReviewResponse` 预置开流前的拒绝，

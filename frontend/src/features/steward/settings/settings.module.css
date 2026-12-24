@@ -39,40 +39,110 @@
   font-size: var(--fs-12);
 }
 
-/* 检测结果：卡片里的一张小表，三列“名称 | 值 | 修改”。 */
-.probe {
+.nameForm {
   display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  grid-template-columns: minmax(0, 1fr);
+  width: 360px;
+  gap: 6px;
+  max-width: 100%;
 }
 
-.probeHead {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-3);
-  color: var(--text-secondary);
-  font-size: var(--fs-12);
-}
-
-.probeValue {
+/* 密钥框与“保存并测试”一行，总宽与地址一行相同。 */
+.secret {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--control-height);
+  gap: var(--space-2);
+  width: 360px;
+  max-width: 100%;
 }
 
-.probeText {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+.secret > :first-child {
+  flex: 1 1 0;
   min-width: 0;
 }
 
-.bad {
+/* 连接卡第一行：地址、状态与密钥在左，操作在右。 */
+.connection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.service {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.serviceLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.endpoint {
+  font-size: var(--fs-16);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.state::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.state[data-state="ok"] {
+  color: var(--color-success);
+}
+
+.state[data-state="bad"] {
   color: var(--color-warning);
+}
+
+/* 问题与提醒：必须处理的用警示色图标。 */
+.problems {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  list-style: none;
+  font-size: var(--fs-13);
+  line-height: var(--lh-ui);
+}
+
+.problems li {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.problems svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--text-secondary);
+}
+
+.problems [data-blocking] svg {
+  color: var(--color-warning);
+}
+
+.failed {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--fs-13);
 }
 
 .failures {
@@ -80,33 +150,102 @@
   gap: 4px;
   margin: 0;
   padding-left: 1.2em;
-  font-size: var(--fs-13);
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
 }
 
 .failures li {
   overflow-wrap: anywhere;
 }
 
-.note {
+/* 六格检测结果：列宽按内容，词不断开；窄卡片两列。 */
+.probe {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(6, auto);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.facts[data-single] {
+  grid-template-columns: 1fr;
+}
+
+.fact {
+  min-width: 0;
+}
+
+.fact dt {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+}
+
+.fact dd {
+  margin: 0;
+  font-size: var(--fs-13);
+  line-height: 24px;
+  overflow-wrap: break-word;
+}
+
+.factButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% + 6px);
+  min-height: 24px;
+  margin-inline-start: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.factButton:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+.factButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.factButton svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+@media (pointer: coarse) {
+  .factButton {
+    min-height: var(--control-height);
+  }
+}
+
+.manual,
+.probedAt {
+  display: block;
   color: var(--text-secondary);
   font-size: var(--fs-12);
   line-height: var(--lh-ui);
 }
 
-/* 联网搜索（C8）：来源是一组带说明的单选项（原型的 .radio），底部一行是保存与测试搜索。 */
-.sources {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  margin: 0;
-  border: 0;
+.bad {
+  color: var(--color-warning);
+  font-weight: 600;
 }
 
-.legend {
-  padding: 0;
-  margin-bottom: var(--space-1);
-  color: var(--text-secondary);
-  font-size: var(--fs-13);
+@container settings-card (max-width: 639px) {
+  .facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .actions {
@@ -116,7 +255,47 @@
   gap: var(--space-2);
 }
 
-/* 记忆（C10）：一条一行，内容保留换行；下面一行是更新时间与操作。 */
+/* 默认模式：三张并排的单选卡片，窄卡片竖排。 */
+.modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.modeTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@container settings-card (max-width: 639px) {
+  .modes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* 成员可以连接的内网地址：缩进在“可连接的内网地址”下，一行一个。 */
+.addresses {
+  display: grid;
+  margin: 0;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-8);
+  list-style: none;
+  font-size: var(--fs-13);
+}
+
+.addresses li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.address {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* 记忆（C10）：一条一行，内容保留换行，日期与操作在右；窄卡片不显示日期（悬停与修改时能看到）。 */
 .memories {
   display: grid;
   margin: 0;
@@ -125,9 +304,10 @@
 }
 
 .memory {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
 }
 
 .memory + .memory {
@@ -135,18 +315,29 @@
 }
 
 .memoryText {
+  flex: 1;
+  min-width: 0;
   font-size: var(--fs-13);
   line-height: var(--lh-ui);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.memoryMeta {
+.memoryDate {
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.memoryActions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
+  flex: none;
+}
+
+@container settings-card (max-width: 639px) {
+  .memoryDate {
+    display: none;
+  }
 }
 
 .fieldLabel {

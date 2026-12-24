@@ -164,12 +164,23 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("Agent 页的整理模型一直展开：未改动时保存按钮不可用；回车只保存已改字段", async ({ page, backend }) => {
+test("Agent 模型用途里的整理：模型选中即保存；限额折叠，展开后未改动时保存按钮不可用，回车只保存已改字段", async ({ page, backend }) => {
   const mock = await backend.start({ signedInAs: "curator" });
   seedCuration(mock);
   await installStewardMock(page);
   await page.goto("/settings/agent");
-  const model = page.getByRole("region", { name: "整理模型", exact: true });
+  const model = page.getByRole("region", { name: "模型用途", exact: true });
+  const writes = () => mock.callsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
+  await model.getByRole("button", { name: "整理模型：与对话相同" }).click();
+  await page.getByRole("combobox", { name: "整理模型" }).fill("curation-model");
+  await page.keyboard.press("Enter");
+  await expect(model.getByRole("button", { name: "整理模型：curation-model" })).toBeFocused();
+  expect(writes()).toEqual([{ model: "curation-model" }]);
+
+  const limits = model.getByRole("button", { name: "整理限额" });
+  await expect(limits).toHaveAttribute("aria-expanded", "false");
+  await expect(model.getByText("同时 4 项，每天 10M token")).toBeVisible();
+  await limits.click();
   const concurrency = model.getByRole("spinbutton", { name: "同时运行" });
   const save = model.getByRole("button", { name: "保存", exact: true });
   await expect(concurrency).toHaveValue("4");
@@ -177,13 +188,12 @@ test("Agent 页的整理模型一直展开：未改动时保存按钮不可用�
   await concurrency.fill("8");
   await concurrency.press("Tab");
   await expect(model.getByText("有未保存的更改")).toBeVisible();
-  const writes = () => mock.callsTo("PUT", "/api/v1/admin/curation/settings").map(({ body }) => body);
-  expect(writes()).toEqual([]);
+  expect(writes()).toHaveLength(1);
   await concurrency.press("Enter");
-  await expect(model.getByText("已保存")).toBeVisible();
   await expect(save).toBeDisabled();
   await expect(concurrency).toHaveValue("8");
-  expect(writes()).toEqual([{ model_concurrency: 8 }]);
+  expect(writes()).toEqual([{ model: "curation-model" }, { model_concurrency: 8 }]);
+  await expect(page.getByRole("region", { name: "提示" }).getByText("已保存").first()).toBeVisible();
   await expectNoSeriousViolations(page, "Agent 整理模型");
 });
 

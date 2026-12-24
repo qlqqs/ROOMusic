@@ -421,16 +421,28 @@ export function installStewardApi(api: FakeApi, initial: Partial<StewardFake> = 
     if (refused !== null) return refused;
     if (state.probeResponse !== null) return state.probeResponse;
     const input = request.body as { endpoint?: string; key?: string | null; model?: string };
-    const keyed = typeof input.key === "string" ? { key_saved: true, key_last_four: input.key.slice(-4), key_needs_reentry: false } : {};
+    const before = current();
+    const endpoint = input.endpoint ?? before["endpoint"];
+    // 与后端 mergeSettings 一致：提交 key 时换成它，null 清除；换了主机或端口、没提交 key 时清掉已存的密钥。
+    const cleared = { key_saved: false, key_last_four: "", key_needs_reentry: false };
+    const keyed =
+      typeof input.key === "string"
+        ? { key_saved: true, key_last_four: input.key.slice(-4), key_needs_reentry: false }
+        : input.key === null || (!("key" in input) && before["key_saved"] === true && authorityOf(String(before["endpoint"])) !== authorityOf(String(endpoint)))
+          ? cleared
+          : {};
+    const model = input.model ?? before["model"];
     const supported = sampleBody("steward/probe-supported") as Record<string, unknown>;
+    const report = supported["probe_result"] as Record<string, unknown>;
     state.settings = settingsOf({
-      ...current(),
+      ...before,
       ...keyed,
-      endpoint: input.endpoint ?? current()["endpoint"],
-      model: input.model ?? current()["model"],
+      endpoint,
+      model,
       protocol: "openai",
       overrides: {},
-      probe_result: supported["probe_result"],
+      // 模型为空时后端只列模型：工具与自带搜索没有确认，也不测思考强度、看图与 Responses。
+      probe_result: model === "" ? { models: report["models"], protocol: "openai", tool_support: "unconfirmed", native_search: "unknown", vision: "unknown" } : report,
       probed_at: supported["probed_at"],
     });
     return jsonResponse(200, state.settings);

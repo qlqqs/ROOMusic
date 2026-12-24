@@ -1,0 +1,136 @@
+/* 可搜索、可手填的单选：按钮与输入框同高同框，弹出层在按钮下方、右边对齐。 */
+.root {
+  position: relative;
+  width: 264px;
+  max-width: 100%;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2) 0 10px;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: start;
+  cursor: pointer;
+}
+
+.trigger:hover:not(:disabled) {
+  border-color: var(--color-neutral-800);
+}
+
+.trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.trigger svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unset {
+  color: var(--text-secondary);
+}
+
+.popover {
+  composes: popover from "./popover.module.css";
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 320px;
+  max-width: min(100vw - 2 * var(--space-4), 320px);
+  padding: 6px;
+}
+
+.picker {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.input {
+  composes: input from "./input.module.css";
+}
+
+.list {
+  position: relative;
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.list[hidden] {
+  display: none;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 4px 10px;
+  border-radius: var(--radius-md);
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+
+.option[data-active],
+.option:hover {
+  background: var(--color-hover);
+}
+
+.option[aria-selected="true"] {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.option[aria-disabled] {
+  cursor: default;
+}
+
+.option svg {
+  flex: none;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@container settings-card (max-width: 639px) {
+  /* 弹出层比按钮宽：按卡片宽度给，不跟着短的模型名收窄。 */
+  .popover {
+    width: min(320px, 100cqw - 2 * var(--space-4));
+    max-width: none;
+  }
+}

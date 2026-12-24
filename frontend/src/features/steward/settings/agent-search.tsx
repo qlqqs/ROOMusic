@@ -1,25 +1,16 @@
 import { type FormEvent, useId, useRef, useState } from "react";
-import { Button, Notice, OptionCard, SecretField, SettingRow, SettingsGroup, StatusTag, useMutationToast } from "../../../shared/ui";
-import { effectiveNativeSearch, type NativeSearchSupport, type SearchSource, type SettingsDTO } from "../api/decoders";
+import { Button, Notice, SecretField, Segmented, SettingRow, SettingsGroup, useMutationToast } from "../../../shared/ui";
+import { effectiveNativeSearch, type SearchSource, type SettingsDTO } from "../api/decoders";
 import { useProbePending, useSaveSearchSettings, useTestSearch, useUpdateSettings } from "../hooks/use-agent-settings";
 import { searchFailureMessages, searchTestFailureText } from "./settings-messages";
 import styles from "./settings.module.css";
-import { messagesFor, useMessages } from "../../../shared/i18n";
+import { useMessages } from "../../../shared/i18n";
 import { stewardMessages } from "../messages";
 
-/** “模型自带”这一项的说明：可以选时说明用法，不能选时说明原因与去哪里改。 */
-function nativeDescription(native: NativeSearchSupport, probed: boolean): string {
-  const m = messagesFor(stewardMessages);
-  if (native === "supported") return m.nativeSupported;
-  if (native === "unsupported") return m.nativeUnsupported;
-  return probed ? m.nativeUnconfirmed : m.nativeNeedProbe;
-}
-
 /**
- * 联网搜索（C8）：来源（不用、SearXNG、Tavily、模型自带），SearXNG 的地址或 Tavily 的密钥，保存与“测试搜索”。
- * “模型自带”只在生效的自带搜索结论是“支持”时可选（检测结果里的“自带搜索”一行可以手动改写）。
+ * 联网搜索（C8）：来源是分段选择。不使用与模型自带选中即保存；SearXNG、Tavily 展开地址或密钥，“保存并测试”先保存、再按已保存的设置搜索一次。
+ * “模型自带”只在生效的自带搜索结论是“支持”时可选（连接卡的“自带搜索”可以手动改），不能选时说明里写原因。
  * Tavily 密钥与模型密钥一样只在这个组件的 state 里，提交时放进 ref，不进 mutation 的 variables；已存的只显示末四位。
- * 测试搜索按已保存的设置请求一次，所以有没保存的改动时先停用。
  */
 export function AgentSearch({ settings }: { settings: SettingsDTO }) {
   const m = useMessages(stewardMessages);
@@ -28,7 +19,7 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
   const clear = useUpdateSettings();
   const test = useTestSearch();
   // 保存、清除与测试的结果弹在顶部。
-  useMutationToast(save, { failure: { title: m.saveSearchFailed, messages: searchFailureMessages } });
+  useMutationToast(save, { success: (response) => (response.data.search_source === "none" || response.data.search_source === "native" ? m.saved : null), failure: { title: m.saveSearchFailed, messages: searchFailureMessages } });
   useMutationToast(clear, { failure: { title: m.clearKeyFailed, messages: searchFailureMessages } });
   useMutationToast(test, {
     key: "search-test",
@@ -40,7 +31,6 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
   });
   const probing = useProbePending();
   const formId = useId();
-  const radioName = useId();
   const [source, setSource] = useState<SearchSource>(settings.search_source);
   const [url, setUrl] = useState(settings.searxng_url);
   const [key, setKey] = useState("");
@@ -51,36 +41,37 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
   const typedKey = keyInput ? key.trim() : "";
   const keyUsable = typedKey !== "" || (settings.search_key_saved && !settings.search_key_needs_reentry);
   const changed = source !== settings.search_source || (source === "searxng" && url.trim() !== settings.searxng_url) || (source === "tavily" && typedKey !== "");
-  const complete = source === "searxng" ? url.trim() !== "" : source === "tavily" ? keyUsable : source === "native" ? native === "supported" : true;
-  const busy = save.isPending || clear.isPending || probing;
-  const testable = !changed && (settings.search_source === "searxng" || settings.search_source === "tavily");
+  const complete = source === "searxng" ? url.trim() !== "" : keyUsable;
+  const busy = save.isPending || clear.isPending || test.isPending || probing;
 
-  // 草稿变了，上一次测试的结果就不再对应现在看到的设置。
-  const edit = (apply: () => void) => {
-    test.reset();
-    save.reset();
-    apply();
-  };
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!changed || !complete || busy) return;
-    test.reset();
-    clear.reset();
-    const patch: { search_source: SearchSource; searxng_url?: string } = { search_source: source };
-    if (source === "searxng") patch.searxng_url = url.trim();
-    secret.current = source === "tavily" && typedKey !== "" ? typedKey : null;
+  const store = (next: SearchSource, onSaved?: () => void) => {
+    const patch: { search_source: SearchSource; searxng_url?: string } = { search_source: next };
+    if (next === "searxng") patch.searxng_url = url.trim();
+    secret.current = next === "tavily" && typedKey !== "" ? typedKey : null;
     save.mutate(patch, {
       onSuccess: (response) => {
         setKey("");
         setReplacingKey(false);
-        setSource(response.data.search_source);
         setUrl(response.data.searxng_url);
+        onSaved?.();
+      },
+      // 选中即保存的来源没存上时回到原来的；填写中的草稿留着。
+      onError: () => {
+        if (next === "none" || next === "native") setSource(settings.search_source);
       },
     });
   };
+  const choose = (next: SearchSource) => {
+    setSource(next);
+    if ((next === "none" || next === "native") && next !== settings.search_source) store(next);
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!complete || busy) return;
+    if (changed) store(source, () => test.mutate());
+    else test.mutate();
+  };
   const clearKey = () => {
-    test.reset();
-    save.reset();
     clear.mutate(
       { search_key: null },
       {
@@ -92,35 +83,36 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
     );
   };
 
-  const options: { value: SearchSource; label: string; description: string; disabled?: boolean }[] = [
-    { value: "none", label: m.srcNone, description: m.srcNoneHint },
-    { value: "searxng", label: m.srcSearxng, description: m.srcSearxngHint },
-    { value: "tavily", label: "Tavily", description: m.srcTavilyHint },
-    { value: "native", label: m.srcNative, description: nativeDescription(native, settings.probe_result !== null), disabled: native !== "supported" && source !== "native" },
-  ];
+  const hint = { none: m.srcNoneHint, searxng: m.srcSearxngHint, tavily: m.srcTavilyHint, native: m.nativeHint }[source];
+  const nativeReason = source === "native" || native === "supported" ? "" : native === "unsupported" ? m.nativeUnsupported : m.nativeUnconfirmed;
+  const submitButton = (
+    <Button type="submit" form={formId} variant="primary" busy={save.isPending || test.isPending} disabled={!complete || clear.isPending || probing}>
+      {test.isPending ? m.testing : changed || save.isPending ? m.saveAndTest : m.testSearch}
+    </Button>
+  );
 
   return (
-    <SettingsGroup title={m.webSearch} status={save.isSuccess && !changed ? <StatusTag>{m.saved}</StatusTag> : null}>
-      <p className={styles.note}>{m.webSearchNote}</p>
-      <fieldset className={styles.sources} disabled={busy}>
-        <legend className={styles.legend}>{m.searchSource}</legend>
-        {options.map((option) => (
-          <OptionCard
-            key={option.value}
-            type="radio"
-            name={radioName}
-            value={option.value}
-            checked={source === option.value}
-            disabled={option.disabled === true}
-            onChange={() => edit(() => setSource(option.value))}
-            title={option.label}
-            description={option.description}
+    <SettingsGroup title={m.webSearch}>
+      <SettingRow label={m.searchSource} description={m.joinSentences(hint, nativeReason)}>
+        {(ids) => (
+          <Segmented<SearchSource>
+            {...ids}
+            options={[
+              { value: "none", label: m.srcNone },
+              { value: "searxng", label: "SearXNG" },
+              { value: "tavily", label: "Tavily" },
+              { value: "native", label: m.srcNative, disabled: native !== "supported" && settings.search_source !== "native" },
+            ]}
+            value={source}
+            disabled={busy}
+            onChange={choose}
           />
-        ))}
-      </fieldset>
+        )}
+      </SettingRow>
       {source === "searxng" ? (
         <SettingRow label={m.searxngAddress} description={m.searxngHint}>
           {({ controlId, descriptionId }) => (
+            <div className={styles.inline}>
             <input
               id={controlId}
               form={formId}
@@ -131,38 +123,43 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
               spellCheck={false}
               value={url}
               aria-describedby={descriptionId}
-              onChange={(event) => edit(() => setUrl(event.target.value))}
+              onChange={(event) => setUrl(event.target.value)}
             />
+            {submitButton}
+            </div>
           )}
         </SettingRow>
       ) : null}
       {source === "tavily" ? (
         <SettingRow label={m.tavilyKey} plainLabel={!keyInput} description={keyInput ? m.tavilyKeyHint : undefined}>
           {({ controlId, descriptionId }) => (
+            <div className={styles.secret}>
             <SecretField
               name={m.tavilyKey}
               id={controlId}
               describedBy={descriptionId}
               saved={keyInput ? null : settings.search_key_last_four}
-              onEdit={() => edit(() => setReplacingKey(true))}
+              onEdit={() => setReplacingKey(true)}
               onCancel={
                 replacingKey
-                  ? () =>
-                      edit(() => {
-                        setKey("");
-                        setReplacingKey(false);
-                      })
+                  ? () => {
+                      setKey("");
+                      setReplacingKey(false);
+                    }
                   : undefined
               }
               value={key}
-              onChange={(value) => edit(() => setKey(value))}
+              onChange={setKey}
               form={formId}
               placeholder={replacingKey ? m.newKey : undefined}
               onClear={!keyInput || settings.search_key_needs_reentry ? clearKey : undefined}
               disabled={busy}
               clearing={clear.isPending}
               clearDisabled={busy && !clear.isPending}
+              fill
             />
+            {submitButton}
+            </div>
           )}
         </SettingRow>
       ) : null}
@@ -171,17 +168,7 @@ export function AgentSearch({ settings }: { settings: SettingsDTO }) {
           {m.tavilyKeyAgainBody}
         </Notice>
       ) : null}
-      <form id={formId} className={styles.actions} onSubmit={submit} noValidate>
-        <Button type="submit" variant="primary" busy={save.isPending} disabled={!changed || !complete || (busy && !save.isPending)}>
-          {m.save}
-        </Button>
-        <Button busy={test.isPending} disabled={!testable || busy} onClick={() => test.mutate()}>
-          {test.isPending ? m.testing : m.testSearch}
-        </Button>
-        {changed && (source === "searxng" || source === "tavily") ? (
-          <span className={styles.muted}>{m.saveBeforeTest}</span>
-        ) : null}
-      </form>
+      {source === "searxng" || source === "tavily" ? <form id={formId} hidden onSubmit={submit} noValidate /> : null}
     </SettingsGroup>
   );
 }

@@ -124,6 +124,35 @@ describe("分段选择", () => {
     expect(screen.getByRole("radiogroup", { name: "串流音质" }).getAttribute("aria-disabled")).toBe("true");
     for (const radio of screen.getAllByRole("radio")) expect((radio as HTMLInputElement).disabled).toBe(true);
   });
+
+  it("单项停用：单选组里这一项不能选，其余照常；下拉里这一项同样停用", async () => {
+    const withDisabled = [options[0], options[1], { ...options[2], disabled: true }];
+    const onChange = vi.fn();
+    const { unmount } = render(
+      <>
+        <span id="name">音量均衡</span>
+        <Segmented labelId="name" options={withDisabled} value="off" onChange={onChange} />
+      </>,
+    );
+    expect(screen.getByRole("radiogroup", { name: "音量均衡" }).getAttribute("aria-disabled")).toBeNull();
+    expect((screen.getByRole("radio", { name: "按专辑" }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("radio", { name: "按曲目" }) as HTMLInputElement).disabled).toBe(false);
+    await userEvent.click(screen.getByRole("radio", { name: "按专辑" }));
+    expect(onChange).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("radio", { name: "按曲目" }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("track");
+    unmount();
+
+    measured();
+    width = 400;
+    render(
+      <SettingsGroup title="播放">
+        <SettingRow label="音量均衡">{(ids) => <Segmented<string> {...ids} options={withDisabled} value="off" onChange={vi.fn()} />}</SettingRow>
+      </SettingsGroup>,
+    );
+    const select = screen.getByRole("combobox", { name: "音量均衡" }) as HTMLSelectElement;
+    expect([...select.options].map((option) => option.disabled)).toEqual([false, false, true]);
+  });
 });
 
 describe("设置行", () => {
