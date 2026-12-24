@@ -110,10 +110,22 @@ func createTrackSourceIdentity(rootID, relativePath string) (trackSourceIdentity
 	return trackSourceIdentity{RootID: rootID, RelativePath: cleanedPath}, nil
 }
 
+// 只有明确归到文件、范围或候选的失败才带此标记。合并其它错误后不再是局部失败。
+type localScanFailure struct{ error }
+
+func (e localScanFailure) Unwrap() error { return e.error }
+
 type scanOutcome struct {
-	Complete bool
-	Canceled bool
-	Failed   bool
+	Complete     bool
+	LocalFailure bool
+	Canceled     bool
+	Failed       bool
+}
+
+func (o *scanOutcome) markIncomplete(err error) {
+	_, local := err.(localScanFailure)
+	o.LocalFailure = local && (o.Complete || o.LocalFailure)
+	o.Complete = false
 }
 
 const scanFinalizeTimeout = 120 * time.Minute
@@ -204,7 +216,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 		}
 		feedback.phase(scanContext, "reading_tags", feedback.counts[index].files)
 		if rootError := service.scanRootWithOptions(scanContext, execution.connection, organizing, scanID, root, options, feedback); rootError != nil {
-			outcome.Complete = false
+			outcome.markIncomplete(rootError)
 			service.logger.Error("scan root incomplete", "event", "library.scan.root_incomplete", "scan_run_id", scanID, "root_id", root.ID, "error", rootError)
 			if errors.Is(rootError, errStagingCleanup) {
 				stagingCleanupFailed = true
@@ -222,7 +234,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 		}
 	}
 	if scanContext.Err() != nil {
-		outcome.Complete = false
+		outcome.markIncomplete(scanContext.Err())
 		outcome.Failed = false
 		select {
 		case err := <-stopReason:
@@ -348,7 +360,7 @@ func (service *Service) finalizeScan(ctx context.Context, connection *sql.Conn, 
 			}
 		}
 	}
-	if err := finishCurationObservation(ctx, transaction, scanID, rootIDs, feedback, status == "succeeded"); err != nil {
+	if err := finishCurationObservation(ctx, transaction, scanID, rootIDs, feedback, status == "succeeded", status == "incomplete" && outcome.LocalFailure); err != nil {
 		return "", err
 	}
 	var errorMessage any
@@ -459,11 +471,15 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 	if root.scope == scanUnchangedRoot {
 		return service.checkEmptyRoot(ctx, executor, scanID, root, &scanPipeline{})
 	}
-	complete := feedback == nil || feedback.counts[feedback.current].complete
+	result := scanOutcome{Complete: feedback == nil || feedback.counts[feedback.current].complete}
 	var processingError error
 	processingErrorCount := 0
 	captureProcessingError := func(err error) {
-		if err != nil && processingErrorCount < 8 {
+		if err == nil {
+			return
+		}
+		result.markIncomplete(err)
+		if processingErrorCount < 8 {
 			processingError = errors.Join(processingError, err)
 			processingErrorCount++
 		}
@@ -472,16 +488,12 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 	if filter.exclusions == nil {
 		filter = newScanFilter(root.Exclusions)
 	}
-	pipeline := newScanPipeline(ctx, service, executor, scanID, root, cache, feedback, func(err error) {
-		complete = false
-		captureProcessingError(err)
-	})
+	pipeline := newScanPipeline(ctx, service, executor, scanID, root, cache, feedback, captureProcessingError)
 	defer pipeline.scheduleWaitingFiles()
 	defer pipeline.pool.Close()
 	var lyricsIndex sidecarLyricsIndex
 	err := root.walkScan(ctx, executor, scanID, feedback, func(path string, entry fs.DirEntry, walkError error) error {
 		if err := ctx.Err(); err != nil {
-			complete = false
 			return err
 		}
 		relative := safeRelativePath(root.Path, path)
@@ -576,7 +588,6 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 		cache.flushSeen(ctx)
 	}
 	if err != nil {
-		complete = false
 		captureProcessingError(err)
 	}
 	if ctx.Err() == nil && err == nil {
@@ -597,7 +608,6 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 		}
 		// 整理语句可被取消中断，中断不是数据库故障：不记诊断，也不再继续整理，由末尾的 ctx.Err() 分支收口。
 		organizingFailed := func(err error, message string) {
-			complete = false
 			captureProcessingError(err)
 			if message == "" || ctx.Err() != nil {
 				return
@@ -618,7 +628,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 			organizingFailed(markErr, "无法对齐碟父目录范围")
 		}
 		feedback.organizingProgress(ctx, 2, organizingSteps)
-		if complete {
+		if result.Complete {
 			if err := ingest.AlignModelStagingScopes(ctx, organizing, scanID, root.ID); err != nil {
 				organizingFailed(err, "")
 			}
@@ -634,12 +644,9 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 				return errors.Join(err, pipeline.diagnose("", "staging_write_failure", "无法暂缓不完整文件所在目录"))
 			}
 		}
-		// 先规划曲目身份（遍历已经结束，complete 即遍历证据是否完整）；规划失败时暂存行没有完整的规划，不能写入。
-		planned, planProblem := service.planRootIdentities(ctx, executor, organizing, scanID, root, complete, options.Mode, feedback)
-		if planProblem != nil {
-			complete = false
-			captureProcessingError(planProblem)
-		}
+		// 规划失败时暂存行没有完整的规划，不能写入。
+		planned, planProblem := service.planRootIdentities(ctx, executor, organizing, scanID, root, result.Complete, options.Mode, feedback)
+		captureProcessingError(planProblem)
 		// 读取失败的来源已登记保住；有效候选仍按原规划写入，基础设施失败仍禁止负向对账。
 		if feedback != nil && ctx.Err() == nil {
 			feedback.progress.Completed = 1
@@ -662,10 +669,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 					feedback.phase(ctx, "saving", total)
 				}
 			}
-			if evidenceErr := service.persistStagedCandidatesWithOptions(ctx, executor, scanID, root, options, stats, feedback); evidenceErr != nil {
-				complete = false
-				captureProcessingError(evidenceErr)
-			}
+			captureProcessingError(service.persistStagedCandidatesWithOptions(ctx, executor, scanID, root, options, stats, feedback))
 			feedback.checkHeldFiles(root)
 			if root.scope.wholeRequest() && !pipeline.walkErrorSeen && ctx.Err() == nil {
 				if err := ingest.CleanupCandidateStates(ctx, executor, scanID, root.ID, root.directories); err != nil {
@@ -674,7 +678,6 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 			}
 			if ctx.Err() == nil {
 				if _, err := ingest.TouchHeldSources(ctx, executor, scanID, root.ID); err != nil {
-					complete = false
 					captureProcessingError(err)
 					captureProcessingError(service.recordDiagnosticWith(ctx, executor, scanID, "", "catalog_write_failure", "无法更新保住来源的观察时间"))
 				}
@@ -690,11 +693,14 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 		}
 	}
 	if ctx.Err() != nil {
-		complete = false
 		captureProcessingError(ctx.Err())
 	}
-	if !complete {
-		return errors.Join(errors.New("incomplete root"), processingError)
+	if !result.Complete {
+		err := errors.Join(errors.New("incomplete root"), processingError)
+		if result.LocalFailure {
+			return localScanFailure{err}
+		}
+		return err
 	}
 	root.excludeUnstableDirectories(pipeline, feedback)
 	return nil
@@ -1558,9 +1564,12 @@ func (service *Service) recordDiagnosticWith(context context.Context, executor i
 	if err != nil {
 		return err
 	}
-	switch kind {
-	case "unsupported_format", "parse_failure", "permission_error", "incomplete_file":
-	default:
+	reserved := []string{
+		"unsupported_format", "parse_failure", "permission_error", "incomplete_file",
+		ingest.PlanDiagnosticFingerprintFailure, "catalog_write_failure", "staging_write_failure",
+		"artwork_failure", "database_error", "root_unavailable", "root_empty",
+	}
+	if !slices.Contains(reserved, kind) {
 		return nil
 	}
 	inserted, err := result.RowsAffected()
@@ -1574,13 +1583,13 @@ func (service *Service) recordDiagnosticWith(context context.Context, executor i
 	), displaced AS (
 		DELETE FROM scan_diagnostics WHERE id=(
 			SELECT id FROM ranked
-			WHERE (kind NOT IN ('unsupported_format','parse_failure','permission_error','incomplete_file') OR occurrence>1)
+			WHERE (kind <> ALL($5::text[]) OR occurrence>1)
 			AND NOT EXISTS (SELECT 1 FROM ranked WHERE kind=$3)
 			ORDER BY id DESC LIMIT 1
 		) RETURNING id
 	)
 	INSERT INTO scan_diagnostics(scan_run_id,relative_path,kind,message)
-	SELECT $1::uuid,$2,$3,$4 FROM displaced`, scanID, relativePath, kind, message)
+	SELECT $1::uuid,$2,$3,$4 FROM displaced`, scanID, relativePath, kind, message, reserved)
 	return err
 }
 

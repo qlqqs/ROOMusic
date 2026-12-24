@@ -31,16 +31,17 @@ type preparedCandidate struct {
 }
 
 type candidateSaver struct {
-	service  *Service
-	executor scanExecutor
-	scanID   string
-	root     registeredRoot
-	stats    *incrementalStats
-	feedback *scanFeedback
-	changes  *ingest.ScanFeedback
-	store    *artwork.Store
-	pending  []preparedCandidate
-	firstErr error
+	service       *Service
+	executor      scanExecutor
+	scanID        string
+	root          registeredRoot
+	stats         *incrementalStats
+	feedback      *scanFeedback
+	changes       *ingest.ScanFeedback
+	store         *artwork.Store
+	pending       []preparedCandidate
+	firstErr      error
+	globalFailure bool
 }
 
 func (service *Service) persistStagedCandidatesWithOptions(ctx context.Context, executor scanExecutor, scanID string, root registeredRoot, options StartOptions, stats *incrementalStats, feedbacks ...*scanFeedback) (err error) {
@@ -58,7 +59,7 @@ func (service *Service) persistStagedCandidatesWithOptions(ctx context.Context, 
 	for lastScope := ""; ; {
 		scopes, err := scopePage(ctx, executor, scanID, root.ID, lastScope)
 		if err != nil {
-			return saver.diagnose(ctx, executor, "", err)
+			return saver.diagnose(ctx, "", err)
 		}
 		if len(scopes) == 0 {
 			break
@@ -81,24 +82,62 @@ func (service *Service) persistStagedCandidatesWithOptions(ctx context.Context, 
 	if err := saver.flush(ctx); err != nil {
 		return err
 	}
+	if saver.firstErr != nil && !saver.globalFailure {
+		return localScanFailure{saver.firstErr}
+	}
 	return saver.firstErr
 }
 
-func (s *candidateSaver) remember(err error) {
+func (s *candidateSaver) remember(err error, local bool) {
+	if err == nil {
+		return
+	}
+	if !local {
+		s.globalFailure = true
+	}
 	if s.firstErr == nil {
 		s.firstErr = err
 	}
 }
 
-func (s *candidateSaver) diagnose(ctx context.Context, db ingest.Execer, scope string, err error) error {
+func (s *candidateSaver) diagnose(ctx context.Context, scope string, err error) error {
 	kind, message := candidatePersistenceDiagnostic(err)
-	return errors.Join(err, s.service.recordDiagnosticWith(ctx, db, s.scanID, scope, kind, message))
+	if diagnosticErr := s.service.recordDiagnosticWith(ctx, s.executor, s.scanID, scope, kind, message); diagnosticErr != nil {
+		s.globalFailure = true
+		return errors.Join(err, diagnosticErr)
+	}
+	return err
+}
+
+func localCandidateFailure(err error) bool {
+	if scanBatchInterrupted(err) {
+		return false
+	}
+	var pg interface{ SQLState() string }
+	if !errors.As(err, &pg) {
+		return true
+	}
+	code := pg.SQLState()
+	return strings.HasPrefix(code, "21") || strings.HasPrefix(code, "22") || strings.HasPrefix(code, "23") || strings.HasPrefix(code, "P0")
+}
+
+func (s *candidateSaver) candidateFailed(ctx context.Context, c ingest.OrganizedCandidate, failures ...error) {
+	local := true
+	for _, err := range failures {
+		if err != nil && !localCandidateFailure(err) {
+			local = false
+		}
+	}
+	if local {
+		s.feedback.excludeCandidate(s.root, c)
+	}
+	s.remember(s.diagnose(ctx, c.Anchor.Scope, errors.Join(failures...)), local)
 }
 
 func (s *candidateSaver) prepareScope(ctx context.Context, scope string, incremental bool) error {
 	observations, err := ingest.LoadStagedScope(ctx, s.executor, s.scanID, s.root.ID, scope)
 	if err != nil {
-		s.remember(s.diagnose(ctx, s.executor, "", err))
+		s.remember(s.diagnose(ctx, "", err), errors.Is(err, ingest.ErrInvalidStagedScope))
 		return nil
 	}
 	if s.root.writebacks != nil {
@@ -139,7 +178,7 @@ func (s *candidateSaver) prepareScope(ctx context.Context, scope string, increme
 		}
 		prepared, err := s.prepare(ctx, c, directories, incremental)
 		if err != nil {
-			s.remember(s.diagnose(ctx, s.executor, c.Anchor.Scope, err))
+			s.candidateFailed(ctx, c, err)
 			continue
 		}
 		if prepared != nil {
@@ -173,12 +212,12 @@ func (s *candidateSaver) prepare(ctx context.Context, c ingest.OrganizedCandidat
 	refs, diagnostics := discoverCandidateRipLogEvidence(s.root, c)
 	ingest.ApplyRipLogEvidence(&c, refs)
 	for _, d := range diagnostics {
-		s.remember(s.service.recordDiagnosticWith(ctx, s.executor, s.scanID, d.RelativePath, d.Kind, d.Message))
+		s.remember(s.service.recordDiagnosticWith(ctx, s.executor, s.scanID, d.RelativePath, d.Kind, d.Message), false)
 	}
 	attachments, err := directory.read(s.root)
 	if err != nil {
 		p.signature = ""
-		s.remember(s.service.recordDiagnosticWith(ctx, s.executor, s.scanID, c.Anchor.Scope, "attachment_unreadable", "无法读取专辑附属文件"))
+		s.remember(s.service.recordDiagnosticWith(ctx, s.executor, s.scanID, c.Anchor.Scope, "attachment_unreadable", "无法读取专辑附属文件"), false)
 	}
 	data, source, err := s.service.selectArtwork(ctx, s.executor, s.scanID, s.root, c, s.stats)
 	p.artworkSource = source
@@ -192,18 +231,20 @@ func (s *candidateSaver) prepare(ctx context.Context, c ingest.OrganizedCandidat
 		p.keepArtwork = true
 		err = s.service.recordDiagnosticWith(ctx, s.executor, s.scanID, c.Anchor.Scope, "artwork_unreadable", "封面文件读不了")
 		if err != nil {
-			return nil, err
+			s.remember(err, false)
+			return nil, nil
 		}
 	case err != nil:
 		p.keepArtwork = true
 		p.signature = ""
-		s.remember(s.diagnose(ctx, s.executor, c.Anchor.Scope, fmt.Errorf("%w: %w", errArtworkBinding, err)))
+		// 选图的来源错误已单独处理，剩下的错误来自暂存查询或诊断写入。
+		s.remember(s.diagnose(ctx, c.Anchor.Scope, fmt.Errorf("%w: %w", errArtworkBinding, err)), false)
 	case len(data) > 0:
 		p.stored, err = s.store.Prepare(data)
 		if err != nil {
 			p.keepArtwork = true
 			p.signature = ""
-			s.remember(s.diagnose(ctx, s.executor, c.Anchor.Scope, fmt.Errorf("%w: %w", errArtworkBinding, err)))
+			s.candidateFailed(ctx, c, fmt.Errorf("%w: %w", errArtworkBinding, err))
 		}
 	}
 	if p.signature == "" {
@@ -268,7 +309,7 @@ func (s *candidateSaver) flush(ctx context.Context) error {
 				return ctx.Err()
 			}
 			if !finishFailed || scanBatchInterrupted(err) {
-				return s.diagnose(workCtx, s.executor, "", err)
+				return s.diagnose(workCtx, "", err)
 			}
 			if individual == 0 {
 				individual = len(results)
@@ -282,15 +323,15 @@ func (s *candidateSaver) flush(ctx context.Context) error {
 			if result.err == nil {
 				s.stats.candidatesWritten++
 			}
-			failure := errors.Join(result.err, result.artworkErr)
-			if failure != nil {
-				s.remember(s.diagnose(workCtx, s.executor, p.source.Anchor.Scope, failure))
+			saved := result.err == nil && result.artworkErr == nil
+			if !saved {
+				s.candidateFailed(workCtx, p.source.OrganizedCandidate, result.err, result.artworkErr)
 			}
 			if result.artworkErr != nil {
 				s.root.markUnstableCandidate(p.source.OrganizedCandidate)
 			}
-			if cleanupErr := s.store.CleanupBinding(workCtx, s.executor, p.stored, result.binding, failure == nil); cleanupErr != nil {
-				s.remember(s.diagnose(workCtx, s.executor, p.source.Anchor.Scope, fmt.Errorf("%w: %w", errArtworkBinding, cleanupErr)))
+			if cleanupErr := s.store.CleanupBinding(workCtx, s.executor, p.stored, result.binding, saved); cleanupErr != nil {
+				s.candidateFailed(workCtx, p.source.OrganizedCandidate, fmt.Errorf("%w: %w", errArtworkBinding, cleanupErr))
 			}
 			scopes += p.completedScopes
 		}

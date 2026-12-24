@@ -18,6 +18,14 @@ type libraryFixture struct {
 	allowedRoot string
 }
 
+func confirmationScan(t *testing.T, s *Service) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	directoryOK(t, s.StartCurationConfirmation(ctx))
+	directoryOK(t, s.WaitForScans(ctx))
+}
+
 func newLibraryFixture(t *testing.T) *libraryFixture {
 	t.Helper()
 	scopedURL := postgrestest.NewSchema(t, "roomusic_test_")

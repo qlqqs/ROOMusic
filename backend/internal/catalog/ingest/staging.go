@@ -133,6 +133,9 @@ func scopePage(ctx context.Context, database queryer, scanID, rootID, after stri
 	return scopes, rows.Err()
 }
 
+// ErrInvalidStagedScope 只表示单个范围的数据无法整理，数据库错误原样返回。
+var ErrInvalidStagedScope = errors.New("invalid staged organization scope")
+
 // LoadStagedScope 按相对路径顺序读取一个 organization scope 的全部暂存观察；超过上限时返回错误而不是无界读取。
 func LoadStagedScope(ctx context.Context, database queryer, scanID, rootID, scope string) ([]SourceObservation, error) {
 	return loadStagedScope(ctx, database, scanID, rootID, scope, true)
@@ -161,7 +164,7 @@ func loadStagedScope(ctx context.Context, database queryer, scanID, rootID, scop
 		}
 		var observation SourceObservation
 		if err := json.Unmarshal(raw, &observation); err != nil {
-			return nil, fmt.Errorf("decode staged observation: %w", err)
+			return nil, fmt.Errorf("%w: decode staged observation: %w", ErrInvalidStagedScope, err)
 		}
 		if sourceSize.Valid {
 			observation.SourceSize = sourceSize.Int64
@@ -174,7 +177,7 @@ func loadStagedScope(ctx context.Context, database queryer, scanID, rootID, scop
 		}
 		observations = append(observations, observation)
 		if len(observations) > maxStagedObservationsPerScope {
-			return nil, errors.New("staged organization scope exceeds bound")
+			return nil, fmt.Errorf("%w: staged organization scope exceeds bound", ErrInvalidStagedScope)
 		}
 	}
 	return observations, rows.Err()

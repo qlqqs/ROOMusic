@@ -22,14 +22,6 @@ type directoryReadCounts struct {
 	files       map[string]int
 }
 
-func confirmationScan(t *testing.T, s *Service) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	directoryOK(t, s.StartCurationConfirmation(ctx))
-	directoryOK(t, s.WaitForScans(ctx))
-}
-
 // 只跟踪子测试进程的目录枚举和读数据系统调用，-s 0 省略读到的数据。
 func confirmationReadCounts(t *testing.T, f *libraryFixture, root registeredRoot, strace string) directoryReadCounts {
 	t.Helper()

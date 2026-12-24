@@ -83,7 +83,10 @@ func (executor *cleanupFailureScanExecutor) ExecContext(_ context.Context, query
 				executor.diagnosticMessages = append(executor.diagnosticMessages, message)
 			}
 		}
-		return nil, executor.diagnosticError
+		if executor.diagnosticError != nil {
+			return nil, executor.diagnosticError
+		}
+		return driver.RowsAffected(1), nil
 	}
 	return nil, errors.New("unexpected statement")
 }

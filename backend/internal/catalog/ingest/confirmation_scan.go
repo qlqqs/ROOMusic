@@ -18,15 +18,37 @@ type ConfirmationFile struct {
 	Scope     string `json:"scope"`
 }
 
+// ConfirmationSource 按根和文件精确排除保存失败的候选，不影响同目录的其他发行。
+type ConfirmationSource struct {
+	Root string `json:"root"`
+	Path string `json:"path"`
+}
+
 // ConfirmationScan 是扫描终态事务内核对成员签名所需的观察。Coverage 为 nil 表示完整根目录。
 type ConfirmationScan struct {
 	ID               string
 	RootIDs          []string
 	Succeeded        bool
+	LocalFailure     bool
+	FailedFiles      []ConfirmationSource
 	Coverage         []byte
 	AffectedReleases []string
 	Files            []ConfirmationFile
 }
+
+// 局部失败时没有缺失对账，要求展示发行的所有现存曲目本轮都被看到。
+const localConfirmationEvidence = `WITH failed AS MATERIALIZED (
+ SELECT * FROM jsonb_to_recordset($7::jsonb) AS x(root uuid,path text)
+), observed AS (
+ SELECT m.release_id,bool_and(t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$4::uuid)
+   AND audio.root IS NULL AND sheet.root IS NULL) AS usable
+ FROM media m JOIN tracks t ON t.medium_id=m.id
+ LEFT JOIN failed audio ON audio.root=t.source_root_id AND audio.path=coalesce(t.cue_parent_relative_path,t.relative_path)
+ LEFT JOIN failed sheet ON sheet.root=t.source_root_id AND sheet.path=t.cue_sheet_path
+ WHERE t.source_status='present' AND m.release_id=ANY(ARRAY(SELECT id FROM selected_releases))
+ GROUP BY m.release_id
+)
+SELECT s.*,o.usable FROM signatures s JOIN observed o USING(release_id)`
 
 // FinishScanConfirmation 在扫描收尾事务内比较成员签名并更新发行的确认状态。
 func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationScan) error {
@@ -40,7 +62,19 @@ func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationSc
 	if err != nil {
 		return err
 	}
-	// 失败、取消的扫描只能撤销已有确认。缺失对账与确认共用扫描终态事务。
+	args := []any{string(data), scan.RootIDs, scan.Succeeded, scan.ID, scan.Coverage, scan.AffectedReleases}
+	evidence := `SELECT s.*,$3::boolean AS usable FROM signatures s`
+	if !scan.Succeeded && scan.LocalFailure {
+		if scan.FailedFiles == nil {
+			scan.FailedFiles = []ConfirmationSource{}
+		}
+		failed, err := json.Marshal(scan.FailedFiles)
+		if err != nil {
+			return err
+		}
+		args = append(args, string(failed))
+		evidence = localConfirmationEvidence
+	}
 	_, err = tx.ExecContext(ctx, `WITH extras AS MATERIALIZED (
  SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(root uuid,path text,size bigint,directory text,unread bool,moving bool,tree bool,scope text)
 ), selected_releases(id) AS (
@@ -98,22 +132,31 @@ legacy_cue AS (
  HAVING bool_or(f.size IS NULL AND right(lower(f.path),4)='.cue')
     AND r.curation_member_signature=sha256(convert_to(jsonb_agg(jsonb_build_array(f.root_id,f.path,f.size)
         ORDER BY f.root_id,f.path COLLATE "C",f.size)::text,'UTF8'))
+), evidence AS (
+ `+evidence+`
+), decisions AS (
+ SELECT *, $3 OR (usable AND covered) AS decided FROM evidence
 ), updates AS (
  SELECT r.id,
-  CASE WHEN $3 AND s.covered THEN s.signature ELSE r.curation_member_signature END AS signature,
-  CASE WHEN s.moved OR (l.release_id IS NULL AND r.curation_member_signature IS DISTINCT FROM s.signature AND ($3 OR r.curation_confirmed))
+  CASE WHEN s.usable AND s.covered THEN s.signature ELSE r.curation_member_signature END AS signature,
+  CASE WHEN s.moved OR (l.release_id IS NULL AND r.curation_member_signature IS DISTINCT FROM s.signature AND (s.usable OR r.curation_confirmed))
        OR (s.blocked AND r.curation_confirmed) THEN now() ELSE r.curation_changed_at END AS changed_at,
-  ((s.covered OR r.curation_confirmed) AND NOT s.blocked AND (l.release_id IS NOT NULL OR r.curation_member_signature=s.signature) AND ($3 OR r.curation_confirmed)) IS TRUE AS confirmed
- FROM signatures s JOIN releases r ON r.id=s.release_id LEFT JOIN legacy_cue l ON l.release_id=s.release_id
+  ((s.covered OR r.curation_confirmed) AND NOT s.blocked AND (l.release_id IS NOT NULL OR r.curation_member_signature=s.signature) AND (s.usable OR r.curation_confirmed)) IS TRUE AS confirmed,
+  CASE WHEN s.decided THEN NULL ELSE r.curation_retry_at END AS retry_at,
+  CASE WHEN s.decided THEN 0 ELSE r.curation_confirm_failures END AS failures
+ FROM decisions s JOIN releases r ON r.id=s.release_id LEFT JOIN legacy_cue l ON l.release_id=s.release_id
 )
-UPDATE releases r SET curation_member_signature=u.signature,curation_changed_at=u.changed_at,curation_confirmed=u.confirmed
- FROM updates u WHERE r.id=u.id AND (r.curation_member_signature,r.curation_changed_at,r.curation_confirmed)
- IS DISTINCT FROM (u.signature,u.changed_at,u.confirmed)`, string(data), scan.RootIDs, scan.Succeeded, scan.ID, scan.Coverage, scan.AffectedReleases)
+UPDATE releases r SET curation_member_signature=u.signature,curation_changed_at=u.changed_at,curation_confirmed=u.confirmed,
+ curation_retry_at=u.retry_at,curation_confirm_failures=u.failures
+ FROM updates u WHERE r.id=u.id AND (r.curation_member_signature,r.curation_changed_at,r.curation_confirmed,r.curation_retry_at,r.curation_confirm_failures)
+ IS DISTINCT FROM (u.signature,u.changed_at,u.confirmed,u.retry_at,u.failures)`, args...)
 	if err != nil || !scan.Succeeded || len(scan.AffectedReleases) == 0 {
 		return err
 	}
 	// 失去最后一个成员的发行在本轮没有新签名，撤销旧确认。
-	_, err = tx.ExecContext(ctx, `UPDATE releases r SET curation_confirmed=false,curation_member_signature=NULL,curation_changed_at=now()
-		WHERE id=ANY($1::uuid[]) AND NOT EXISTS(SELECT FROM curation_scan_files f WHERE f.release_id=r.id)`, scan.AffectedReleases)
+	_, err = tx.ExecContext(ctx, `UPDATE releases r SET curation_confirmed=false,curation_member_signature=NULL,curation_changed_at=now(),
+		curation_retry_at=NULL,curation_confirm_failures=0
+		WHERE id=ANY($1::uuid[]) AND (curation_confirmed OR curation_member_signature IS NOT NULL OR curation_retry_at IS NOT NULL OR curation_confirm_failures<>0)
+		AND NOT EXISTS(SELECT FROM curation_scan_files f WHERE f.release_id=r.id)`, scan.AffectedReleases)
 	return err
 }

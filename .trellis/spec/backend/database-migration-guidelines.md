@@ -158,6 +158,10 @@
 
 成功扫描收尾只清理本次覆盖范围内同一来源已有 present 曲目的无用户数据 missing 行，继而清理因此为空的发行与组。曲目和发行上的人工状态、认领涉及的状态、非整理操作（含 `operations_release_targets`）以及组上的个人数据均受保护。删除时按发行、组、曲目锁定并复核保护条件；自动值和待定项由外键清理，无目标外键的工作状态及外部对应显式清理。问题列表与批量摘要通过 `LEFT JOIN replaced_missing_sources` 按曲目 ID 排除已替换来源。批量摘要按本批发行连接后再聚合，逐轨在计数过滤条件内查找同源曲目会重复扫描 `tracks`。历史曲目的来源身份已腾空时仍可用根和路径判断；CUE 虚拟路径含轨位置。
 
+## 发行确认重试（0195）
+
+`0195_curation_confirmation_retry.sql` 给 `releases` 增加可空的 `curation_retry_at timestamptz` 和 `curation_confirm_failures smallint NOT NULL DEFAULT 0`。升级时仅对未确认且已领取当前变化窗口的发行把重试时间设为 `now()`，仍按[稳定确认规则](./curation-contracts.md#42-队列取项稳定确认和中断恢复)核对静默时间和根状态。回退删除两列，保留原有窗口、签名和确认状态。
+
 ## 单次最多回复（0185）
 
 `curation_settings.max_output_tokens` 为 `bigint NULL`，CHECK 1–10¹²，NULL 表示不限；存量行升级后为 NULL，行为不变。回退删除此列。列名含 `token`，已在管家只读查询的放行规则中登记。
