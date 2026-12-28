@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/artist-rest-contracts.md", "reason": "艺人列表、摘要与计数口径"}
+{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "浏览缓存的等待规则（§4.1.1）"}
+{"file": ".trellis/spec/backend/search-contracts.md", "reason": "建议框与搜索页艺人栏"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "读取修订号的域"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码要求"}
