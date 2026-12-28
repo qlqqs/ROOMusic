@@ -455,7 +455,7 @@ func TestPostgreSQLQueueUnmappedTargetProjectsAll(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f.logs.Reset()
 			id := insert(tc.kind, tc.target, tc.after)
-			projection, err := curation.LoadOperationProjection(t.Context(), f.db, []string{id})
+			projection, err := curation.LoadOperationProjection(t.Context(), f.db, []string{id}, nil)
 			if err != nil || projection.Unmapped != tc.unmapped {
 				t.Errorf("无法映射的类型应为 %q，实际 %+v，错误 %v", tc.unmapped, projection, err)
 			}

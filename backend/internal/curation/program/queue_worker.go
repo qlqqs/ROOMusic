@@ -2,7 +2,6 @@ package program
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"slices"
 	"strings"
@@ -62,8 +61,8 @@ func (w *Worker) refreshChanged(ctx context.Context) error {
 	return w.refreshChangedInRound(round)
 }
 
-// 已提交的页保留游标；在领取前重新比对盘点期间的变化。扫描、用户与管家的写入只投影受影响的发行，
-// 首次、巡检和其余变化整轮投影。
+// 已提交的页保留游标；在领取前重新比对盘点期间的变化。扫描、用户与管家的写入和新增的忽略记录只投影
+// 受影响的发行，首次、巡检和其余变化整轮投影。
 func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 	w.projectionMu.Lock()
 	defer w.projectionMu.Unlock()
@@ -74,10 +73,9 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 			return err
 		}
 		full := w.marker == nil || now.Sub(w.lastFullProjection) >= w.opts.FullPassInterval
-		var previousScan, previousOperation sql.NullTime
+		var previous curation.ProgramChanges
 		if w.marker != nil {
-			previous := *w.marker
-			previousScan, previousOperation = previous.Scan, previous.OtherOperation
+			previous = *w.marker
 			if marker.ManualRequest.Time.After(previous.ManualRequest.Time) {
 				requested, err := curation.ManualRequestTargets(ctx, w.db, previous.ManualRequest)
 				if err != nil {
@@ -88,11 +86,12 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 				w.requeueCandidates()
 			}
 			w.marker.ManualRequest = marker.ManualRequest
-			previous.ManualRequest = marker.ManualRequest
-			previous.Scan, previous.OtherOperation = marker.Scan, marker.OtherOperation
-			full = full || previous != marker
+			rest := previous
+			rest.ManualRequest, rest.Scan, rest.OtherOperation = marker.ManualRequest, marker.Scan, marker.OtherOperation
+			rest.Suppression, rest.Suppressions = marker.Suppression, marker.Suppressions
+			full = full || rest != marker
 		}
-		scan := previousScan != marker.Scan
+		scan := previous.Scan != marker.Scan
 		if scan {
 			w.releaseBackfills()
 		}
@@ -100,15 +99,17 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 			err = w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM scan_runs
  WHERE finished_at>coalesce($1,'-infinity'::timestamptz) AND finished_at<=$2 AND (
  (feedback_version=1 AND coalesce(report_state,'unavailable') NOT IN ('ready','partial'))
- OR EXISTS (SELECT FROM curation_redo_runs redo WHERE redo.scan_id=scan_runs.id AND redo.mode='redo_settled')))`, previousScan, marker.Scan).Scan(&full)
+ OR EXISTS (SELECT FROM curation_redo_runs redo WHERE redo.scan_id=scan_runs.id AND redo.mode='redo_settled')))`, previous.Scan, marker.Scan).Scan(&full)
 			if err != nil {
 				return err
 			}
 		}
-		written := previousOperation != marker.OtherOperation
+		suppressed := previous.Suppression != marker.Suppression || previous.Suppressions != marker.Suppressions
+		// 忽略记录多与操作同一事务写下。操作提交得晚时标记不变，要靠忽略记录的条数变化一起读到。
+		written := suppressed || previous.OtherOperation != marker.OtherOperation
 		var recent []string
 		if written {
-			since := previousOperation
+			since := previous.OtherOperation
 			if full {
 				// 整轮投影覆盖全部已提交的写入，只需记下之后读取时会重叠的一段。
 				since = marker.OtherOperation
@@ -118,10 +119,33 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 				return err
 			}
 		}
+		var suppressions curation.SuppressionWindow
+		if suppressed {
+			since := previous.Suppression
+			if full || marker.Suppression.Time.Before(since.Time) {
+				// 删掉最新一条后，下次从更早的时间读起，那一段也要记下。
+				since = marker.Suppression
+			}
+			suppressions, err = curation.ProjectionSuppressions(ctx, w.db, since)
+			if err != nil {
+				return err
+			}
+			// 读标记之后可能又有新增，下次从实际计入的条数算起。
+			marker.Suppression, marker.Suppressions = suppressions.Latest, suppressions.Total
+		}
+		var freshSuppressions []string
+		if !full && suppressed {
+			var mismatch string
+			freshSuppressions, mismatch = addedSuppressions(suppressions, previous.Suppressions, w.projectedSuppressions)
+			if mismatch != "" {
+				full = true
+				w.logger.InfoContext(ctx, "忽略记录不只是新增，改为整轮投影", "event", "curation.program.full_projection", "module", "curation",
+					"reason", mismatch)
+			}
+		}
 		var operated curation.OperationProjection
 		if !full && written {
-			fresh := slices.DeleteFunc(slices.Clone(recent), func(id string) bool { return w.projectedOperations[id] })
-			operated, err = curation.LoadOperationProjection(ctx, w.db, fresh)
+			operated, err = curation.LoadOperationProjection(ctx, w.db, unprojected(recent, w.projectedOperations), freshSuppressions)
 			if err != nil {
 				return err
 			}
@@ -146,7 +170,7 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 			err = w.refreshQueueProjection(ctx)
 		} else {
 			w.touchArtists(operated.Artists)
-			err = w.refreshChangedReleases(ctx, previousScan, marker.Scan, slices.Concat(corrected, operated.Releases))
+			err = w.refreshChangedReleases(ctx, previous.Scan, marker.Scan, slices.Concat(corrected, operated.Releases))
 		}
 		if err != nil {
 			w.writer.QueueReleaseProjection(corrected)
@@ -157,10 +181,10 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 			w.lastFullProjection = now
 		}
 		if written {
-			w.projectedOperations = make(map[string]bool, len(recent))
-			for _, id := range recent {
-				w.projectedOperations[id] = true
-			}
+			w.projectedOperations = idSet(recent)
+		}
+		if suppressed {
+			w.projectedSuppressions = idSet(suppressions.IDs)
 		}
 		w.marker = &marker
 	}

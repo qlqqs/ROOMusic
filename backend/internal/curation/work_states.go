@@ -53,7 +53,7 @@ func (c *ProgramChanges) projectionFields() []any {
 }
 
 // LoadProgramProjectionChanges 仅读取会使投影失效的输入。到期状态在按主键领取时复核。
-// 扫描、用户与管家的写入和手动请求只更新受影响的发行，其余字段变化时整轮投影。
+// 扫描、用户与管家的写入、新增的忽略记录和手动请求只更新受影响的发行，其余字段变化时整轮投影。
 func LoadProgramProjectionChanges(ctx context.Context, q operations.Queryer) (ProgramChanges, error) {
 	var c ProgramChanges
 	err := q.QueryRowContext(ctx, "SELECT "+programProjectionFields).Scan(c.projectionFields()...)

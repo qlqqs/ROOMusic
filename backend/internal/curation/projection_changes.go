@@ -18,8 +18,8 @@ const (
  AND manual_requested_at IS DISTINCT FROM redo_requested_at`
 )
 
-// 写入时间在提交前取得，较早写入的事务可能在标记读取之后才提交，曲库很大时一次艺人合并可能要几分钟。
-// 读取时往前多看一段。
+// 写入时间在提交前取得（忽略记录用的还是事务开始时间），较早写入的事务可能在标记读取之后才提交，
+// 曲库很大时一次艺人合并可能要几分钟。读取时往前多看一段。
 const projectionOverlapSQL = `coalesce($1::timestamptz,'-infinity')-interval '10 minutes'`
 
 // ProjectionOperations 列出 since 前后起的用户与管家写入，由调用方去掉已投影过的。
@@ -30,6 +30,35 @@ func ProjectionOperations(ctx context.Context, q operations.Queryer, since sql.N
  WHERE `+projectionBatchSQL+` AND o.created_at>=`+projectionOverlapSQL, since))
 }
 
+// SuppressionWindow 是同一快照里的忽略记录总数、最新时间，和 since 前后起的记录编号。
+type SuppressionWindow struct {
+	IDs    []string
+	Latest sql.NullTime
+	Total  int64
+}
+
+// ProjectionSuppressions 用一条语句读出条数和编号，调用方才能用条数核对是否只有新增。
+func ProjectionSuppressions(ctx context.Context, q operations.Queryer, since sql.NullTime) (SuppressionWindow, error) {
+	var w SuppressionWindow
+	rows, err := q.QueryContext(ctx, `SELECT total.latest,total.count,recent.id::text
+ FROM (SELECT max(created_at) latest,count(*) count FROM curation_suppressions) total
+ LEFT JOIN curation_suppressions recent ON recent.created_at>=`+projectionOverlapSQL, since)
+	if err != nil {
+		return w, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id sql.NullString
+		if err := rows.Scan(&w.Latest, &w.Total, &id); err != nil {
+			return w, err
+		}
+		if id.Valid {
+			w.IDs = append(w.IDs, id.String)
+		}
+	}
+	return w, rows.Err()
+}
+
 // OperationProjection 是一批写入牵涉的发行和艺人。Unmapped 是不知道怎样找到发行的目标类型，
 // 不为空时只能整轮投影。
 type OperationProjection struct {
@@ -37,12 +66,13 @@ type OperationProjection struct {
 	Unmapped          string
 }
 
-func LoadOperationProjection(ctx context.Context, q operations.Queryer, ids []string) (OperationProjection, error) {
+// LoadOperationProjection 找出操作和忽略记录牵涉的对象，两者按同一套目标类型映射。
+func LoadOperationProjection(ctx context.Context, q operations.Queryer, ids, suppressions []string) (OperationProjection, error) {
 	var p OperationProjection
-	if len(ids) == 0 {
+	if len(ids) == 0 && len(suppressions) == 0 {
 		return p, nil
 	}
-	rows, err := q.QueryContext(ctx, operationProjectionSQL, ids)
+	rows, err := q.QueryContext(ctx, operationProjectionSQL, ids, suppressions)
 	if err != nil {
 		return p, err
 	}
@@ -72,6 +102,7 @@ func LoadOperationProjection(ctx context.Context, q operations.Queryer, ids []st
 
 // 操作目标之外还有三类牵涉：撤销恢复的是原操作的对象；外部对应写在前后态的 links 里；
 // 撤销、自动修正和外部对应会按发行上已有的署名依据增删艺人对应，那些艺人只记在原来的写入上。
+// 忽略记录按自己的目标算；撤销本地归组的记录挂在音乐根上，发行记在写下它的操作里。
 const operationProjectionSQL = `WITH RECURSIVE ids(id) AS (
  SELECT unnest($1::uuid[])
  UNION SELECT o.reverts_operation_id FROM ids JOIN operations o ON o.id=ids.id WHERE o.reverts_operation_id IS NOT NULL
@@ -91,6 +122,8 @@ const operationProjectionSQL = `WITH RECURSIVE ids(id) AS (
  JOIN operations_artist_targets t ON t.operation_id=credit.id
  WHERE ops.target_type='release' AND ops.operation_type IN ('` + operations.TypeRevert + `','` + operations.TypeExternalLink + `','` +
 	operations.TypeReleaseAutoCorrection + `','track_auto_correction')
+ UNION SELECT coalesce(o.target_type,s.target_type),coalesce(o.target_id,s.target_id) FROM curation_suppressions s
+ LEFT JOIN operations o ON o.id=s.operation_id AND s.target_type='library_root' WHERE s.id=ANY($2::uuid[])
  )
  SELECT 'release',id::text FROM objects WHERE kind IN ('release','release_group_match')
  UNION SELECT 'release',r.id::text FROM objects JOIN releases r ON r.group_id=objects.id WHERE kind='release_group'
