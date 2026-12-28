@@ -212,6 +212,11 @@ func (r *Requester) GetUpstream(ctx context.Context, address, accept string, pre
 	return res.status, res.contentType, res.body, err
 }
 
+// IsImage 按内容判断下载到的是不是图片，上游出错时可能用 200 返回一个网页。
+func IsImage(body []byte) bool {
+	return strings.HasPrefix(http.DetectContentType(body), "image/")
+}
+
 func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) {
 	c, background := ctx.Value(backgroundKey{}).(caller)
 	if err := c.check(ctx); err != nil {

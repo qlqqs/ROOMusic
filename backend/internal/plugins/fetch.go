@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -158,7 +157,7 @@ func (p *Source) DownloadImage(ctx context.Context, raw string) ([]byte, error) 
 	if res.Status != 200 {
 		return nil, sources.ErrTryLater
 	}
-	if !strings.HasPrefix(http.DetectContentType(res.Body), "image/") {
+	if !sources.IsImage(res.Body) {
 		outbound.Discard()
 	}
 	if outbound.Answered() {
