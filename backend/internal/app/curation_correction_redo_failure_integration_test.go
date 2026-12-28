@@ -89,3 +89,44 @@ func TestPostgreSQLCorrectionRedoKeepsDoneOnOutputLimitAndRejection(t *testing.T
 			WHERE directory_key=$1 AND run_id IS NULL AND last_error='output_limit' AND redo_requested_at IS NULL AND status='done'`, truncated.key) == 1
 	})
 }
+
+// 第 3 次才答成的范围，重做时再失败一次：次数停在上限，同批其他范围照常落库。
+func TestPostgreSQLCorrectionRedoFailureAtAttemptLimit(t *testing.T) {
+	const scopes = 3
+	f := newSchedulerFixture(t)
+	f.enable(t)
+	app := f.application
+	var releases []string
+	for i := range scopes {
+		release, _ := seedCorrectionRelease(t, app, f.rootID, fmt.Sprintf("合成重做目录 %d", i+1), "扫描专辑")
+		releases = append(releases, release)
+	}
+	projectCorrections(t, app, releases...)
+	answerCorrections(t, f.curationFixture, answerPathAlbum)
+	mustExec(t, app, `UPDATE curation_correction_scopes SET attempts=3`)
+	count, err := f.writer.RetryCorrections(t.Context(), f.admin.id, uuid.New(), apicontract.CorrectionRetryAll)
+	requireCurationOK(t, err)
+	if count != scopes {
+		t.Fatalf("应重做 %d 个范围，实际 %d", scopes, count)
+	}
+	mustExec(t, app, `UPDATE curation_correction_scopes SET attempts=3`)
+	correctionSchedulerModel(t, f, "mock-model")
+	enableCorrectionScheduler(t, f)
+	req := f.nextModel(t, "mock-model", false)
+	items := correctionRequestItems(t, req, scopes)
+	rows := map[string]any{}
+	for _, item := range items[1:] {
+		// 与原答案相同，不会再追问保留哪一个。
+		rows[item.ID] = fillTestRow(item, correctionPathAlbum(item.Releases[0]))
+	}
+	req.reply <- req.frame(t, map[string]string{"content": string(answerJSON(t, map[string]any{"items": rows}))}, "stop")
+	schedulerWait(t, "整批处理结束", func() bool {
+		return countRows(t, app, `SELECT count(*) FROM curation_correction_scopes WHERE run_id IS NULL AND redo_requested_at IS NULL`) == scopes
+	})
+	b3RequireCount(t, app, scopes, `SELECT count(*) FROM curation_correction_scopes WHERE status='done' AND attempts=3`)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE source_digest=$1 AND last_error='missing_row'`, items[0].Digest)
+	b3RequireCount(t, app, scopes-1, `SELECT count(*) FROM curation_correction_scopes WHERE last_error IS NULL`)
+	for i, release := range releases {
+		requireCorrectionTitle(t, app, release, fmt.Sprintf("合成重做目录 %d", i+1))
+	}
+}

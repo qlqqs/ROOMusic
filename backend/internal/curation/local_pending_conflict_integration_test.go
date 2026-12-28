@@ -86,7 +86,119 @@ func TestPostgreSQLLocalPendingPreservesDecisions(t *testing.T) {
 	}
 }
 
+// 同艺人目录的几张因键相连成一项。移走的那张不会再被投影到，留下的要在移走它的同一次投影里重算。
+func TestPostgreSQLLocalPendingReleaseRemoved(t *testing.T) {
+	db := openLocalPendingConflictDB(t)
+	seed := func(t *testing.T) (localPendingConflictFixture, []string, map[string]string) {
+		f := localPendingConflictFixture{newLocalScopeFixture(t, db)}
+		ids := []string{f.release("合成艺人"), f.release("合成艺人"), f.release("合成艺人")}
+		slices.Sort(ids)
+		tracks := map[string]string{}
+		for i, id := range ids {
+			dir := []string{"一", "二", "三"}[i]
+			tracks[id] = f.track(id, "合成艺人/"+dir+"/01.flac", "专辑"+dir, "1")
+		}
+		return f, ids, tracks
+	}
+	remove := func(f localPendingConflictFixture, release, track string) {
+		f.exec(`UPDATE tracks SET source_status='missing' WHERE id=$1`, track)
+		f.project(release)
+	}
+
+	t.Run("剩下两张重新提出", func(t *testing.T) {
+		f, ids, tracks := seed(t)
+		// 另一位艺人的目录没有共用的键，不受影响。
+		other := []string{f.release("另一位艺人"), f.release("另一位艺人")}
+		slices.Sort(other)
+		for i, id := range other {
+			f.track(id, []string{"另一位艺人/甲/01.flac", "另一位艺人/乙/01.flac"}[i], []string{"专辑甲", "专辑乙"}[i], "1")
+		}
+		f.project(other[0])
+		untouched := f.open(other[0])
+		f.project(ids[0])
+		old := f.requireCurrent(ids[0], f.scope(ids[0], ids...))
+		remove(f, ids[0], tracks[ids[0]])
+		f.requireClosed(old.id)
+		f.requireCurrent(ids[1], f.scope(ids[1], ids[1:]...))
+		if after := f.open(other[0]); after.id != untouched.id || !slices.Equal(after.members, other) {
+			t.Fatalf("没有关系的归组项由 %+v 变成 %+v", untouched, after)
+		}
+	})
+
+	t.Run("只剩一张时作废", func(t *testing.T) {
+		f, ids, tracks := seed(t)
+		f.project(ids[0])
+		old := f.open(ids[0])
+		remove(f, ids[0], tracks[ids[0]])
+		next := f.open(ids[1])
+		remove(f, ids[1], tracks[ids[1]])
+		f.requireClosed(old.id)
+		f.requireClosed(next.id)
+		f.requireOpenCount(0)
+	})
+
+	t.Run("已有结论的不重新提出", func(t *testing.T) {
+		f, ids, tracks := seed(t)
+		// 剩下的两张先单独有过结论，后来的第三张并进来又移走。
+		f.exec(`UPDATE tracks SET source_status='missing' WHERE id=$1`, tracks[ids[0]])
+		f.project(ids[1])
+		decided := f.open(ids[1])
+		f.exec(`UPDATE curation_pending_items SET status='resolved',resolution='kept',resolved_at=now() WHERE id=$1`, decided.id)
+		f.exec(`UPDATE tracks SET source_status='present' WHERE id=$1`, tracks[ids[0]])
+		f.project(ids[0])
+		merged := f.open(ids[0])
+		remove(f, ids[0], tracks[ids[0]])
+		f.requireClosed(merged.id)
+		f.requireOpenCount(0)
+		var resolution string
+		if err := f.tx.QueryRowContext(t.Context(), `SELECT resolution FROM curation_pending_items WHERE id=$1`, decided.id).Scan(&resolution); err != nil || resolution != "kept" {
+			t.Fatalf("原结论变成 %q，%v", resolution, err)
+		}
+	})
+
+	t.Run("共用一张的两项都重算", func(t *testing.T) {
+		f := localPendingConflictFixture{newLocalScopeFixture(t, db)}
+		var ids []string
+		for range 5 {
+			ids = append(ids, f.release("合成艺人"))
+		}
+		slices.Sort(ids)
+		var shared string
+		for i, dir := range []string{"甲/一", "甲/二", "乙/三", "乙/一", "乙/二"} {
+			track := f.track(ids[i], dir+"/01.flac", "专辑"+dir, "1")
+			if i == 2 {
+				shared = track
+			}
+		}
+		f.project(ids[3])
+		right := f.requireCurrent(ids[2], f.scope(ids[3], ids[2:]...))
+		// 共用的一张搬到左边。先收起右边那项再放回来，得到两项都记着这一张的状态。
+		f.exec(`UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now() WHERE id=$1`, right.id)
+		f.exec(`UPDATE tracks SET relative_path='甲/三/01.flac' WHERE id=$1`, shared)
+		f.project(ids[0])
+		left := f.requireCurrent(ids[0], f.scope(ids[0], ids[:3]...))
+		f.exec(`UPDATE curation_pending_items SET status='waiting_model',resolution=NULL,resolved_at=NULL WHERE id=$1`, right.id)
+		remove(f, ids[2], shared)
+		f.requireClosed(left.id)
+		f.requireClosed(right.id)
+		f.requireCurrent(ids[0], f.scope(ids[0], ids[:2]...))
+		f.requireCurrent(ids[3], f.scope(ids[3], ids[3:]...))
+		f.requireOpenCount(2)
+	})
+}
+
 type localPendingConflictFixture struct{ *localScopeFixture }
+
+func (f localPendingConflictFixture) requireOpenCount(want int) {
+	f.t.Helper()
+	var n int
+	if err := f.tx.QueryRowContext(f.t.Context(), `SELECT count(*) FROM curation_pending_items WHERE kind='local_cleanup' AND status<>'resolved'`).Scan(&n); err != nil {
+		f.t.Fatal(err)
+	}
+	if n != want {
+		f.t.Fatalf("未结束的归组项 %d 条，期望 %d", n, want)
+	}
+}
 
 func openLocalPendingConflictDB(t *testing.T) *sql.DB {
 	t.Helper()

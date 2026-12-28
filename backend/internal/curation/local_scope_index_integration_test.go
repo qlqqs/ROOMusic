@@ -118,13 +118,13 @@ func TestPostgreSQLLocalScopeIndexRandomMutations(t *testing.T) {
 
 	seeds := [][]string{{first}, {peer}, {bridge}, {outside}, {artistLayout}, {multiRoot}, {mergeTarget, mergeSource}}
 	drainScopeIndex(t, db)
-	checkFreshLocalScopes(t, db, seeds, "初始")
+	checkFreshLocalScopes(t, db, seeds, 0, "初始")
 	mutate := func(name string, run func()) {
 		history = append(history, fmt.Sprintf("%d. %s", len(history)+1, name))
 		run()
-		checkFreshLocalScopes(t, db, seeds, "脏")
+		checkFreshLocalScopes(t, db, seeds, len(history), "脏")
 		drainScopeIndex(t, db)
-		checkFreshLocalScopes(t, db, seeds, "刷新后")
+		checkFreshLocalScopes(t, db, seeds, len(history), "刷新后")
 	}
 	exec := func(query string, args ...any) { scopeIndexExec(t, db, query, args...) }
 	artistNames := []string{"共同艺人", "扫描艺人", "", "Various Artists"}
@@ -281,7 +281,7 @@ func (scopeMergeSuppressions) SuppressReleaseMerge(context.Context, *sql.Tx, str
 	return nil
 }
 
-func checkFreshLocalScopes(t *testing.T, db *sql.DB, seeds [][]string, phase string) {
+func checkFreshLocalScopes(t *testing.T, db *sql.DB, seeds [][]string, step int, phase string) {
 	t.Helper()
 	tx, err := db.BeginTx(t.Context(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	scopeIndexOK(t, err)
@@ -298,8 +298,24 @@ func checkFreshLocalScopes(t *testing.T, db *sql.DB, seeds [][]string, phase str
 			keys[release.ID] = localScopeKeys(release)
 		}
 		want.groups = connectedLocalGroups(keys, ids)
+		for id, values := range keys {
+			keys[id] = withoutArtistKeys(values)
+		}
+		want.correctionGroups = connectedLocalGroups(keys, ids)
 		got, err := readLocalScopeData(t.Context(), tx, ids, nil)
 		scopeIndexOK(t, err)
+		// 修正范围有两种读法：归组与修正一起读，和只读修正的键；两种都要与现算一致。单独读每步轮换一组种子，不让用时翻倍。
+		reads := map[string]*localScopeData{"一起读": got}
+		if i == step%len(seeds) {
+			reads["单独读"], err = readScopeData(t.Context(), tx, ids, nil, false)
+			scopeIndexOK(t, err)
+		}
+		wantCorrections := want.correctionScopes(ids)
+		for name, data := range reads {
+			if a := data.correctionScopes(ids); !reflect.DeepEqual(a, wantCorrections) {
+				t.Fatalf("%s，第 %d 组种子 %v，修正范围（%s）%+v，现算范围 %+v", phase, i, ids, name, a, wantCorrections)
+			}
+		}
 		for _, explicit := range []bool{false, true} {
 			if a, b := got.scopes(ids, explicit), want.scopes(ids, explicit); !reflect.DeepEqual(a, b) {
 				t.Fatalf("%s，第 %d 组种子 %v，explicit=%t，索引范围 %+v，现算范围 %+v", phase, i, ids, explicit, a, b)

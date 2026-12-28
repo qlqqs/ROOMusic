@@ -143,10 +143,24 @@ func (f *redoStageFixture) finishProgramPass(t *testing.T, run *apicontract.Redo
 
 func (f *redoStageFixture) judgement(t *testing.T, target, status, resolution string) string {
 	t.Helper()
-	item := f.verification(t, target)
+	return f.settle(t, f.verification(t, target).ID, status, resolution)
+}
+
+// 艺人身份核对不查 MusicBrainz，来源停用期间照常等待和领取。
+func (f *redoStageFixture) identityJudgement(t *testing.T, target, status, resolution string) string {
+	t.Helper()
+	left, right := uuid.New(), uuid.New()
+	mustExec(t, f.application, `INSERT INTO artists(id,initial_name) VALUES($1,'合成甲团'),($2,'合成乙团')`, left, right)
+	return f.settle(t, queueModelVerification(t, f.schedulerFixture, "verify_artist_merge", curation.VerificationCandidate{
+		ReleaseID: target, Field: "artist", Before: "合成甲团", After: "合成乙团", ArtistA: left, ArtistB: right,
+	}), status, resolution)
+}
+
+func (f *redoStageFixture) settle(t *testing.T, id, status, resolution string) string {
+	t.Helper()
 	mustExec(t, f.application, `UPDATE curation_pending_items SET status=$2,resolution=NULLIF($3,''),
-		resolved_at=CASE WHEN $2='resolved' THEN now() END WHERE id=$1`, item.ID, status, resolution)
-	return item.ID
+		resolved_at=CASE WHEN $2='resolved' THEN now() END WHERE id=$1`, id, status, resolution)
+	return id
 }
 
 func (f *redoStageFixture) claimCorrection(t *testing.T) (string, curation.FillItem) {
@@ -312,7 +326,7 @@ func testRedoRunSkipQuery(t *testing.T) {
 	f := newRedoStageFixture(t, 1, nil, nil)
 	f.configure(t, &f.admin)
 	run := f.startCorrections(t, apicontract.RedoKeepSettled)
-	item := f.judgement(t, f.releases[0], "resolved", "undetermined")
+	item := f.identityJudgement(t, f.releases[0], "resolved", "undetermined")
 	f.finishCorrection(t)
 	judge := waitRedoProgress(t, f.curationFixture, run.ID, "running", "judgement", nil)
 	requireRedoStages(t, judge, "done", "done", "skipped", "running")
@@ -324,6 +338,23 @@ func testRedoRunSkipQuery(t *testing.T) {
 	requireRedoDone(t, f.curationFixture, run.ID, "query")
 }
 
+// 名字核对要查 MusicBrainz。来源停用时它们留在队列里，重做的判断阶段不等它们；重新启用后照常领取。
+func testRedoRunNamesWithoutSource(t *testing.T, mode string) {
+	f := newRedoStageFixture(t, 1, nil, nil)
+	f.configure(t, &f.admin)
+	run := f.startCorrections(t, mode)
+	status, resolution := "resolved", "undetermined"
+	if mode == apicontract.RedoSettled {
+		status, resolution = "waiting_model", ""
+	}
+	item := f.judgement(t, f.releases[0], status, resolution)
+	f.finishCorrection(t)
+	requireRedoDone(t, f.curationFixture, run.ID, "query")
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='waiting_model'`, item)
+	f.musicBrainz(t, true)
+	f.finishJudgement(t, item)
+}
+
 func testRedoRunModelWait(t *testing.T) {
 	clock := newProgramClock()
 	f := newRedoStageFixture(t, 1, nil, clock)
@@ -332,7 +363,7 @@ func testRedoRunModelWait(t *testing.T) {
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"daily_token_limit": limit, "model_concurrency": 1})
 	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), clock.options().Now(), limit, 0, 0, 0))
 	run := f.startCorrections(t, apicontract.RedoKeepSettled)
-	item := f.judgement(t, f.releases[0], "resolved", "undetermined")
+	item := f.identityJudgement(t, f.releases[0], "resolved", "undetermined")
 	waitRedoProgress(t, f.curationFixture, run.ID, "running", "corrections", redoReason("已达到每日模型用量上限"))
 	requireCurationRuleRequestCount(t, f.schedulerFixture, 0)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_pending_items WHERE evidence#>>'{redo,run}'=$1`, run.ID)
@@ -361,7 +392,7 @@ func testRedoRunModelWait(t *testing.T) {
 	clock.now.Store(retryAt.UnixNano())
 	req = f.nextAfterPatrol(t)
 	requireCurationRuleItems(t, req, item)
-	req.keepName(t, item, "恢复后保留名称")
+	req.answerItems(t, curation.VerificationInput{ItemID: item, Verdict: "undetermined", Reason: "恢复后仍没有依据"})
 	modelWaitResolution(t, f.schedulerFixture, item, "kept")
 	requireRedoDone(t, f.curationFixture, run.ID, "query")
 }
@@ -467,7 +498,7 @@ func testRedoRunCancelJudgement(t *testing.T) {
 	f := newRedoStageFixture(t, 2, nil, nil)
 	f.configure(t, &f.admin)
 	run := f.startCorrections(t, apicontract.RedoSettled)
-	inFlight := f.judgement(t, f.releases[0], "waiting_model", "")
+	inFlight := f.identityJudgement(t, f.releases[0], "waiting_model", "")
 	settled := f.judgement(t, f.releases[1], "resolved", "kept")
 	for range f.releases {
 		f.finishCorrection(t)
