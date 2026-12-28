@@ -1,8 +1,0 @@
-{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "规则一处定义，删旧代码，不加兜底"}
-{"file": ".trellis/spec/backend/curation-write-contracts.md", "reason": "第 3 节：对应的写入、撤销与不再提出"}
-{"file": ".trellis/spec/backend/curation-artist-contracts.md", "reason": "艺人对应、资料依据与来源先后"}
-{"file": ".trellis/spec/backend/curation-redo-contracts.md", "reason": "强制撤销走同一段代码"}
-{"file": ".trellis/spec/backend/curation-identification-contracts.md", "reason": "要改正的重查条件"}
-{"file": ".trellis/spec/backend/sources-contracts.md", "reason": "要改正的来源先后"}
-{"file": ".trellis/spec/backend/library-scan-contracts.md", "reason": "扫描清掉旧曲目时一并删除什么"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

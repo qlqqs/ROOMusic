@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "六个子任务共同遵守的工程原则"}
-{"file": ".trellis/spec/guides/modular-design.md", "reason": "规则放在哪一层、模块怎么分"}
-{"file": ".trellis/spec/backend/index.md", "reason": "后端规范目录"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "整理链路的总体约定"}
