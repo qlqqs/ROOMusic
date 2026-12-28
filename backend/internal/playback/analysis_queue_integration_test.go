@@ -21,6 +21,7 @@ type analysisQueueQueries struct {
 	candidates atomic.Int32
 	markers    atomic.Int32
 	retries    atomic.Int32
+	aggregates atomic.Int32
 }
 
 func (q *analysisQueueQueries) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
@@ -36,6 +37,8 @@ func (q *analysisQueueQueries) QueryRowContext(ctx context.Context, query string
 		q.markers.Add(1)
 	case strings.Contains(query, "min(") && strings.Contains(query, "track_analyses"):
 		q.retries.Add(1)
+	case strings.Contains(query, "WITH track_status AS"):
+		q.aggregates.Add(1)
 	}
 	return q.DB.QueryRowContext(ctx, query, args...)
 }
@@ -57,6 +60,7 @@ func TestPostgreSQLAnalysisQueueBatchAndIdleMarkers(t *testing.T) {
 			embedded.Add(1)
 			return sonicTestEmbedding(), nil
 		}})
+	worker.pageSize = 100
 	worker.setWaitingState("waiting_for_scan")
 	cancel, stopped := runAnalysisWorker(t, worker)
 	// 等到整批结果已落库且调度进入空闲，再独立执行后续空闲轮询。
