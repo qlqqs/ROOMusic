@@ -197,9 +197,6 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		if err != nil {
 			return r, err
 		}
-		if rec.ID != id {
-			return r, matchConflict("external_id_mismatch")
-		}
 		r.Verification = verifyModelRecording(e, rec)
 		r.AcceptedDifferences = r.Verification.AcceptedDifferences
 		r.Rule, r.Level = r.Verification.Method, "recording"
@@ -215,9 +212,6 @@ func (m *ModelMatcher) readMatch(ctx context.Context, kind string, e catalog.Cur
 		release, err := finder.ReleaseByID(ctx, id)
 		if err != nil {
 			return r, err
-		}
-		if release.ID != id {
-			return r, matchConflict("external_id_mismatch")
 		}
 		c := modelAlbumComparison(e, release, MatchSnapshot{})
 		if slices.Contains(c.conflicts, "position_conflict") || slices.ContainsFunc(c.pairs, func(p TrackPair) bool { return p.RecordingID == "" }) {

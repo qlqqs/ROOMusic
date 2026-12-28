@@ -10,7 +10,8 @@ import (
 )
 
 // ReleaseFieldValues 只提取快照中存在的值，曲目映射的键为发行曲目 MBID。
-func ReleaseFieldValues(body json.RawMessage, trackIDs map[string]string, normalizeAlbumTypes func([]string) ([]string, bool)) ([]FieldValue, error) {
+// missingLabel 判断厂牌或目录号是不是表示“没有”的占位写法，与本地证据共用同一词表。
+func ReleaseFieldValues(body json.RawMessage, trackIDs map[string]string, normalizeAlbumTypes func([]string) ([]string, bool), missingLabel func(string) bool) ([]FieldValue, error) {
 	var r Entity
 	if err := json.Unmarshal(body, &r); err != nil {
 		return nil, err
@@ -30,10 +31,10 @@ func ReleaseFieldValues(body json.RawMessage, trackIDs map[string]string, normal
 	fields.text("barcode", r.Barcode)
 	var labels, numbers []string
 	for _, l := range r.LabelInfo {
-		if !strings.EqualFold(l.Label.Name, "[no label]") {
+		if !missingLabel(l.Label.Name) {
 			labels = appendUniqueText(labels, l.Label.Name)
 		}
-		if !strings.EqualFold(l.CatalogNumber, "[none]") {
+		if !missingLabel(l.CatalogNumber) {
 			numbers = appendUniqueText(numbers, l.CatalogNumber)
 		}
 	}

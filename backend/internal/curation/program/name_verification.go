@@ -278,7 +278,7 @@ func (m *ModelMatcher) currentGroupTitle(ctx context.Context, e catalog.Curation
 	if err != nil {
 		return nil, err
 	}
-	v := groupTitleCandidate(e, group.ID, group.Title)
+	v := groupTitleCandidate(e, e.ReleaseGroupMatchID, group.Title)
 	if v == nil || !sameText(cmp.Or(want.ExternalValue, want.After), group.Title) || !group.Complete || len(group.Editions) == 0 {
 		return nil, nil
 	}
@@ -293,7 +293,7 @@ func (m *ModelMatcher) currentGroupTitle(ctx context.Context, e catalog.Curation
 			if err != nil {
 				return nil, err
 			}
-			if detail.ID != edition.ID || detail.Group.ID != group.ID {
+			if detail.Group.ID != group.ID {
 				return nil, nil
 			}
 			title = detail.Title
@@ -395,7 +395,7 @@ func (m *ModelMatcher) RefreshMatchNames(ctx context.Context, id string) error {
 	} else if e.ReleaseGroupMatchID != "" {
 		g, readErr := m.sources.ReleaseGroupDetails(ctx, "musicbrainz", e.ReleaseGroupMatchID)
 		err = readErr
-		match = MatchResult{Status: "matched", Level: "release_group", GroupID: g.ID, GroupTitle: g.Title}
+		match = MatchResult{Status: "matched", Level: "release_group", GroupID: e.ReleaseGroupMatchID, GroupTitle: g.Title}
 	} else {
 		return nil
 	}

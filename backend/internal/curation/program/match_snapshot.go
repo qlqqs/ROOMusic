@@ -274,9 +274,6 @@ func (d *searchDetails) read(ctx context.Context, c *Candidate) error {
 	if err != nil || r.ID == "" {
 		return err
 	}
-	if r.ID != c.ExternalID {
-		return sources.ErrInvalidResponse
-	}
 	c.Release = &r
 	return nil
 }

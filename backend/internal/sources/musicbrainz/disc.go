@@ -83,12 +83,13 @@ func (c *Client) ReleasesByDisc(ctx context.Context, toc sources.DiscTOC) (sourc
 	return result, err
 }
 
+// 曲表完整沿用 completeReleaseTracks；光盘接口另外要求碟号、曲号和录音编号。
 func completeDiscRelease(e Entity) bool {
-	if len(e.Media) == 0 {
+	if len(e.Media) == 0 || !completeReleaseTracks(e) {
 		return false
 	}
 	for _, medium := range e.Media {
-		if medium.Position <= 0 || medium.Tracks == nil || medium.DeclaredTrackCount == nil || len(medium.Tracks) != medium.TrackCount {
+		if medium.Position <= 0 || medium.DeclaredTrackCount == nil {
 			return false
 		}
 		for _, track := range medium.Tracks {

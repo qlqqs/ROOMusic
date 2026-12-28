@@ -35,9 +35,6 @@ func (c curationMusicBrainz) SearchArtistPage(ctx context.Context, name string) 
 
 func (c curationMusicBrainz) GroupMetadata(ctx context.Context, id string) (sources.Group, error) {
 	group, err := c.Client.Lookup(ctx, "release-group", id, nil)
-	if err == nil && group.ID != id {
-		return sources.Group{}, sources.ErrUnavailable
-	}
 	return group.GroupMetadata(), err
 }
 
@@ -46,7 +43,7 @@ func (c curationMusicBrainz) ReleaseGroupDetails(ctx context.Context, id string)
 	if err != nil {
 		return curation.ReleaseGroupDetails{}, err
 	}
-	out := curation.ReleaseGroupDetails{ID: id, Title: group.Title, Complete: true}
+	out := curation.ReleaseGroupDetails{ID: group.ID, Title: group.Title, Complete: true}
 	for _, edition := range group.Releases {
 		row := sources.Release{ID: edition.ID, Title: edition.Title, Group: group.GroupMetadata()}
 		for _, m := range edition.Media {
