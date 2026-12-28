@@ -223,6 +223,11 @@ func writeArtistLinks(ctx context.Context, tx *sql.Tx, id, op string, p ArtistLi
 		}
 		changed = true
 	}
+	if replacedEntryWikidata(before.Links, p) {
+		if _, err = RemoveLink(ctx, tx, "wikidata", "artist", id); err != nil {
+			return before, after, err
+		}
+	}
 	if !changed {
 		return before, after, operations.Conflict("nothing_to_apply", i18n.T("艺人已有相同的对应。", "The artist already has the same match."))
 	}
@@ -239,6 +244,14 @@ func writeArtistLinks(ctx context.Context, tx *sql.Tx, id, op string, p ArtistLi
 	}
 	before.Bios, err = clearUnlinkedMedia(ctx, tx, id, op, "artist_external_bios")
 	return before, after, err
+}
+
+// 换成另一个 MusicBrainz 条目后，随旧编号一起写入的 Wikidata 说的仍是原来那个人。
+// 只换 Wikidata 时不反过来撤 MusicBrainz：那可能只是条目里的 Wikidata 填错，两个正确的编号要能并存。
+func replacedEntryWikidata(links []artistLinkRow, p ArtistLinkPreview) bool {
+	mbid, wikidata := priorArtistLink(links, "musicbrainz"), priorArtistLink(links, "wikidata")
+	return p.MBID != nil && p.WikidataID == nil && mbid != nil && wikidata != nil && !strings.EqualFold(mbid.ExternalID, *p.MBID) &&
+		mbid.OperationID != nil && wikidata.OperationID != nil && *mbid.OperationID == *wikidata.OperationID
 }
 
 var artistLinkFamilyCTE = `WITH ` + catalog.ArtistMediaFamilyForIDsCTE("$1::uuid") + `, family AS (
