@@ -83,21 +83,9 @@ func feedbackPersist(t *testing.T, db *sql.DB, f *ScanFeedback, root string, c O
 	}
 	return id
 }
-func feedbackSummary(t *testing.T, db *sql.DB, f *ScanFeedback) ScanChangeSummary {
+func feedbackSummary(t *testing.T, _ *sql.DB, f *ScanFeedback) ScanChangeSummary {
 	t.Helper()
-	tx, err := db.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	result, err := SummarizeScanChanges(context.Background(), tx, f.scanID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	return result
+	return f.Summary()
 }
 func feedbackTracks(t *testing.T, db *sql.DB, releaseID string) []string {
 	t.Helper()
@@ -580,7 +568,7 @@ func TestPostgreSQLScanFeedbackGovernanceDoesNotRewriteEarlierVisibility(t *test
 		if f.Broken() {
 			t.Fatal(f.Err())
 		}
-		if err := tx.Commit(); err != nil {
+		if err := batch.Finish(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}

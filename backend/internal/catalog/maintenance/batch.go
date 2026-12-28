@@ -58,17 +58,11 @@ func processBatch(ctx context.Context, conn *sql.Conn, state searchindex.State, 
 			return result, err
 		}
 	}
-	for _, id := range ids {
-		written, err := searchindex.Apply(ctx, tx, state, result.Kind, id)
-		if err != nil {
-			return result, err
-		}
-		if written {
-			result.Written++
-		}
-	}
 	if len(ids) == 0 {
 		return result, errors.New("catalog projection phase has inconsistent progress")
+	}
+	if result.Written, err = searchindex.Apply(ctx, tx, state, result.Kind, ids); err != nil {
+		return result, err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE catalog_projection_work w SET completed=TRUE,completed_input_revision=s.input_revision
   FROM catalog_projection_subject_state s WHERE w.build_id=$1::uuid AND w.phase=$2 AND w.subject_id=ANY($3::uuid[])

@@ -346,15 +346,22 @@ func resolveFingerprints(ctx context.Context, database StagingDB, scanID, rootID
 			return err
 		}
 		replan := false
+		var computed fingerprintWrites
 		for index, source := range paths {
 			path := source.path
+			if results[index].err != nil {
+				// 失败和变化会暂缓或撤回整个范围，之前算出的指纹先写入。
+				if err := computed.flush(ctx, database, scanID, rootID); err != nil {
+					return err
+				}
+			}
 			if errors.Is(results[index].err, ErrSourceChanged) {
-				scopes, count, err := DiscardChangedFile(ctx, database, scanID, rootID, path)
+				discarded, err := DiscardChangedFile(ctx, database, scanID, rootID, path)
 				if err != nil {
 					return err
 				}
-				plan.ChangedSourceHolds += count
-				for _, scope := range scopes {
+				plan.ChangedSourceHolds += discarded.Held
+				for _, scope := range discarded.Scopes {
 					if _, err := database.ExecContext(ctx, `UPDATE scan_observations SET candidate_key=NULL WHERE scan_run_id=$1 AND root_id=$2 AND organization_scope=$3`, scanID, rootID, scope); err != nil {
 						return err
 					}
@@ -365,9 +372,12 @@ func resolveFingerprints(ctx context.Context, database StagingDB, scanID, rootID
 				replan = true
 				continue
 			}
-			if err := applyFingerprint(ctx, database, scanID, rootID, path, results[index], plan); err != nil {
+			if err := applyFingerprint(ctx, database, scanID, rootID, path, results[index], &computed, plan); err != nil {
 				return err
 			}
+		}
+		if err := computed.flush(ctx, database, scanID, rootID); err != nil {
+			return err
 		}
 		if replan {
 			// CUE 观察撤回后，原本隐藏的物理轨可能成为候选。
@@ -396,8 +406,23 @@ type fingerprintResult struct {
 	err   error
 }
 
-// applyFingerprint 只在规划调用方按路径顺序写入，工作者不接触数据库或诊断状态。
-func applyFingerprint(ctx context.Context, database StagingDB, scanID, rootID, path string, result fingerprintResult, plan *RootPlan) error {
+// fingerprintWrites 攒下一页里连续算出的指纹，一条语句写入。
+type fingerprintWrites struct{ paths, values []string }
+
+func (w *fingerprintWrites) flush(ctx context.Context, database Execer, scanID, rootID string) error {
+	if len(w.paths) == 0 {
+		return nil
+	}
+	_, err := database.ExecContext(ctx, `UPDATE scan_observations o SET content_fingerprint=f.value
+		FROM unnest($3::text[],$4::text[]) AS f(path,value)
+		WHERE o.scan_run_id=$1::uuid AND o.root_id=$2::uuid AND o.candidate_key IS NOT NULL AND NOT o.withheld
+		  AND o.content_fingerprint IS NULL AND o.fingerprint_path=f.path`, scanID, rootID, w.paths, w.values)
+	w.paths, w.values = w.paths[:0], w.values[:0]
+	return err
+}
+
+// applyFingerprint 只在规划调用方按路径顺序执行，工作者不接触数据库或诊断状态。
+func applyFingerprint(ctx context.Context, database StagingDB, scanID, rootID, path string, result fingerprintResult, computed *fingerprintWrites, plan *RootPlan) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -414,10 +439,9 @@ func applyFingerprint(ctx context.Context, database StagingDB, scanID, rootID, p
 	if result.value == "" {
 		return nil
 	}
-	_, err := database.ExecContext(ctx, `UPDATE scan_observations SET content_fingerprint=$3
-		WHERE scan_run_id=$1::uuid AND root_id=$2::uuid AND candidate_key IS NOT NULL AND NOT withheld
-		  AND content_fingerprint IS NULL AND fingerprint_path=$4`, scanID, rootID, result.value, path)
-	return err
+	computed.paths = append(computed.paths, path)
+	computed.values = append(computed.values, result.value)
+	return nil
 }
 
 // 配对键：(指纹, CUE 起点, CUE 终点)，空值按相等处理。曲目侧只有 CUE 虚拟轨才带区间——物理轨的 cue_* 列可能保存着

@@ -12,6 +12,8 @@ type ScanFeedback struct {
 	scanID  string
 	broken  bool
 	failure error
+	// 变化计数随登记累计；pending 属于尚未提交的目录事务。
+	recorded, pending ScanChangeSummary
 }
 
 // NewScanFeedback 创建独立状态，不在不同扫描之间复用。
@@ -45,28 +47,27 @@ const (
 type ChangeCounts struct{ Added, Updated, Missing int64 }
 type ScanChangeSummary struct{ Albums, Tracks ChangeCounts }
 
-// SummarizeScanChanges 在调用方的终态事务中冻结分类；调用方负责报告 savepoint。
-// 分类只使用扫描记录，不通过现在的归组反推历史。
-func SummarizeScanChanges(ctx context.Context, tx *sql.Tx, scanID string) (ScanChangeSummary, error) {
-	var result ScanChangeSummary
-	_, err := tx.ExecContext(ctx, `UPDATE scan_catalog_changes SET classification=CASE
-  WHEN NOT existed_before THEN 'added'
-  WHEN present_before AND NOT present_after THEN 'missing'
-  ELSE 'updated' END WHERE scan_run_id=$1::uuid AND classification IS NULL`, scanID)
-	if err != nil {
-		return result, err
+func (s ScanChangeSummary) plus(other ScanChangeSummary) ScanChangeSummary {
+	return ScanChangeSummary{Albums: s.Albums.plus(other.Albums), Tracks: s.Tracks.plus(other.Tracks)}
+}
+
+func (c ChangeCounts) plus(other ChangeCounts) ChangeCounts {
+	return ChangeCounts{c.Added + other.Added, c.Updated + other.Updated, c.Missing + other.Missing}
+}
+
+// Summary 返回本次扫描已登记变化的分类计数，含当前终态事务里尚未提交的部分。
+// 几百万行变化不再重读：终态报告只有 500ms。
+func (f *ScanFeedback) Summary() ScanChangeSummary { return f.recorded.plus(f.pending) }
+
+// settle 在登记变化的目录事务结束后调用；没有提交的计数随登记一起作废。
+func (f *ScanFeedback) settle(committed bool) {
+	if f == nil {
+		return
 	}
-	err = tx.QueryRowContext(ctx, `SELECT
-  COUNT(*) FILTER (WHERE entity_kind='album' AND classification='added'),
-  COUNT(*) FILTER (WHERE entity_kind='album' AND classification='updated'),
-  COUNT(*) FILTER (WHERE entity_kind='album' AND classification='missing'),
-  COUNT(*) FILTER (WHERE entity_kind='track' AND classification='added'),
-  COUNT(*) FILTER (WHERE entity_kind='track' AND classification='updated'),
-  COUNT(*) FILTER (WHERE entity_kind='track' AND classification='missing')
-  FROM scan_catalog_changes WHERE scan_run_id=$1::uuid`, scanID).Scan(
-		&result.Albums.Added, &result.Albums.Updated, &result.Albums.Missing,
-		&result.Tracks.Added, &result.Tracks.Updated, &result.Tracks.Missing)
-	return result, err
+	if committed {
+		f.recorded = f.recorded.plus(f.pending)
+	}
+	f.pending = ScanChangeSummary{}
 }
 
 // attempt 只包围反馈 SQL；核心写入绝不放进可被降级回滚的 savepoint。

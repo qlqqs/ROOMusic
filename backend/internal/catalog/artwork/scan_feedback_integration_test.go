@@ -42,7 +42,11 @@ func TestPostgreSQLScanFeedbackArtworkChanges(t *testing.T) {
 	var release string
 	observation := ingest.SourceObservation{RelativePath: "album/a.flac", Album: "Album", Title: "Track", Artist: "Artist", DiscNumber: 1, TrackNumber: 1, SourceKind: "flac_vorbis_comment"}
 	write := func(id string, f *ingest.ScanFeedback, data []byte, invalid bool) (err error) {
-		if err = ingest.StageObservation(ctx, db, id, root, observation); err != nil {
+		staged, err := ingest.EncodeObservation(root, observation)
+		if err != nil {
+			return err
+		}
+		if err = ingest.NewObservationStager(id, root).Write(ctx, db, staged); err != nil {
 			return err
 		}
 		if release == "" {
@@ -88,22 +92,6 @@ func TestPostgreSQLScanFeedbackArtworkChanges(t *testing.T) {
 	if err := write(initial, nil, nil, false); err != nil {
 		t.Fatal(err)
 	}
-	summarize := func(id string) ingest.ScanChangeSummary {
-		t.Helper()
-		tx, err := db.BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer tx.Rollback()
-		summary, err := ingest.SummarizeScanChanges(ctx, tx, id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-		return summary
-	}
 	for _, step := range []struct {
 		name   string
 		remove bool
@@ -123,7 +111,7 @@ func TestPostgreSQLScanFeedbackArtworkChanges(t *testing.T) {
 			if f.Broken() {
 				t.Fatal(f.Err())
 			}
-			got := summarize(id)
+			got := f.Summary()
 			if got.Albums.Updated != step.want || got.Tracks != (ingest.ChangeCounts{}) {
 				t.Fatalf("summary: %+v", got)
 			}

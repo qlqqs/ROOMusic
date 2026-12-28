@@ -141,6 +141,7 @@ func (b *CandidateBatch) Finish(ctx context.Context) error {
 	}
 	err := b.tx.Commit()
 	b.tx = nil
+	b.feedback.settle(err == nil)
 	if err == nil {
 		for group, id := range b.groups {
 			group.id = id
@@ -153,5 +154,6 @@ func (b *CandidateBatch) Rollback() {
 	if b.tx != nil {
 		b.tx.Rollback()
 		b.tx = nil
+		b.feedback.settle(false)
 	}
 }

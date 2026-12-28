@@ -5,7 +5,21 @@ import (
 	"database/sql"
 )
 
+// 分类只使用扫描记录的三个状态，不通过现在的归组反推历史。
+func changeClassSQL(existedBefore, presentBefore, presentAfter string) string {
+	return `CASE WHEN NOT ` + existedBefore + ` THEN 'added'
+    WHEN ` + presentBefore + ` AND NOT (` + presentAfter + `) THEN 'missing' ELSE 'updated' END`
+}
+
+// 两次扫描提交之间可能发生治理归组。只有本次操作实际改变可见性时才覆盖后态，
+// 否则封面/资料更新会把治理导致的空组误记为扫描消失。
+const mergedPresenceSQL = `CASE WHEN EXCLUDED.present_before IS DISTINCT FROM EXCLUDED.present_after
+    THEN EXCLUDED.present_after ELSE c.present_after END`
+
+// recordChanges 登记一次目录事务的变化。分类与行一起写好，新旧分类之差累计成计数，终态报告不用再读这张表。
 func (f *ScanFeedback) recordChanges(ctx context.Context, tx *sql.Tx) error {
+	// 每个目录事务只登记一次；上一个事务回滚后重做时，它留下的计数在这里作废。
+	f.pending = ScanChangeSummary{}
 	_, err := tx.ExecContext(ctx, `INSERT INTO scan_feedback_changes(kind,id,existed_before,present_before,present_after,change_mask)
   SELECT COALESCE(a.kind,b.kind) kind,COALESCE(a.id,b.id) id,b.id IS NOT NULL existed_before,
    COALESCE(b.present,false) present_before,COALESCE(a.present,false) present_after,
@@ -38,28 +52,36 @@ func (f *ScanFeedback) recordChanges(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 	}
-	// 两次扫描提交之间可能发生治理归组。只有本次操作实际改变可见性时才覆盖后态，
-	// 否则封面/资料更新会把治理导致的空组误记为扫描消失。
 	for {
-		result, err := tx.ExecContext(ctx, `WITH batch AS (
+		var written int64
+		var delta ScanChangeSummary
+		err := tx.QueryRowContext(ctx, `WITH batch AS (
    DELETE FROM scan_feedback_changes WHERE (kind,id) IN (SELECT kind,id FROM scan_feedback_changes ORDER BY kind,id LIMIT 256)
    RETURNING kind,id,existed_before,present_before,present_after,change_mask
-  ) INSERT INTO scan_catalog_changes(scan_run_id,entity_kind,entity_id,existed_before,present_before,present_after,change_mask)
-   SELECT $1::uuid,kind,id,existed_before,present_before,present_after,change_mask FROM batch
-   ON CONFLICT(scan_run_id,entity_kind,entity_id) DO UPDATE SET present_after=CASE
-    WHEN EXCLUDED.present_before IS DISTINCT FROM EXCLUDED.present_after THEN EXCLUDED.present_after
-    ELSE scan_catalog_changes.present_after END,
-    change_mask=scan_catalog_changes.change_mask | EXCLUDED.change_mask,last_changed_at=CURRENT_TIMESTAMP
-   WHERE scan_catalog_changes.classification IS NULL`, f.scanID)
+  ), written AS (
+   INSERT INTO scan_catalog_changes AS c(scan_run_id,entity_kind,entity_id,existed_before,present_before,present_after,change_mask,classification)
+   SELECT $1::uuid,kind,id,existed_before,present_before,present_after,change_mask,
+    `+changeClassSQL("existed_before", "present_before", "present_after")+` FROM batch
+   ON CONFLICT(scan_run_id,entity_kind,entity_id) DO UPDATE SET present_after=`+mergedPresenceSQL+`,
+    classification=`+changeClassSQL("c.existed_before", "c.present_before", mergedPresenceSQL)+`,
+    change_mask=c.change_mask | EXCLUDED.change_mask,last_changed_at=CURRENT_TIMESTAMP
+   RETURNING entity_kind,old.classification AS before,new.classification AS after
+  ) SELECT (SELECT count(*) FROM written),
+   COALESCE(sum(d) FILTER (WHERE entity_kind='album' AND class='added'),0),
+   COALESCE(sum(d) FILTER (WHERE entity_kind='album' AND class='updated'),0),
+   COALESCE(sum(d) FILTER (WHERE entity_kind='album' AND class='missing'),0),
+   COALESCE(sum(d) FILTER (WHERE entity_kind='track' AND class='added'),0),
+   COALESCE(sum(d) FILTER (WHERE entity_kind='track' AND class='updated'),0),
+   COALESCE(sum(d) FILTER (WHERE entity_kind='track' AND class='missing'),0)
+   FROM written CROSS JOIN LATERAL (VALUES (after,1),(before,-1)) AS v(class,d)`, f.scanID).Scan(&written,
+			&delta.Albums.Added, &delta.Albums.Updated, &delta.Albums.Missing,
+			&delta.Tracks.Added, &delta.Tracks.Updated, &delta.Tracks.Missing)
 		if err != nil {
 			return err
 		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if count == 0 {
+		if written == 0 {
 			return nil
 		}
+		f.pending = f.pending.plus(delta)
 	}
 }

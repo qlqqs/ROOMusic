@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
@@ -18,7 +17,7 @@ import (
 // candidateSignature 只读取候选成员的暂存状态和附属文件的目录项/元信息，不读取文件内容。
 // 任一输入无法列举或取状态时返回错误，由保存流程照常写入而不尝试跳过。
 func candidateSignature(root registeredRoot, candidate ingest.OrganizedCandidate) (string, error) {
-	return signatureWithAttachments(root, candidate, candidateAttachments(root, candidate, nil))
+	return signatureWithAttachments(root, candidate, candidateAttachments(root, candidate))
 }
 
 func signatureWithAttachments(root registeredRoot, candidate ingest.OrganizedCandidate, d attachmentDirectory) (string, error) {
@@ -80,18 +79,14 @@ func signatureWithAttachments(root registeredRoot, candidate ingest.OrganizedCan
 	}
 	for _, directory := range candidateSourceDirectories(candidate) {
 		fullDirectory := filepath.Join(root.Path, filepath.FromSlash(directory))
-		entries, err := os.ReadDir(fullDirectory)
+		entries, err := root.readLogEntries(fullDirectory)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return "", err
 		}
-		// ReadDir 已按文件名字节序排序；与抓轨证据相同，只考虑普通 .log 文件。
 		for _, entry := range entries {
-			if !strings.EqualFold(filepath.Ext(entry.Name()), ".log") || entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
-				continue
-			}
 			info, err := os.Lstat(filepath.Join(fullDirectory, entry.Name()))
 			if err != nil {
 				return "", err

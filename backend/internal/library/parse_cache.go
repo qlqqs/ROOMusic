@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -54,6 +55,19 @@ type parseCache struct {
 	entries              map[string]parseCacheEntry
 	fileIDKeys           map[string][]string
 	seen                 []string
+	writes               scanWriteBatch[parseCacheWrite]
+}
+
+// parseCacheWrite 是一条等待写入的解析缓存。
+type parseCacheWrite struct {
+	relative string
+	parseCacheEntry
+}
+
+func newParseCache(service *Service, executor scanExecutor, scanID, rootID string, options StartOptions, stats *incrementalStats) *parseCache {
+	cache := &parseCache{service: service, executor: executor, scanID: scanID, rootID: rootID, mode: options.Mode, stats: stats, fileIDKeys: options.fileIDKeys}
+	cache.writes = scanWriteBatch[parseCacheWrite]{executor: executor, write: cache.writeEntries, settle: cache.written}
+	return cache
 }
 
 func (cache *parseCache) warn(operation string) {
@@ -99,6 +113,12 @@ func (cache *parseCache) enterDirectory(ctx context.Context, directory string) {
 }
 
 func (cache *parseCache) lookup(ctx context.Context, relative string) (parseCacheEntry, bool) {
+	// CUE 与物理条目先后读同一音频时，前一次的结果可能还没写入。
+	for _, write := range slices.Backward(cache.writes.items) {
+		if write.relative == relative {
+			return write.parseCacheEntry, true
+		}
+	}
 	if cache.loaded && ingest.DirectoryOf(relative) == cache.directory {
 		if entry, ok := cache.entries[relative]; ok {
 			return entry, true
@@ -177,30 +197,66 @@ func (cache *parseCache) applyAudio(ctx context.Context, audio scanAudio) {
 }
 
 func (cache *parseCache) write(ctx context.Context, audio scanAudio, version string, payload []byte) {
-	relative, size := audio.relative, audio.info.Size()
-	modifiedAt := audio.info.ModTime().UTC().Truncate(time.Microsecond)
-	err := withAsyncCommit(ctx, cache.executor, func(txCtx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(txCtx, `INSERT INTO library_parse_cache
+	entry := parseCacheEntry{size: audio.info.Size(), modifiedAt: audio.info.ModTime().UTC().Truncate(time.Microsecond),
+		version: version, observation: payload}
+	// 写入失败已由 written 记为告警，不影响扫描。
+	_ = cache.writes.add(ctx, parseCacheWrite{audio.relative, entry}, len(payload))
+}
+
+func (cache *parseCache) flushWrites(ctx context.Context) {
+	_ = cache.writes.flush(ctx)
+}
+
+func (cache *parseCache) writeEntries(ctx context.Context, tx *sql.Tx, writes []parseCacheWrite) error {
+	// 全量扫描会把 CUE 引用的音频读两次；一条语句不能两次改写同一行，只写最后一次。
+	last := make(map[string]int, len(writes))
+	for i, write := range writes {
+		last[write.relative] = i
+	}
+	var paths, directories, versions, observations []string
+	var sizes []int64
+	var modifiedAt []time.Time
+	for i, write := range writes {
+		if last[write.relative] != i {
+			continue
+		}
+		paths = append(paths, write.relative)
+		directories = append(directories, ingest.DirectoryOf(write.relative))
+		sizes = append(sizes, write.size)
+		modifiedAt = append(modifiedAt, write.modifiedAt)
+		versions = append(versions, write.version)
+		observations = append(observations, string(write.observation))
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO library_parse_cache
         (root_id,relative_path,directory,source_size,source_modified_at,parser_version,observation,seen_scan_id)
-        VALUES($1::uuid,$2,$3,$4,$5,$6,$7::jsonb,$8::uuid)
+        SELECT $1::uuid,c.path,c.directory,c.size,c.modified_at,c.version,c.observation::jsonb,$2::uuid
+        FROM unnest($3::text[],$4::text[],$5::bigint[],$6::timestamptz[],$7::text[],$8::text[])
+        AS c(path,directory,size,modified_at,version,observation)
         ON CONFLICT(root_id,relative_path) DO UPDATE SET directory=EXCLUDED.directory,source_size=EXCLUDED.source_size,
         source_modified_at=EXCLUDED.source_modified_at,parser_version=EXCLUDED.parser_version,
         observation=EXCLUDED.observation,seen_scan_id=EXCLUDED.seen_scan_id,updated_at=NOW()`,
-			cache.rootID, relative, ingest.DirectoryOf(relative), size, modifiedAt, version, payload, cache.scanID)
-		return err
-	})
+		cache.rootID, cache.scanID, paths, directories, sizes, modifiedAt, versions, observations)
+	return err
+}
+
+func (cache *parseCache) written(write parseCacheWrite, err error) error {
 	if err != nil {
 		cache.warn("write")
-		return
+		if localCandidateFailure(err) {
+			return nil
+		}
+		// 连接中断或超时后其余条目同样写不进去，不逐条重试和告警。
+		return err
 	}
 	cache.stats.parseCacheWrites++
-	if cache.mode != ScanModeFull && cache.loaded && ingest.DirectoryOf(relative) == cache.directory {
-		if _, exists := cache.entries[relative]; exists || len(cache.entries) < parseCacheDirectoryLimit {
-			cache.entries[relative] = parseCacheEntry{size: size, modifiedAt: modifiedAt, version: version, observation: payload}
+	if cache.mode != ScanModeFull && cache.loaded && ingest.DirectoryOf(write.relative) == cache.directory {
+		if _, exists := cache.entries[write.relative]; exists || len(cache.entries) < parseCacheDirectoryLimit {
+			cache.entries[write.relative] = write.parseCacheEntry
 		} else {
 			cache.overflow = true
 		}
 	}
+	return nil
 }
 
 func (cache *parseCache) flushSeen(ctx context.Context) {
