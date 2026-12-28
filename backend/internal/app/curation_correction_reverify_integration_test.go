@@ -193,8 +193,9 @@ func TestPostgreSQLCorrectionReverifyFormatRetry(t *testing.T) {
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='model_rejected' AND field='label'`, release)
 
 	clock.advance(t, time.Minute)
+	// 重做从零计次，否则之前失败过两次的范围一次失败就放弃。
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND source_digest=$2
-		AND status='done' AND verify_version=$3 AND attempts=1 AND run_id IS NULL
+		AND status='done' AND verify_version=$3 AND attempts=0 AND run_id IS NULL
 		AND redo_requested_at IS NOT NULL AND operation_id IS NULL AND finished_at='2026-01-01T00:00:00Z'
 		AND result @> '[{"field":"label","accepted":false,"different":false,"reason":"invalid_source","source":{"quote":"合成厂牌"}}]'`,
 		item.ID, item.Digest, curation.FillVerifyVersion)
@@ -373,12 +374,48 @@ func TestPostgreSQLCorrectionReverifyChangedDigest(t *testing.T) {
 					t.Errorf("逐字复核通过后仍有待填范围：%+v", ready)
 				}
 			} else {
-				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
-					WHERE directory_key=$1 AND source_digest=$2 AND verify_version=$3 AND status='waiting'
-					AND operation_id IS NULL AND result='[]' AND attempts=0`, item.ID, newDigest, curation.FillVerifyVersion)
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, album)
 				if len(ready) != 1 || ready[0].Key != item.ID || ready[0].Digest != newDigest {
 					t.Errorf("应只允许按新摘要领取原范围：%+v", ready)
+				}
+				wantOwner, wantTitles, wantPrevious := owner, 1, 1
+				if scenario == "旧引文消失" {
+					wantOwner, wantTitles, wantPrevious = "", 0, 0
+				}
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
+					WHERE directory_key=$1 AND source_digest=$2 AND verify_version=$3 AND status='waiting' AND attempts=0
+					AND coalesce(operation_id::text,'')=$4 AND jsonb_array_length(result)=$5`,
+					item.ID, newDigest, curation.FillVerifyVersion, wantOwner, wantPrevious)
+				b3RequireCount(t, app, wantTitles, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, album)
+				run, asked := claimCorrection(t, f.writer)
+				if previous := asked.Previous[curation.FillSlot{Target: release, Field: "album"}]; len(previous) != wantPrevious {
+					t.Errorf("再问时带上的旧专辑名 %+v，期望 %d 条", previous, wantPrevious)
+				}
+				if scenario == "新增曲目" {
+					// 只有问过的曲目记在格子清单里，新曲目留给模型。
+					b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes
+						WHERE directory_key=$1 AND result->0->'slot_fields' ?& ARRAY[$2,$3]::text[]
+						AND (SELECT count(*) FROM jsonb_object_keys(result->0->'slot_fields'))=2`, item.ID, release, item.Releases[0].Files[0].ID)
+					// 模型一直答不成：旧值仍显示，失败的范围列为问题，并能再次重试。
+					for attempt := 1; ; attempt++ {
+						requireCurationOK(t, f.writer.FailCorrection(t.Context(), run, item.ID, "missing_row", time.Now()))
+						if attempt == 3 {
+							break
+						}
+						mustExec(t, app, `UPDATE curation_correction_scopes SET next_attempt_at=NULL WHERE directory_key=$1`, item.ID)
+						run, _ = claimCorrection(t, f.writer)
+					}
+					b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND status='shelved' AND attempts=3 AND operation_id=$2`, item.ID, owner)
+					b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, album)
+					testsupport.PendingArtworkFixture(t, app.database, release)
+					testsupport.CompleteAttentionFixture(t, app.database, release)
+					b3RequireCount(t, app, 1, `SELECT count(*) FROM catalog_attention_items WHERE release_id=$1 AND kind='correction_shelved'`, release)
+					count, err := f.writer.RetryCorrections(t.Context(), f.admin.id, uuid.New(), release)
+					requireCurationOK(t, err)
+					if count != 1 {
+						t.Fatalf("应重试一个范围，实际 %d", count)
+					}
+					claimCorrection(t, f.writer)
+					b3RequireCount(t, app, 1, `SELECT count(*) FROM release_effective WHERE id=$1 AND title=$2`, release, album)
 				}
 			}
 			requireCurationRuleRequestCount(t, f, 0)

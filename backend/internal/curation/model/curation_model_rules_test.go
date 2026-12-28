@@ -101,7 +101,8 @@ func TestCorrectionBatchLogsUsage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
-			db := sql.OpenDB(correctionUsageDB{})
+			var resets int
+			db := sql.OpenDB(correctionUsageDB{&resets})
 			t.Cleanup(func() { _ = db.Close() })
 			writer := curation.NewWriter(db, "", logger)
 			reply := tc.reply
@@ -111,6 +112,10 @@ func TestCorrectionBatchLogsUsage(t *testing.T) {
 			work := &modelWork{actor: "synthetic-admin", config: "synthetic-config", model: "synthetic-model"}
 			if err := s.correctionBatch(t.Context(), work, "synthetic-run", "synthetic-batch", items); err != nil {
 				t.Fatalf("处理修正批次失败：%v", err)
+			}
+			// 真的发过请求才把临时错误的等待时间归零，一次请求一次。
+			if want := min(tc.reply.Calls, 1); resets != want {
+				t.Errorf("等待时间归零 %d 次，期望 %d 次", resets, want)
 			}
 			if tc.reply.Calls == 0 {
 				if logs.Len() != 0 {
@@ -154,8 +159,8 @@ func (l correctionUsageLauncher) CorrectionText(context.Context, string, string,
 	return l.reply, nil
 }
 
-// 提供批次启动所需的合成设置及额度，允许记录日用量。
-type correctionUsageDB struct{}
+// 提供批次启动所需的合成设置及额度，允许记录日用量，并数等待时间归零的次数。
+type correctionUsageDB struct{ resets *int }
 
 func (d correctionUsageDB) Connect(context.Context) (driver.Conn, error) { return d, nil }
 func (d correctionUsageDB) Driver() driver.Driver                        { return d }
@@ -191,6 +196,9 @@ func (d correctionUsageDB) ExecContext(_ context.Context, query string, _ []driv
 	switch {
 	case strings.HasPrefix(query, "INSERT INTO curation_model_usage"),
 		strings.HasPrefix(query, "UPDATE curation_correction_scopes SET run_id=NULL"):
+		return driver.RowsAffected(1), nil
+	case strings.HasPrefix(query, "UPDATE curation_model_state SET backoff_seconds=0 "):
+		*d.resets++
 		return driver.RowsAffected(1), nil
 	default:
 		return nil, fmt.Errorf("意外的修正批次写入：%s", query)

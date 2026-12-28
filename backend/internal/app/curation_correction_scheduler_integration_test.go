@@ -389,6 +389,56 @@ func TestPostgreSQLCorrectionSchedulerProviderFailuresAndBudget(t *testing.T) {
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_conversations`)
 }
 
+// 只开修正层时，互不相连的临时错误之间各有一次成功，每次都从 5 秒开始等；连着失败才加倍。
+func TestPostgreSQLCorrectionSchedulerBackoffRestartsAfterSuccess(t *testing.T) {
+	const rounds = 6
+	f := newSchedulerFixture(t)
+	correctionSchedulerModel(t, f, "mock-model")
+	schedulerCorrectionScopes(t, f, 1)
+	mock, err := upstreammock.New(upstreammock.Options{})
+	requireCurationOK(t, err)
+	enableCorrectionScheduler(t, f)
+	// 请求内先短重试，含首次五次都失败才交给调度器暂停。
+	exhaust := func(req schedulerRequest, want time.Duration) {
+		t.Helper()
+		for attempt := range 5 {
+			if attempt > 0 {
+				req = f.nextModel(t, "mock-model", false)
+			}
+			failure := schedulerHTTPFailure{status: http.StatusServiceUnavailable}
+			if attempt < 4 {
+				failure.retryAfter = "0"
+			}
+			req.fail <- failure
+		}
+		var p curation.ModelProgress
+		schedulerWait(t, "临时错误后模型段暂停", func() bool {
+			p = f.progress(t)
+			return p.PauseKind != nil && p.Running == 0
+		})
+		if retry := f.clock.options().Now().Add(want); *p.PauseKind != "temporary" || p.RetryAt == nil || !p.RetryAt.Equal(retry) {
+			t.Fatalf("应暂停到 %v，实际 %s、%v", retry, *p.PauseKind, p.RetryAt)
+		}
+		f.clock.now.Add(int64(want))
+	}
+	for round := range rounds {
+		if round > 0 {
+			release, _ := seedCorrectionRelease(t, f.application, f.rootID, fmt.Sprintf("后续目录 %d", round), "扫描专辑")
+			projectCorrections(t, f.application, release)
+		}
+		exhaust(f.nextModel(t, "mock-model", false), 5*time.Second)
+		correctionMockReply(t, mock, f.nextModel(t, "mock-model", false))
+		schedulerWait(t, "恢复后修正完成", func() bool {
+			return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`) == round+1
+		})
+	}
+	release, _ := seedCorrectionRelease(t, f.application, f.rootID, "连续失败目录", "扫描专辑")
+	projectCorrections(t, f.application, release)
+	exhaust(f.nextModel(t, "mock-model", false), 5*time.Second)
+	exhaust(f.nextModel(t, "mock-model", false), 10*time.Second)
+	f.pause(t)
+}
+
 func TestPostgreSQLCorrectionSchedulerSSEFailureSetsTemporaryPause(t *testing.T) {
 	f := newSchedulerFixture(t)
 	correctionSchedulerModel(t, f, "mock-model")

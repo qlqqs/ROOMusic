@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -473,6 +474,57 @@ func TestPostgreSQLJudgeUncertainArtistPairCanAskOnNewEvidence(t *testing.T) {
 	requireCurationRuleRequestCount(t, f, 2)
 }
 
+// recordStaleSubmission 在会话里记一次因依据过期而失败的提交。
+func recordStaleSubmission(t *testing.T, f *curationFixture, conversation, name, item string) {
+	t.Helper()
+	raw, err := json.Marshal(map[string]string{"item_id": item})
+	requireCurationOK(t, err)
+	store := runtime.NewStore(f.application.database)
+	message, err := store.AppendMessage(t.Context(), f.admin.id, conversation, runtime.MessageInput{
+		Role: "assistant", Content: json.RawMessage(`{"role":"assistant"}`),
+		ToolCalls: []runtime.ToolCallInput{{Name: name, Input: raw}},
+	})
+	requireCurationOK(t, err)
+	code := "item_stale"
+	_, err = store.FinishToolCallMessage(t.Context(), f.admin.id, conversation, message.ToolCalls[0].ID,
+		runtime.ToolCallResult{Status: "failed", ErrorCode: &code}, runtime.MessageInput{Role: "tool", Content: json.RawMessage(`{"role":"tool","content":[]}`)})
+	requireCurationOK(t, err)
+}
+
+// 归组项过期时它的第一张专辑可能已经移走，留下的成员也要重新提出。
+func TestPostgreSQLCurationStaleGroupingKeepsRemainingAlbums(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	app := f.application
+	mustExec(t, app, `UPDATE tracks SET source_status='missing'`)
+	var ids []string
+	for _, title := range []string{"专辑一", "专辑二", "专辑三"} {
+		id, _ := seedCorrectionRelease(t, app, f.rootID, "合成艺人/"+title, title)
+		ids = append(ids, id)
+	}
+	refreshFixtureLayers(t, app, ids...)
+	projectAssist(t, app, ids...)
+	item := assistItem(t, app, ids[0])
+	conversation := modelConversation(t, f)
+	claimed, err := f.writer.ClaimPreparedKind(t.Context(), conversation, time.Now(), "local", []curation.PendingItem{item})
+	requireCurationOK(t, err)
+	if len(claimed) != 1 || claimed[0].ID != item.ID {
+		t.Fatalf("应领取归组项 %s，实际 %+v", item.ID, claimed)
+	}
+	first := item.TargetID
+	mustExec(t, app, `UPDATE tracks SET source_status='missing' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, first)
+	recordStaleSubmission(t, f, conversation, "submit_local_cleanup", item.ID)
+	remaining, err := f.writer.RefreshStaleSubmissions(t.Context(), conversation, claimed)
+	requireCurationOK(t, err)
+	if len(remaining) != 0 {
+		t.Fatalf("过期项不应留在本轮：%+v", remaining)
+	}
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND resolution='inputs_changed'`, item.ID)
+	left := slices.DeleteFunc(ids, func(id string) bool { return id == first })
+	slices.Sort(left)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE kind='local_cleanup' AND status='waiting_model' AND member_release_ids=to_jsonb($1::text[])`, left)
+}
+
 func TestPostgreSQLCurationStaleJudgeBatchRound2(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)
@@ -487,18 +539,7 @@ func TestPostgreSQLCurationStaleJudgeBatchRound2(t *testing.T) {
 	// 模型已领取旧依据。只更新本地标签，保留音频文件及其摘要。
 	mustExec(t, f.application, `UPDATE releases SET title='合成新标签' WHERE id=$1`, f.a)
 	refreshFixtureLayers(t, f.application, f.a)
-	raw, err := json.Marshal(map[string]string{"item_id": stale.ID})
-	requireCurationOK(t, err)
-	store := runtime.NewStore(f.application.database)
-	message, err := store.AppendMessage(t.Context(), f.admin.id, conversation, runtime.MessageInput{
-		Role: "assistant", Content: json.RawMessage(`{"role":"assistant"}`),
-		ToolCalls: []runtime.ToolCallInput{{Name: "submit_verification", Input: raw}},
-	})
-	requireCurationOK(t, err)
-	code := "item_stale"
-	_, err = store.FinishToolCallMessage(t.Context(), f.admin.id, conversation, message.ToolCalls[0].ID,
-		runtime.ToolCallResult{Status: "failed", ErrorCode: &code}, runtime.MessageInput{Role: "tool", Content: json.RawMessage(`{"role":"tool","content":[]}`)})
-	requireCurationOK(t, err)
+	recordStaleSubmission(t, f.curationFixture, conversation, "submit_verification", stale.ID)
 	remaining, err := f.writer.RefreshStaleSubmissions(t.Context(), conversation, []curation.PendingItem{claimed, omitted})
 	requireCurationOK(t, err)
 	if len(remaining) != 1 || remaining[0].ID != omitted.ID {

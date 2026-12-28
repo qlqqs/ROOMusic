@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -168,6 +170,77 @@ func (f *alignFixture) align(statement func(context.Context, *sql.Tx) error, mut
 	return result
 }
 
+// 两份方案有共同文件时只认后写入的一份。旧方案整份失效，不看新方案是否仍有效；撤销新方案后旧方案恢复。
+func TestPostgreSQLAlignModelStagingScopesOverlap(t *testing.T) {
+	const wide, narrow = "wide", "narrow"
+	for _, order := range [][]string{{wide, narrow}, {narrow, wide}} {
+		f := newAlignFixture(t)
+		var all, pair []alignEntry
+		for _, dir := range []string{"艺人/A1", "艺人/A2", "艺人/A3"} {
+			for i := range 3 {
+				entry := alignEntry{path: fmt.Sprintf("%s/%02d.flac", dir, i+1)}
+				f.stage(f.scan, f.root, entry.path, "", nil, nil)
+				all = append(all, entry)
+				if dir != "艺人/A3" {
+					pair = append(pair, entry)
+				}
+			}
+		}
+		plans := map[string][]alignEntry{wide: all, narrow: pair}
+		directories := map[string][]string{wide: {"艺人/A1", "艺人/A2", "艺人/A3"}, narrow: {"艺人/A1", "艺人/A2"}}
+		for _, key := range order {
+			f.plan(f.root, key, directories[key], []string{}, plans[key]...)
+		}
+		older, newer := order[0], order[1]
+		exec := func(query string, args ...any) func(*sql.Tx) {
+			return func(tx *sql.Tx) {
+				if _, err := tx.ExecContext(t.Context(), query, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, tc := range []struct {
+			name, owner string
+			mutate      func(*sql.Tx)
+		}{
+			{"后写入的接管", newer, nil},
+			{"撤销后写入的", older, exec(`DELETE FROM local_model_groupings WHERE directory_key=$1`, newer)},
+			{"后写入的因文件变化失效", "", exec(`UPDATE scan_observations SET source_size=source_size+1 WHERE relative_path=$1`, pair[0].path)},
+		} {
+			t.Run(newer+"后写入/"+tc.name, func(t *testing.T) {
+				rows := f.align(func(ctx context.Context, tx *sql.Tx) error {
+					return AlignModelStagingScopes(ctx, tx, f.scan, f.root)
+				}, tc.mutate)
+				for _, entry := range all {
+					want := "directory:" + path.Dir(entry.path)
+					if tc.owner != "" && slices.Contains(plans[tc.owner], entry) {
+						want = "model:" + tc.owner
+					}
+					if got := rows[f.scan+"|"+f.root+"|"+entry.path].scope; got != want {
+						t.Errorf("%s 归入 %q，期望 %q", entry.path, got, want)
+					}
+				}
+			})
+		}
+	}
+
+	t.Run("只经音频文件重叠", func(t *testing.T) {
+		f := newAlignFixture(t)
+		f.stage(f.scan, f.root, "整轨/disc.flac", "", nil, nil)
+		f.plan(f.root, "whole", []string{"整轨"}, []string{"整轨/disc.flac#1"}, alignEntry{path: "整轨/disc.flac"})
+		f.stage(f.scan, f.root, "整轨/disc.flac#1", "整轨/disc.flac", 0, nil)
+		f.plan(f.root, "cue", []string{"整轨"}, []string{}, alignEntry{path: "整轨/disc.flac#1", file: "整轨/disc.flac", cueStart: 0})
+		rows := f.align(func(ctx context.Context, tx *sql.Tx) error {
+			return AlignModelStagingScopes(ctx, tx, f.scan, f.root)
+		}, nil)
+		for _, name := range []string{"整轨/disc.flac", "整轨/disc.flac#1"} {
+			if got := rows[f.scan+"|"+f.root+"|"+name].scope; got != "model:cue" {
+				t.Errorf("%s 归入 %q，期望后写入的 cue", name, got)
+			}
+		}
+	})
+}
+
 func TestPostgreSQLAlignModelStagingScopesMatchesLegacy(t *testing.T) {
 	f := newAlignFixture(t)
 	otherRoot, otherScan := feedbackRoot(t, f.db), feedbackRun(t, f.db)
@@ -226,9 +299,8 @@ func TestPostgreSQLAlignModelStagingScopesMatchesLegacy(t *testing.T) {
 		f.release(path)
 		f.plan(f.root, key, []string{key}, []string{}, entries(path)...)
 	}
-	// Borrow 的分配经 file 指向 Shared 方案自己的 path：path 命中优先，即使 Borrow/01.flac 排序更靠前。
+	// Borrow 的分配经 file 指向另一个目录的文件。两份方案重叠时新旧语句有意不同，另见重叠方案的用例。
 	stage("Shared/x.flac")
-	f.plan(f.root, "shared", []string{"Shared"}, []string{}, entries("Shared/x.flac")...)
 	stage("Borrow/01.flac")
 	f.plan(f.root, "borrow", []string{"Borrow"}, []string{}, alignEntry{path: "Borrow/01.flac", file: "Shared/x.flac"})
 	// 其他根的方案与其他扫描的暂存行都不受影响。
@@ -247,7 +319,7 @@ func TestPostgreSQLAlignModelStagingScopesMatchesLegacy(t *testing.T) {
 			}
 		}
 		exec(`DELETE FROM scan_observations WHERE relative_path='Missing/02.flac'`)
-		exec(`UPDATE scan_observations SET source_size=source_size+1 WHERE relative_path IN ('Size/01.flac','Shared/x.flac')`)
+		exec(`UPDATE scan_observations SET source_size=source_size+1 WHERE relative_path='Size/01.flac'`)
 		exec(`UPDATE scan_observations SET source_modified_at=source_modified_at+interval '1 microsecond' WHERE relative_path='Mtime/01.flac'`)
 		exec(`UPDATE scan_observations SET withheld=TRUE WHERE relative_path='Withheld/01.flac'`)
 		exec(`UPDATE scan_observations SET cue_end_frames=2000 WHERE relative_path='Cue/disc.flac#1'`)
@@ -282,17 +354,17 @@ func TestPostgreSQLAlignModelStagingScopesMatchesLegacy(t *testing.T) {
 	current := func(ctx context.Context, tx *sql.Tx) error { return AlignModelStagingScopes(ctx, tx, f.scan, f.root) }
 	row := func(scanID, path string) string { return scanID + "|" + f.root + "|" + path }
 	allKeys := []string{"valid", "missing", "size", "mtime", "withheld", "foreign", "other", "cue", "loose", "rootsub", "baseline",
-		"merge_source", "merge_target", "group_change", "group_reverted", "curation_auto", "curation_human", "shared", "borrow"}
+		"merge_source", "merge_target", "group_change", "group_reverted", "curation_auto", "curation_human", "borrow"}
 	for _, phase := range []struct {
 		name   string
 		mutate func(*sql.Tx)
 		valid  []string
 		scopes map[string]string
 	}{
-		{name: "未破坏", valid: allKeys, scopes: map[string]string{"Shared/x.flac": "model:shared", "Cue/disc.flac": "model:cue"}},
+		{name: "未破坏", valid: allKeys, scopes: map[string]string{"Shared/x.flac": "model:borrow", "Cue/disc.flac": "model:cue"}},
 		{name: "逐项破坏", mutate: breakAll,
 			valid: []string{"valid", "other", "loose", "group_reverted", "curation_auto", "borrow"},
-			// Shared 失效后，它的文件经 file 归入 Borrow；方案外文件不归入任何方案。
+			// 方案外文件不归入任何方案。
 			scopes: map[string]string{"Shared/x.flac": "model:borrow", "Other/bonus.flac": "directory:x", "loose-extra.flac": "directory:x"}},
 	} {
 		t.Run(phase.name, func(t *testing.T) {

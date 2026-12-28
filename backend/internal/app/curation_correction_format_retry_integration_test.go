@@ -52,12 +52,14 @@ func TestPostgreSQLCorrectionFormatErrorDoesNotQueueRedo(t *testing.T) {
 		t.Fatalf("格式错误后重做队列应为空，实际 %+v", ready)
 	}
 
+	// 换了文件名，引用旧文件的专辑名作废；厂牌原来就没通过、现在仍没通过，留着原来的记录。
 	mustExec(t, app, `UPDATE tracks SET relative_path=$2 WHERE id=$1`, track, directory+"/新文件.flac")
 	projectCorrections(t, app, release)
 	requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1
 		AND source_digest<>$2 AND status='waiting' AND attempts=0
-		AND redo_requested_at IS NULL AND operation_id IS NULL AND result='[]'`, item.ID, item.Digest)
+		AND redo_requested_at IS NULL AND operation_id IS NULL AND jsonb_array_length(result)=1
+		AND result @> '[{"field":"label","accepted":false,"reason":"invalid_source"}]'`, item.ID, item.Digest)
 	run, item = claimCorrection(t, f.writer)
 	completeWithFormatError(run, item)
 	assertDone(item)
