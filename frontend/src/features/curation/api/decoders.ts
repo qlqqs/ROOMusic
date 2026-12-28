@@ -238,7 +238,8 @@ const progressDecoder = d.object({
   // 识别结论（ADR 0009 第 4.6 节）：已匹配、未匹配（含候选已撤销）、有冲突；try_later 是等来源恢复后接着查的，
   // query_error 是只和这张专辑有关的错误连续 3 次后停下的（每天再试一次，在待处理的外部来源里）。
   releases: d.object({
-    recheckable: d.optional(count()),
+    // “重新查询”会登记的专辑数，按各来源去重。
+    recheckable: count(),
     matched: count(),
     unmatched: count(),
     conflict: count(),

@@ -240,7 +240,7 @@ function MatchResultRow({ releaseId, result, recheck, refresh }: { releaseId: st
       }
     >
       <p className={styles.title}>
-        <span className={styles.titleText}>{dismissal === null ? matchStatusText[result.status] : m.confirmedNoMatch}</span>
+        <span className={styles.titleText}>{statusTextOf({ ...result, dismissal })}</span>
       </p>
       {dismissal === null ? null : (
         <p className={styles.note}>

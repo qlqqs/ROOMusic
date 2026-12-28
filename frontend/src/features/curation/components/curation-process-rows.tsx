@@ -64,14 +64,14 @@ export function CurationProcessRows() {
   );
 }
 
-/** 外部查询：未匹配与有冲突的数目（有冲突链到外部匹配）；没有可重查的时“重新查询”停用，确认框写明范围（与后端 recheckEligibleSQL 一致）。 */
+/** 外部查询：未匹配与有冲突的数目（有冲突链到外部匹配）；没有可重查的时“重新查询”停用，确认框写明会登记的专辑数。 */
 function QueryRow({ releases, block, redo }: { releases: CurationProgressDTO["releases"]; block: string | null; redo: string | null }) {
   const m = useMessages(curationMessages);
   const [open, setOpen] = useState(false);
   const retry = useRetryCuration();
   useMutationToast(retry, { key: "query-row", success: (result) => m.requeryQueued(result.data.count), failure: false });
   const all = useRequeryAllAction(block, retry.reset);
-  const count = releases.recheckable ?? releases.unmatched + releases.conflict;
+  const count = releases.recheckable;
   // 有冲突、查询出错都要人处理，点进待处理的外部来源；等待重试的会自己接着查。
   const toInbox = (text: string) => <Link to="/inbox" search={{ category: "source" }}>{text}</Link>;
   const status =

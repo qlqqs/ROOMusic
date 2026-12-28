@@ -669,12 +669,15 @@ const localModelGroupingChangesDecoder = d.object({
 // 按发行撤回其中一张时另记一条 model_correction_withdrawal（它自己不能再撤销）。
 const modelCorrectionChangesDecoder = d.object({ kind: d.literal("model_correction"), fields: d.integer({ min: 0 }) });
 const modelCorrectionWithdrawalChangesDecoder = d.object({ kind: d.literal("model_correction_withdrawal") });
+/** 忽略匹配结果的范围：给出时忽略整张专辑。 */
+export const MATCH_DISMISSAL_SCOPES = ["release"] as const;
+
 // 确认不匹配外部信息：针对一个来源的带 source，依据是当时的匹配结果 snapshot_id（没有匹配结果时为空，改带文件摘要）；
 // 针对整张发行的 scope 是 release，source 与 snapshot_id 为空，另带一并确认的来源 sources（只核对了“未识别”时没有，reviewed 为真）。
 // 理由是不可信文本；撤销记录带的是被撤销的那一条的内容。
 const matchDismissalChangesDecoder = d.object({
   kind: d.literal("curation_match_dismissal"),
-  scope: d.optional(d.literal("release")),
+  scope: d.optional(d.oneOf(MATCH_DISMISSAL_SCOPES)),
   source: d.string({ max: MAX_PROVIDER }),
   sources: d.optional(d.array(d.string({ min: 1, max: MAX_PROVIDER }), { max: d.unbounded })),
   snapshot_id: d.string({ max: 36 }),

@@ -178,7 +178,7 @@ test.describe("扫描记录", () => {
 test("全库处理在 375 和 1280 宽度下无横向溢出或严重无障碍问题，宽屏名称与现状列对齐", async ({ page, backend }) => {
   const { curation } = await backend.start({ signedInAs: "curator" });
   enableCuration(curation);
-  curation.releases = { total: 12345, processed: 10340, matched: 8489, unmatched: 1203, conflict: 648, try_later: 345, query_error: 117 };
+  curation.releases = { total: 12345, processed: 10340, matched: 8489, unmatched: 1203, conflict: 648, try_later: 345, query_error: 117, recheckable: 1968 };
   curation.model.items = { ...curation.model.items, shelved: 123 };
   curation.corrections.progress = { ...curation.corrections.progress, shelved: 24, pause_reason: "correction_rejections", rejection_rate: 0.31 };
   curation.redo.run = decodeRedoRun(sampleBody("curation/redo-run-cancel")).run;
