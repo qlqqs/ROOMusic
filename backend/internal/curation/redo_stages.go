@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
@@ -191,7 +192,9 @@ func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow
 	if row.Stage == "scan" {
 		var status string
 		var finished *time.Time
-		err := tx.QueryRowContext(ctx, "SELECT status,finished_at FROM scan_runs WHERE id=$1", row.scanID).Scan(&status, &finished)
+		// 只有个别文件或候选失败的扫描（scan_partial）与成功同样处理：其余发行照常确认和整理。
+		err := tx.QueryRowContext(ctx, `SELECT CASE WHEN status='incomplete' AND error_message='scan_partial' THEN 'succeeded' ELSE status END,finished_at
+ FROM scan_runs WHERE id=$1`, row.scanID).Scan(&status, &finished)
 		if err != nil {
 			return false, i18n.Text{}, err
 		}
@@ -267,7 +270,7 @@ func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow
 			var deferred bool
 			err = tx.QueryRowContext(ctx, `SELECT coalesce(bool_and(s.status='try_later' AND s.next_attempt_at IS NOT NULL AND s.next_attempt_at>now()),false)
  FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
- WHERE s.subject IN ('release','plugin_release') AND s.redo_requested_at=$1`, row.stamp).Scan(&deferred)
+ WHERE s.subject IN ('release','plugin_release') AND s.redo_requested_at=$1 AND NOT `+ingest.ConfirmationStalledSQL("s.target_id", "$1"), row.stamp).Scan(&deferred)
 			if deferred {
 				reason = i18n.T("等待外部查询重试", "Waiting to retry the external lookup.")
 			}
@@ -316,25 +319,32 @@ func (r *RedoRunner) programWaitReason(ctx context.Context, tx *sql.Tx) (i18n.Te
 	return i18n.Text{}, nil
 }
 
+// remaining 只等还能处理的项。未确认、也不会自己确认的发行（见 ingest.ConfirmationStalledSQL）领取不到，
+// 含这类发行的范围和待定项不计入，标记保留，之后由日常队列处理；已在处理中的照常计入。
 func (r *RedoRunner) remaining(ctx context.Context, tx *sql.Tx, row *redoRow) (int, error) {
 	var n int
 	var err error
 	switch row.Stage {
 	case "corrections":
-		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_correction_scopes WHERE status IN ('waiting','in_progress') OR run_id IS NOT NULL OR redo_requested_at=$1`, row.stamp).Scan(&n)
+		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_correction_scopes WHERE (status IN ('waiting','in_progress') OR run_id IS NOT NULL OR redo_requested_at=$1)
+ AND (run_id IS NOT NULL OR NOT EXISTS(SELECT FROM unnest(release_ids) member(id) WHERE `+ingest.ConfirmationStalledSQL("member.id", "$1")+`))`, row.stamp).Scan(&n)
 	case "query":
 		return RequeryRemaining(ctx, tx, row.stamp)
 	case "judgement":
 		if row.Reset != nil {
-			err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items WHERE created_at >= $1 AND status IN ('waiting_model','waiting_route','in_progress') AND artist_web_generation IS NULL
- AND kind NOT IN `+descriptionKinds, row.StartedAt).Scan(&n)
+			err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items p WHERE created_at >= $1 AND status IN ('waiting_model','waiting_route','in_progress') AND artist_web_generation IS NULL
+ AND kind NOT IN `+descriptionKinds+` AND `+redoJudgementReachableSQL, row.StartedAt, row.stamp).Scan(&n)
 			return n, err
 		}
-		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items WHERE status NOT IN ('resolved','shelved')
- AND judgement_runs @> ARRAY[$1::text]`, row.ID).Scan(&n)
+		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items p WHERE status NOT IN ('resolved','shelved')
+ AND judgement_runs @> ARRAY[$1::text] AND `+redoJudgementReachableSQL, row.ID, row.stamp).Scan(&n)
 	}
 	return n, err
 }
+
+// 目标或成员发行不会自己确认的待定项，以及 MusicBrainz 停用期间的 verify_name，都领取不到；$2 为本步骤开始的时间。
+var redoJudgementReachableSQL = `(p.status='in_progress' OR ` + verifyNameSourceReadySQL + ` AND NOT ` + ingest.ConfirmationStalledSQL("p.target_id", "$2::timestamptz") + `
+ AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(p.member_release_ids) m(id) WHERE ` + ingest.ConfirmationStalledSQL("m.id::uuid", "$2::timestamptz") + `))`
 
 func (r *RedoRunner) enterNextStage(ctx context.Context, tx *sql.Tx, row *redoRow) error {
 	for i := row.StageIndex + 1; i < len(row.Stages); i++ {

@@ -35,7 +35,7 @@ M7 子任务 B1（2026-11）把向外部音乐数据源发请求这件事从管�
 `sources` 及其子包**不依赖** `curation`、`steward`、`catalog` 与数据库：它们只管怎样向外部问。“现在能不能问”由 `curation.Sources`
 （闸门）决定。新增一个源就是在 `sources/` 下加一个子包并在 `app` 里注册，不改调用方。
 
-程序整理通过 `curation.Sources.Order(ctx, capability)` 获取封面、歌词和艺人资料的取用先后。`identification` 是整理侧的先后分组，MusicBrainz 固定首位，插件由 `album_search` 或 `track_search` 声明加入。先后列表独立于闸门状态，适配器在使用时仍核对来源许可。存储、管理接口和识别字段的取值规则见[自动整理合同](./curation-artist-contracts.md#63-外部来源先后)。
+程序整理通过 `curation.Sources.Order(ctx, capability)` 获取封面、歌词和艺人资料的取用先后。`identification` 是整理侧的先后分组，MusicBrainz 默认首位、可与插件一样移动，它的位置只影响外部字段的显示先后；插件由 `album_search`、`track_search` 或 `file_id_lookup` 声明加入。先后列表独立于闸门状态，适配器在使用时仍核对来源许可。存储、管理接口和识别字段的取值规则见[自动整理合同](./curation-artist-contracts.md#63-外部来源先后)。
 
 艺人资料的五个子包及其请求见[第 8b 节](./sources-adapters-contracts.md#8b-艺人资料的来源)。它们依赖 `sources`，其中按 MBID 请求的 Wikidata、Fanart.tv 与 TheAudioDB 还依赖 `platform/uuid`。
 
@@ -110,10 +110,11 @@ type Declaration struct {
   User-Agent 为 `ROOMusic/<构建版本或 dev> ( <buildinfo.ProjectURL> )`，不含实例信息。
   客户端工厂的形状是 `func(egress.Options) (*http.Client, error)`，每次出站调用一次并在用完后关闭空闲连接。
 - **重定向**：默认不跟随。`Options.MaxRedirects > 0` 时跟随，`Options.AllowRedirect(目标地址)` 决定每一跳是否放行。每一跳之前依次检查：
-  egress 自带的协议与次数；目标是 `https`（上一跳本身是 `http` 时允许 `http`，测试用）；不带用户名密码；端口为空、443 或精确匹配配置的 mock 主机和有效端口；`AllowRedirect` 返回真；
+  egress 自带的协议与次数；目标是 `https`（上一跳本身是 `http` 时允许 `http`，测试用）；不带用户名密码；端口为空、443、与最初请求同主机同端口，或精确匹配配置的 mock 主机和有效端口；`AllowRedirect` 返回真；
   后台的放行回调。任何一项不满足，这次调用以所属身份的失败哨兵结束（同时 `errors.Is(err, egress.ErrDenied)` 成立），**不重试、不记失败记忆**。
   每一跳带 `Accept` 与 `User-Agent`，维基媒体请求还保留 `Accept-Encoding` 和设置过的 `Accept-Language`；当前出站策略对每一跳照常生效；整条跳转链占一个限速许可；缓存键是最初请求的地址；
   日志里的域名是最初请求的域名。包装 `CheckRedirect` 时复制工厂返回的客户端，不原地修改。
+  MusicBrainz 只跟随一跳，限配置的 MusicBrainz 地址（用于条目合并后的 301，见[适配器合同第 6 节](./sources-adapters-contracts.md#6-musicbrainz-适配器)）；其他源的跳转规则不变。
 - **`GetBytes(ctx, address, accept, maxBytes)`**：取二进制响应，不读写响应缓存；限速、调用身份、放行回调、重试、错误与失败记忆的规则与 `GetJSON` 相同
   （失败记忆同样要求有数据目录）。`Content-Length` 或实际读到的字节超过 `maxBytes` 按“响应结构不对”处理。404 是 `ErrNotFound`。
 - **`PostForm(ctx, address, cacheInput, form, decode)`**（B3）：POST、`application/x-www-form-urlencoded`、`Content-Encoding: gzip`；

@@ -89,23 +89,27 @@
 
 `track_acoustic_fingerprints` 以 `track_id` 为主键，保存 `pipeline_version`、`content_fingerprint`、`source_size`、`source_modified_at`、CUE 起止帧、`status`（`done` 或 `failed`）、`fingerprint`、`duration_seconds`、`failure_category`（`too_short`、`decode_failed`、`timeout`）、`attempts` 和 `computed_at`。`curation_source_keys` 以 `(source,name)` 为主键，保存加密密文、末四位、`status`（`unchecked`、`valid`、`invalid`）、更新者和时间。
 
-没有标签编号、条码、目录号和 ISRC 的项先进入本地声纹队列。其余项走到声纹步骤时按曲目缓存。缓存有效要求管线版本、内容指纹、大小、微秒修改时间和 CUE 区间全部相同。音频分析使用已打开的安全句柄，ffmpeg 读前 120 秒、11025 Hz、单声道 s16le，单曲 60 秒超时。向 AcoustID 发送整首或 CUE 区间的真实时长。精确时长小于 10 秒记 `too_short`，永久解码失败和超时保留诊断，源读取失败、文件变化和未知时长不写缓存。
+没有标签编号、条码、目录号和 ISRC 的项先进入本地声纹队列。其余项走到声纹步骤时按曲目缓存。缓存有效要求管线版本、内容指纹、大小、微秒修改时间和 CUE 区间全部相同。音频分析使用已打开的安全句柄，ffmpeg 读前 120 秒、11025 Hz、单声道 s16le，单曲 60 秒超时。向 AcoustID 发送整首或 CUE 区间的真实时长。精确时长小于 10 秒记 `too_short`，解不了码记 `decode_failed`，超时保留诊断，源读取失败、文件变化和未知时长不写缓存。`too_short` 与 `decode_failed` 由文件内容决定，文件不变就沿用缓存、不再重算，这首按永久失败不参与抽样；超时、源文件暂时读不到、子进程启动失败、ffmpeg 或 fpcalc 被系统以 SIGKILL 结束（多为内存不足）按临时失败处理，后两种只记日志、不写缓存。子进程自己崩溃（SIGSEGV、SIGABRT）仍记 `decode_failed`。
 
 AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 active。源状态依次可能是 `curation_disabled`、`enabler_unavailable`、`source_disabled`、`fingerprint_unavailable`、`bundled_key_rejected`、`key_missing` 或 `key_invalid`；网络搜索另有 `search_unconfigured`，插件源另有 `hash_changed`（文件被修改）和 `invalid_manifest`（清单无效）。出站成功才把本次使用且密文未变化的 `unchecked` 密钥改为 `valid`。无效密钥按 compare-and-set 标记为 `invalid`，缓存命中不验证密钥。AcoustID 请求串行，最小间隔 334 毫秒，约每秒 3 次。429/503 和上游错误码按来源合同重试，声纹查询失败不会改写发行结论。
 
-声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合[第 2.2 节](./curation-identification-contracts.md#22-查询顺序)条件时按名字查。单曲要求唯一录音且时长在 `max(5 秒,2%)` 容差内，声纹或 ISRC 证实录音时可按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)接受有关联的标题和艺人差异。声纹步骤提前查询后，识别队列直接消费缓存结果。来源停用而跳过的步骤保存在工作结果的 `skipped_sources` 中，键为来源 ID，值为步骤。来源开关或密钥使其恢复可用时，配置写入事务按标记重新排队。旧声纹结果 `fingerprint=unavailable` 也可触发补查；声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹计算或本地读取失败按专辑专属错误计次。
+声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合[第 2.2 节](./curation-identification-contracts.md#22-查询顺序)条件时按名字查。单曲要求唯一录音且时长在 `max(5 秒,2%)` 容差内，声纹或 ISRC 证实录音时可按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)接受有关联的标题和艺人差异。声纹步骤提前查询后，识别队列直接消费缓存结果。来源停用而跳过的步骤保存在工作结果的 `skipped_sources` 中，键为来源 ID，值为步骤。来源开关或密钥使其恢复可用时，配置写入事务按标记重新排队。旧声纹结果 `fingerprint=unavailable` 也可触发补查；声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹临时失败按专辑专属错误计次，前两次按原间隔重试；第三次把断点移到名字查询（`step=name`、`fingerprint=unavailable`）并立即重新到期，不落 `query_error`。
 
 ### 4.2 队列取项、稳定确认和中断恢复
 
 识别、封面、歌词、艺人资料和声纹各有一条队列，队列标识固定为 `release`、`artwork`、`lyrics`、`artist_media`、`fingerprint`。每条队列一次处理一项，彼此并行。优先级依次为手动触发、新入库、可检索编号、已有缺口和本地信息完整项，同档按入库时间倒序。封面和艺人资料只有识别建立对应后才进入队列，歌词不依赖外部对应。封面和歌词的写入、撤下只更新相应媒体主题。对已有外部歌词的器乐版本，队列优先执行规则撤下，再记录完成。
 
-扫描收尾按展示发行比较成员签名。成功扫描的证据可用。仅有[局部失败](./library-scan-pipeline.md)时，按发行一次聚合全部 `present` 曲目，要求每首都满足 `tracks.observed_at >= scan_runs.started_at`，且音频文件和 CUE sheet 均不属于本轮保存失败的候选。其他失败、取消、中断的证据不可用。证据不足本身不撤销已有确认，成员变动或未读仍按原规则使确认失效。
+扫描收尾按展示发行比较成员签名。成功扫描的证据可用。仅有[局部失败](./library-scan-pipeline.md)时，按发行一次聚合全部 `present` 曲目，要求每首都满足 `tracks.observed_at >= scan_runs.started_at`，且音频文件和 CUE sheet 均不属于本轮保存失败的候选。其他失败、取消、中断的证据不可用。证据不足本身不撤销已有确认，成员变动或等待中的文件仍按原规则使确认失效。
 
-本轮证据可用且覆盖全部成员才写签名。签名变化时更新 `releases.curation_changed_at`。新增确认还要求签名与上次一致，且没有未读或变动的成员。确认后最后变化满 60 秒才稳定。整理程序在取得稳定输入后重新计算 `file_digest` 和输入摘要，摘要变化则结束旧项并按新代次入队。
+本轮证据可用且覆盖全部成员才写签名。签名变化时更新 `releases.curation_changed_at`。新增确认还要求签名与上次一致，且没有等待中或变动的成员。确认后最后变化满 60 秒才稳定。整理程序在取得稳定输入后重新计算 `file_digest` 和输入摘要，摘要变化则结束旧项并按新代次入队。
+
+没读进来的来源（`ConfirmationFile.Unread`）照样算成员、进入签名，它变化、修好或删掉都会让专辑重新确认。其中只有等待中的（`Waiting`）挡住确认：刚写入不久、读取期间变化、内容全零的音频，以及引用它们的 CUE。解析失败、格式不支持、没有权限、断链、读不了的子目录、存不进去的观察、有错的 CUE 或 CUE 引用的音频读不了，都不挡确认，专辑按读得到的曲目整理（2026-12-28 用户选定）；扫描报告照旧列出这些文件。
 
 确认扫描合并读取到期发行的实际成员目录。窗口未领取或 `curation_retry_at` 已到期才允许领取，领取与创建扫描同事务。新窗口计数从 1 开始，同一窗口再领加 1，最多 32767。领取时即写入下次重试时间，首次等 15 分钟，之后逐次翻倍，最长 12 小时。整次失败、取消或中断时保留退避，局部失败中证据不足或未完全覆盖的发行也保留退避。
 
-成功扫描涉及的发行，以及局部失败中证据可用且覆盖完整的发行，清空重试时间并将计数归零，保留已领取的窗口时间。自身坏文件挡住确认也算得出结论，同一窗口不再重试。
+证据可用且覆盖完整的发行（成功扫描的证据都可用）清空重试时间并将计数归零，保留已领取的窗口时间；只覆盖了部分成员目录的成功扫描不清。等待中的文件挡住确认也算得出结论，同一窗口不再重试。
+
+未确认、而且不会自己确认的发行由 `ingest.ConfirmationStalledSQL` 判定：确认扫描读不到成员（没有扫描文件或有根目录停用），或当前窗口已试过至少两次、或试过但没有约好重试，或最后变化晚于调用方给的时间。全库重做的剩余数用它排除这类发行。
 
 发行处理返回“输入已变化”（`errReleaseChanged`）时，队列只刷新这一项、不确认，随后可能立即重新领取同一张。因此只有确实检测到并发变化，或本轮已提交写入时，才能返回它。条件不变时每次都会返回的路径会让队列在同一张上空转。2026-11-27 的 109 升级就因此卡住整条发行队列。
 

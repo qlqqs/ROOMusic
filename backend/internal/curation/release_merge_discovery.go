@@ -176,9 +176,10 @@ func (w *Writer) previewMergePairs(ctx context.Context, tx *sql.Tx, external str
 	for i := 0; i+1 < len(ordered) && len(pairs) == 0; i++ {
 		for _, id := range ordered[i+1:] {
 			p := mergePair(members[ordered[i]], members[id])
+			// 记下建议、答不并或拿不准的一对都已有结论，跳过它才能问下一对；程序换下的（superseded）不算。
 			var finished bool
 			err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_pending_items WHERE target_type='release'
-    AND target_id=$1 AND kind='release_merge' AND resolution='suggestion_recorded' AND input_digest=$2)`, p.Target.ReleaseID, p.inputDigest()).Scan(&finished)
+    AND target_id=$1 AND kind='release_merge' AND resolution IN ('suggestion_recorded','kept','undetermined') AND input_digest=$2)`, p.Target.ReleaseID, p.inputDigest()).Scan(&finished)
 			if err != nil {
 				return nil, err
 			}

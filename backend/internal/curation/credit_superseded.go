@@ -67,7 +67,9 @@ func (w *Writer) CloseSupersededCreditItems(ctx context.Context) (int, error) {
  AND (p.status IS DISTINCT FROM 'open' OR s.identity_digest IS DISTINCT FROM p.identity_digest
  OR i.identity_digest IS DISTINCT FROM p.identity_digest OR NOT `+proposalSourceExists+`
  OR EXISTS(SELECT FROM external_links l WHERE l.object_type='artist' AND l.object_id=i.identity_artist_a::uuid AND l.source='musicbrainz')
- OR EXISTS(SELECT FROM artist_overrides o WHERE o.artist_id=i.identity_artist_a::uuid AND o.redirect_artist_id IS NOT NULL))
+ OR EXISTS(SELECT FROM artist_overrides o WHERE o.artist_id=i.identity_artist_a::uuid AND o.redirect_artist_id IS NOT NULL)
+ OR EXISTS(SELECT FROM curation_suppressions x WHERE x.target_type='artist' AND x.target_id=i.identity_artist_a::uuid AND x.subject='external_link'
+  AND x.value->>'source'='musicbrainz' AND x.value->>'external_id'=p.evidence->'external'->>'artist_id'))
  ORDER BY i.id LIMIT $2`, after, batchSize))
 		if err != nil {
 			return closed, err

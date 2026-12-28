@@ -33,11 +33,16 @@ func TestPostgreSQLRedoRun(t *testing.T) {
 	t.Run("没配模型", func(t *testing.T) { testRedoRunSkipModel(t, false) })
 	t.Run("模型层暂停", func(t *testing.T) { testRedoRunSkipModel(t, true) })
 	t.Run("MusicBrainz停用", testRedoRunSkipQuery)
+	t.Run("MusicBrainz停用时不等名字核对", func(t *testing.T) { testRedoRunNamesWithoutSource(t, apicontract.RedoKeepSettled) })
+	t.Run("MusicBrainz停用且已定的也重来时不等名字核对", func(t *testing.T) { testRedoRunNamesWithoutSource(t, apicontract.RedoSettled) })
 	t.Run("日限和临时故障后恢复", testRedoRunModelWait)
 	t.Run("取消修正", testRedoRunCancelCorrections)
 	t.Run("取消查询", testRedoRunCancelQuery)
 	t.Run("取消判断", testRedoRunCancelJudgement)
 	t.Run("重启继续推进", testRedoRunRestart)
+	t.Run("剩余数只算能处理的专辑", testRedoRunStalledReleases)
+	t.Run("读不了的文件_已定的不动", func(t *testing.T) { testRedoRunWithUnreadableFiles(t, apicontract.RedoKeepSettled) })
+	t.Run("读不了的文件_已定的也重来", func(t *testing.T) { testRedoRunWithUnreadableFiles(t, apicontract.RedoSettled) })
 }
 
 func redoPost(t *testing.T, f *curationFixture, path, key string, body any) *httptest.ResponseRecorder {

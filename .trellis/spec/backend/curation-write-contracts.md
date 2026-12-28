@@ -26,7 +26,7 @@
 
 ### 3.2 对应、封面和歌词
 
-`external_links` 保存 MusicBrainz 的发行、发行组、录音和艺人对应。唯一键为 `(source, object_type, object_id)`，移动、重扫和认领不删除对应。生产代码可通过 `Writer.ApplyLinks` 及对应流程写入；`external_links` 还保存 Wikidata 艺人和 `release_group_match`。
+`external_links` 保存 MusicBrainz 的发行、发行组、录音和艺人对应。唯一键为 `(source, object_type, object_id)`，移动、重扫和认领不删除对应。扫描清掉曲目或专辑组时，它的对应一起删除；撤销、预览和能否撤销都只看对象仍在的对应，不为清掉的对象写抑制记录，操作记录里的 `links` 保持写入时的原样。对象全部清掉时不可撤销；对象还在而对应已被移除或改写时仍返回 `409 revert_conflict`。生产代码可通过 `Writer.ApplyLinks` 及对应流程写入；`external_links` 还保存 Wikidata 艺人和 `release_group_match`。
 
 `ApplyArtwork` 和 `ApplyLyrics` 只补空缺。封面存 `release_external_artworks`，歌词存 `track_external_lyrics`。本地封面和可显示本地歌词优先，外部内容只在本地缺失时使用。外部内容已有、对应抑制命中或本地已有时返回 `409 nothing_to_apply`。封面数据不超过 16 MiB 且格式为 JPEG、PNG、WebP 或 GIF。歌词规范化后须有可显示行且不超过 64 KiB。封面文件和本地封面使用同一内容寻址目录，并以存储键事务锁保证写入和删除互斥。
 
@@ -75,19 +75,19 @@
 
 #### 署名提案与核对项结案
 
-模型调度器每轮在 `MaterializeVerificationItems` 之后、领取之前调用 `Writer.CloseSupersededCreditItems(ctx) (int, error)`。仅清扫 `artist_web_generation IS NULL` 的 `verify_artist_credit` 项，状态限于 `waiting_model`、`waiting_route`、`shelved` 和 `resolved/undetermined`。先用 SQL 筛出已有对应、艺人重定向、提案或来源失效、摘要不一致的项，再逐项在独立事务内用 `FOR UPDATE SKIP LOCKED` 重读。测试须确认锁定中、`in_progress` 和依据有效的项保持原状。
+模型调度器每轮在 `MaterializeVerificationItems` 之后、领取之前调用 `Writer.CloseSupersededCreditItems(ctx) (int, error)`。仅清扫 `artist_web_generation IS NULL` 的 `verify_artist_credit` 项，状态限于 `waiting_model`、`waiting_route`、`shelved` 和 `resolved/undetermined`。先用 SQL 筛出已有对应、艺人重定向、提案或来源失效、摘要不一致，以及这位本地艺人与提案 MBID 的对应有忽略记录（撤销过）的项，再逐项在独立事务内用 `FOR UPDATE SKIP LOCKED` 重读。测试须确认锁定中、`in_progress` 和依据有效的项保持原状。
 
 若清扫后、准备模型输入前才建立同一 MBID 的对应，`prepareItem` 遇到 `already_linked` 时继续本轮处理，由 `submit_verification` 在模型提交时复核并结案。
 
-清扫、人工判定和模型提交共用署名依据检查。提案须为 `open`，发行工作状态、提案和核对项的身份摘要须一致，来源对应仍生效，本地署名位置的身份与名字仍和提案相同。满足这些条件后，按本地艺人当前的 MusicBrainz 对应判定，比较 MBID 时忽略大小写。
+清扫、人工判定和模型提交共用署名依据检查。提案须为 `open`，发行工作状态、提案和核对项的身份摘要须一致，来源对应仍生效，本地署名位置的身份与名字仍和提案相同。满足这些条件后，按本地艺人当前的 MusicBrainz 对应判定，比较 MBID 时忽略大小写；没有对应时再查 `LinkSuppressed`，这对艺人与 MBID 的对应已忽略的按依据失效处理。识别结论保存提案（`SaveArtistCreditProposals`）时同样跳过已忽略的对应，与已判不同的名字对一样不建提案，撤销过“同一艺人”后再加这位艺人的专辑不产生核对项。
 
 | 复核结果 | 待定项与提案 | 后续处理 |
 | --- | --- | --- |
 | 依据有效且本地艺人没有对应 | 保留待定项与提案 | 仅提案 `evidence` 刷新时，模型按新依据重排一次 |
 | 本地艺人已对应提案中的 MBID | `resolved/already_linked`，提案改为 `accepted` | `queueCreditMerges` 排查同名或同 MBID 的其他艺人，生成合并核对项 |
-| 本地艺人对应其他 MBID，或提案、摘要、来源、署名任一失效 | `resolved/stale`，仍为 `open` 的提案改为 `stale` | 直接移出待处理 |
+| 本地艺人对应其他 MBID、与该 MBID 的对应已忽略，或提案、摘要、来源、署名任一失效 | `resolved/stale`，仍为 `open` 的提案改为 `stale` | 直接移出待处理 |
 
-两种自动结案均清除搁置、领取和重判标记，保存双语 `decision_reason`，将未决模型例外改为 `superseded`。不改外部对应，不写 `curation_verification_decisions` 或操作记录。`submit_verification` 在预检和实际写入时都要识别已有对应，复核领取会话后返回 `{"status":"already_linked"}` 或 `{"status":"stale"}`，只有前者计入模型答复。测试须覆盖已有相同对应时直接结案，避免重复建立对应导致 `nothing_to_apply`。
+两种自动结案均清除搁置、领取和重判标记，保存双语 `decision_reason`，将未决模型例外改为 `superseded`。不改外部对应，不写 `curation_verification_decisions` 或操作记录。`submit_verification` 在预检和实际写入时都要识别已有对应，复核领取会话后返回 `{"status":"already_linked"}` 或 `{"status":"stale"}`，只有前者计入模型答复。测试须覆盖已有相同对应时直接结案，避免重复建立对应导致 `nothing_to_apply`。实际写入返回 `suppressed` 时与依据失效同样复核结案；返回 `nothing_to_apply`（例如撤销过的错字更正）时按拿不准结案，原因附上写入的说明，与预检阶段一致，不计入模型失败。
 
 管理员调用 `POST /api/v1/admin/curation/verifications/{id}/decision`，带 UUID `Idempotency-Key` 和 `{verdict,reason}`。正常判定返回 `{pending_item_id,resolution,operation_id}`。遇到上述两种自动结案，无论提交 `same` 还是 `different`，均返回 HTTP 200 和 `{pending_item_id,resolution}`，省略 `operation_id`。再次提交返回已保存的 `already_linked` 或 `stale`，其他不可判定状态仍返回 `409 item_stale`。回归测试须核对重发结果、列表刷新和顶部提示，自动结案不显示撤销按钮。
 
@@ -99,7 +99,7 @@
 
 ### 3.7 同一外部发行的整张并入
 
-程序在当前 MusicBrainz 发行对应、字段补全和归组完成后，通过 `ObjectsLinkedTo` 找到同一外部发行的其他本地发行。以最小 `(disc_number,position)`、创建时间和 UUID 选目标，双方录音对应集合必须非空且不相交。仅在模型已配置时创建 `release_merge` 待定项，摘要包含双方发行摘要和对应操作标识。多于两张时同一目标按候选顺序排队。
+程序在当前 MusicBrainz 发行对应、字段补全和归组完成后，通过 `ObjectsLinkedTo` 找到同一外部发行的其他本地发行。以最小 `(disc_number,position)`、创建时间和 UUID 选目标，双方录音对应集合必须非空且不相交。仅在模型已配置时创建 `release_merge` 待定项，摘要包含双方发行摘要和对应操作标识。多于两张时同一目标按候选顺序排队。挑下一对时，已有同摘要结论的一对跳过：`suggestion_recorded`、`kept`（答不并）和 `undetermined` 都算结论，程序换下的 `superseded` 不算，所以前一对答不并或拿不准后，其余各对照常进入核对。
 
 `Writer.MergeReleases` 只接受 `Source.Kind="model"`，锁目录和双方发行，重新核对待定项摘要、对应佐证、发行可见性和治理令牌。程序也可经 `MergeProgramEdition` 直接写入 `release_auto_merge`。成功写 `release_auto_merge`，保存 `operations_release_targets`、来源、会话和批次，返回 `{operation_id,release_id}`。缺少同一发行对应或录音集合相交返回 `409 no_strong_evidence`，人工结构返回 `409 manual_structure`，待定项变化返回 `409 item_stale`，已并入、形成链或超过大小限制分别返回 `release_merged`、`merge_chain`、`release_too_large`，合并目标变化、超出批次或例外待定项陈旧分别返回 `merge_changed`、`out_of_batch`、`exception_stale`。撤销恢复 `release_merges`、媒体来源和操作快照，并写一个归并抑制标记。程序只做并入，不做移出。
 

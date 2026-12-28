@@ -569,7 +569,7 @@ func TestPostgreSQLScanReadSynchronousCommitScope(t *testing.T) {
 	})
 
 	t.Run("暂存写入回滚", func(t *testing.T) {
-		// 诊断触发器在扫描清理前检查失败的观察是否已经回滚。
+		// 数据本身存不进去只暂缓这个文件。诊断触发器在扫描清理前检查失败的观察是否已经回滚。
 		directoryExec(t, fixture, `TRUNCATE read_sync_events;
 			CREATE FUNCTION reject_read_staging() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN
@@ -588,10 +588,11 @@ func TestPostgreSQLScanReadSynchronousCommitScope(t *testing.T) {
 			CREATE TRIGGER check_rejected_read_staging BEFORE INSERT ON scan_diagnostics
 				FOR EACH ROW WHEN (NEW.kind='staging_write_failure') EXECUTE FUNCTION check_rejected_read_staging()`)
 		scanID := startDirectoryScan(t, service, StartOptions{Mode: ScanModeFull})
-		waitDirectoryScan(t, service, scanID, "incomplete")
+		waitDirectoryScan(t, service, scanID, "succeeded")
 		assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_diagnostics
 			WHERE scan_run_id=$1 AND kind='staging_write_failure' AND relative_path=$2`, 1, scanID, path)
 		assertDatabaseCount(t, fixture, `SELECT count(*) FROM scan_observations WHERE scan_run_id=$1`, 0, scanID)
+		assertDatabaseCount(t, fixture, `SELECT count(*) FROM tracks WHERE relative_path=$1 AND source_status='present'`, 1, path)
 		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='staging'`, 0)
 		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='diagnostic' AND setting='on'`, 1)
 		assertDatabaseCount(t, fixture, `SELECT count(*) FROM read_sync_events WHERE kind='cache_update' AND setting='off'`, 1)

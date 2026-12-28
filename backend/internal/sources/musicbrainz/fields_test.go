@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
 
@@ -62,7 +63,7 @@ func TestReleaseFieldValuesMapping(t *testing.T) {
 	rows, err := musicbrainz.ReleaseFieldValues(json.RawMessage(body), map[string]string{
 		"track-original": "local-original", "track-reprise": "local-reprise",
 		"shared-recording": "wrong-local-track",
-	}, catalog.NormalizeAlbumTypes)
+	}, catalog.NormalizeAlbumTypes, metadata.MissingLabelValue)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ func TestReleaseFieldValuesDates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			date := fmt.Sprintf("%q", tc.date)
 			body := fmt.Sprintf(`{"id":"release","date":%s,"release-group":{"first-release-date":%s}}`, date, date)
-			rows, err := musicbrainz.ReleaseFieldValues(json.RawMessage(body), nil, catalog.NormalizeAlbumTypes)
+			rows, err := musicbrainz.ReleaseFieldValues(json.RawMessage(body), nil, catalog.NormalizeAlbumTypes, metadata.MissingLabelValue)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -170,7 +171,7 @@ func TestReleaseFieldValuesOmitMissing(t *testing.T) {
 	  "relations":[{"type":"producer","artist":{"id":"producer","name":"发行制作人"}}],
 	  "media":[{"position":1,"format":null,"tracks":[{"id":"track","recording":{"id":"recording"}}]}]
 	}`
-	rows, err := musicbrainz.ReleaseFieldValues(json.RawMessage(body), map[string]string{"track": "local"}, catalog.NormalizeAlbumTypes)
+	rows, err := musicbrainz.ReleaseFieldValues(json.RawMessage(body), map[string]string{"track": "local"}, catalog.NormalizeAlbumTypes, metadata.MissingLabelValue)
 	if err != nil {
 		t.Fatal(err)
 	}

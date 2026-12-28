@@ -200,6 +200,20 @@ func versionCandidates(e catalog.CurationEvidence, rows []sources.Release) []int
 	return matches
 }
 
+// 发行已经确定（文件里唯一的发行编号就是它，或它就是现有对应）时，文件里的其他编号可能是 MusicBrainz 合并或换号前的旧编号。
+func releaseSettled(e catalog.CurationEvidence, r sources.Release) bool {
+	ids := tags(e.Tracks, "mb_release")
+	return len(ids) == 1 && ids[0] == r.ID || e.ExternalID != "" && e.ExternalID == r.ID
+}
+
+func tagIDDifference(code string) bool {
+	switch code {
+	case "group_tag_mismatch", "artist_tag_mismatch", "disc_tag_mismatch", "recording_tag_mismatch", "track_tag_mismatch":
+		return true
+	}
+	return false
+}
+
 func editionDifference(s string) bool {
 	return s == "catalog_mismatch" || s == "barcode_mismatch" || s == "media_format_mismatch"
 }
@@ -237,6 +251,14 @@ func (c *comparison) classifyDifferences(e catalog.CurationEvidence, r sources.R
 		c.conflict("duration_missing")
 	}
 	if len(c.conflicts) == 0 {
+		return
+	}
+	settled := releaseSettled(e, r)
+	if settled && !c.countEqual {
+		// 标签子集只放宽编号差异，其他差异照旧是冲突。
+		if !slices.ContainsFunc(c.conflicts, func(code string) bool { return !tagIDDifference(code) }) {
+			c.accepted, c.conflicts = append(c.accepted, c.conflicts...), nil
+		}
 		return
 	}
 	bothNamesDiffer := !c.titleMatch && !c.artistMatch
@@ -279,7 +301,9 @@ func (c *comparison) classifyDifferences(e catalog.CurationEvidence, r sources.R
 				return
 			}
 		default:
-			return
+			if !settled || !tagIDDifference(code) {
+				return
+			}
 		}
 	}
 	c.accepted, c.conflicts = append(c.accepted, c.conflicts...), nil

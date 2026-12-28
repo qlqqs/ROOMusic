@@ -147,7 +147,7 @@ func (w *Worker) linkedTracks(ctx context.Context, e catalog.CurationEvidence) (
 			return match, sources.ErrUnavailable
 		}
 		release, err := finder.ReleaseByID(ctx, e.ExternalID)
-		if err == nil && release.ID == e.ExternalID {
+		if err == nil {
 			match.Release = &release
 		}
 		return match, err
@@ -157,7 +157,7 @@ func (w *Worker) linkedTracks(ctx context.Context, e catalog.CurationEvidence) (
 		return match, sources.ErrUnavailable
 	}
 	recording, err := finder.RecordingByID(ctx, e.Tracks[0].ExternalID)
-	if err == nil && recording.ID == e.Tracks[0].ExternalID {
+	if err == nil {
 		match.Recording = &recording
 	}
 	return match, err

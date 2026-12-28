@@ -12,7 +12,7 @@ import (
 func selectedPairs(e catalog.CurationEvidence, r sources.Release) ([]TrackPair, map[string]string) {
 	discs := e.DiscPositions()
 	media, _ := orderedMatchMedia(r, len(discs))
-	media = slices.DeleteFunc(media, func(m sources.Medium) bool { return videoMediumFormat(m.Format) })
+	media = slices.DeleteFunc(media, func(m sources.Medium) bool { return nonAudioMedium(r, m) })
 	local := e.SortedTracks()
 	byDisc := make(map[int][]catalog.CurationTrack, len(discs))
 	for _, t := range local {

@@ -396,6 +396,12 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 		}
 		e.Classical = metadata.HasClassicalGenre(e.Genres)
 		e.Barcode, e.CatalogNumber, e.Label, e.Edition = fields.Barcode, fields.CatalogNumber, fields.Label, fields.Edition
+		if metadata.MissingLabelValue(e.CatalogNumber) {
+			e.CatalogNumber = ""
+		}
+		if metadata.MissingLabelValue(e.Label) {
+			e.Label = ""
+		}
 		e.FieldSources, e.RawCatalogNumber = sources, fields.CatalogNumber
 		e.Authenticity = make(map[string]metadata.Authenticity)
 		for name, value := range map[string]string{"title": e.Title, "artist": e.Artist, "album_artist": e.AlbumArtist,
@@ -441,7 +447,7 @@ func curationHeaders(ctx context.Context, q Queryer, ids []string, artworkExists
 				return nil, err
 			}
 			for _, barcode := range candidates {
-				if !slices.Contains(e.Barcodes, barcode) {
+				if usableBarcode(barcode) && !slices.Contains(e.Barcodes, barcode) {
 					e.Barcodes = append(e.Barcodes, barcode)
 					e.BarcodeAuthenticity = append(e.BarcodeAuthenticity, metadata.FieldAuthenticity("barcode", barcode, sources["barcode"], false, false))
 				}
@@ -470,9 +476,14 @@ func (e CurationEvidence) SelectedArtistAuth() metadata.Authenticity {
 	return e.Authenticity["artist"]
 }
 
+// 条码只按数字比较。不含非零数字的写法（None、N/A、无、-、全 0）当作没有条码。
+func usableBarcode(raw string) bool {
+	return strings.ContainsFunc(raw, func(r rune) bool { return r >= '1' && r <= '9' })
+}
+
 func (e *CurationEvidence) setCurationBarcodes(barcode string, fromCue bool) {
 	barcode = strings.TrimSpace(barcode)
-	if barcode != "" && strings.Trim(barcode, "0") != "" {
+	if usableBarcode(barcode) {
 		e.Barcodes = append(e.Barcodes, barcode)
 	}
 	number := strings.TrimSpace(e.CatalogNumber)
@@ -481,7 +492,7 @@ func (e *CurationEvidence) setCurationBarcodes(barcode string, fromCue bool) {
 	}
 	e.CatalogNumberIsMCN = true
 	e.CatalogNumber = ""
-	if strings.Trim(number, "0") != "" && number != barcode {
+	if usableBarcode(number) && number != barcode {
 		e.Barcodes = append(e.Barcodes, number)
 	}
 }

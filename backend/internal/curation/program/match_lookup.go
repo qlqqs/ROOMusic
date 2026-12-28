@@ -368,9 +368,6 @@ func checkCandidates(ctx context.Context, f sources.ReleaseFinder, e catalog.Cur
 			if detail.ID == "" {
 				continue
 			}
-			if detail.ID != r.ID {
-				return MatchResult{}, sources.ErrInvalidResponse
-			}
 			r = detail
 		}
 		full = append(full, r)
@@ -460,9 +457,6 @@ func singleIdentifiers(ctx context.Context, e catalog.CurationEvidence, f source
 			return MatchResult{}, err
 		}
 		if r.ID != "" {
-			if r.ID != recordingTags[0] {
-				return MatchResult{}, sources.ErrInvalidResponse
-			}
 			return DecideSingle(e, "tag_id", []sources.Recording{r}), nil
 		}
 	}

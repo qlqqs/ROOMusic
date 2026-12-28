@@ -22,7 +22,7 @@ type AcousticFingerprint struct {
 }
 
 // LoadFingerprintSource 按曲目读取；来源不在当前工作集时返回 sql.ErrNoRows。
-// 成功和 too_short 按文件快照复用；解码失败与超时由发起查询的发行控制重试。
+// 成功、too_short 与 decode_failed 按文件快照复用；超时由发起查询的发行控制重试。
 func (s *Store) LoadFingerprintSource(ctx context.Context, trackID string, version int16) (FingerprintSource, error) {
 	var src FingerprintSource
 	var status sql.NullString
@@ -33,7 +33,7 @@ func (s *Store) LoadFingerprintSource(ctx context.Context, trackID string, versi
       THEN (t.cue_end_frames-t.cue_index_frames)::float8/75
       WHEN dd.duration_seconds>0 AND dd.duration_seconds<'Infinity'::float8 THEN dd.duration_seconds
       ELSE -1 END,
- CASE WHEN f.status='done' OR f.failure_category='too_short'
+ CASE WHEN f.status='done' OR f.failure_category IN ('too_short','decode_failed')
       THEN f.status END,COALESCE(f.fingerprint,''),COALESCE(f.duration_seconds,0),COALESCE(f.failure_category,'')
  FROM tracks t JOIN library_roots lr ON lr.id=t.source_root_id
  LEFT JOIN track_scanned_durations dd ON dd.track_id=t.id

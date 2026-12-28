@@ -1,6 +1,7 @@
 package program
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -142,9 +143,6 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 					}
 					prior = append(prior, SearchPage{Kind: "tag_id", Query: ids[0], IDs: nonemptyID(r.ID)})
 					if r.ID != "" {
-						if r.ID != ids[0] {
-							return MatchResult{}, sources.ErrInvalidResponse
-						}
 						ev, artists, err := checkArtistNames(ctx, e, []sources.Release{r}, opts.Artists)
 						if err != nil {
 							return MatchResult{}, err
@@ -439,6 +437,7 @@ func queryAlbumPages(ctx context.Context, f curation.ReleasePageFinder, q curati
 	}
 	var broad []SearchPage
 	if page.Count != nil && page.Limit > 0 && *page.Count > page.Limit && (q.TrackCount != len(e.Tracks) || e.Year > 0) {
+		wide, wideQuery := page, q
 		original := albumPageResult(page, relaxed).Snapshot.Pages[0]
 		original.Kind, original.Query = "release_broad", q
 		broad = append(broad, original)
@@ -446,6 +445,15 @@ func queryAlbumPages(ctx context.Context, f curation.ReleasePageFinder, q curati
 		page, err = queryResult(f.SearchReleasePage(ctx, q))
 		if err != nil {
 			return MatchResult{}, err
+		}
+		if len(page.Items) == 0 {
+			// 本地年份可能没有对应版本。收窄后没有结果时，收窄前的那一页留作最后一页，发行组兜底照常判断。
+			narrowed := albumPageResult(page, relaxed).Snapshot.Pages[0]
+			narrowed.Kind, narrowed.Query = "release_narrowed", q
+			m := albumPageResult(wide, relaxed)
+			m.Snapshot.Pages[0].Query = wideQuery
+			m.Snapshot.Pages = append([]SearchPage{narrowed}, m.Snapshot.Pages...)
+			return m, nil
 		}
 	}
 	combined := page
@@ -649,7 +657,8 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 			n, num := names, count
 			n.Artist = artist
 			if relaxed {
-				n.Title, n.Artist, num = relaxedTitle(n.Title, e.ScanVersionTerms...), cleanSearchFormat(artist), 0
+				// 艺人名本身是格式词（APE、Web）时，去掉后为空，仍按原名查。
+				n.Title, n.Artist, num = relaxedTitle(n.Title, e.ScanVersionTerms...), cmp.Or(cleanSearchFormat(artist), artist), 0
 				if n.Title == "" || count == 0 && n.Title == names.Title && n.Artist == artist {
 					continue
 				}

@@ -136,15 +136,24 @@ func (a adapter) submitVerification(ctx context.Context, c tool.Caller, raw json
 	if verificationChanged(err) {
 		return a.retryStaleVerification(ctx, v)
 	}
+	// 写入时才发现没有可写的内容（如撤销过的更正），与预检一样按拿不准结案，不算模型没有给出结果。
+	if failure := (*operations.Failure)(nil); errors.As(err, &failure) && failure.Code == "nothing_to_apply" {
+		status, err := a.writer.ResolveUndetermined(ctx, v.item, v.run.ConversationID, v.in.Reason+"（"+failure.Message.Zh+"）")
+		if err != nil {
+			return nil, toolError(err)
+		}
+		return json.Marshal(map[string]string{"status": status})
+	}
 	if err != nil {
 		return nil, toolError(err)
 	}
 	return json.Marshal(map[string]string{"operation_id": id})
 }
 
+// 对应已被忽略（撤销过）与依据失效同样处理。
 func verificationChanged(err error) bool {
 	var failure *operations.Failure
-	return errors.As(err, &failure) && (failure.Code == "already_linked" || failure.Code == "item_stale")
+	return errors.As(err, &failure) && (failure.Code == "already_linked" || failure.Code == "item_stale" || failure.Code == "suppressed")
 }
 
 func (a adapter) retryStaleVerification(ctx context.Context, v verificationSubmission) (json.RawMessage, error) {

@@ -1,6 +1,10 @@
 package curation
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
+)
 
 // MatchedReleaseSummary 仅展示已保存的外部发行对应和核对时的本地碟曲数。
 type MatchedReleaseSummary struct {
@@ -98,7 +102,7 @@ func (s musicBrainzMatchSnapshot) label() string {
 		}
 		label = name
 	}
-	if strings.EqualFold(label, "[no label]") {
+	if metadata.MissingLabelValue(label) {
 		return ""
 	}
 	return label

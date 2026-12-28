@@ -124,7 +124,7 @@ func classifyChange(err error) error {
 	var f *operations.Failure
 	if errors.As(err, &f) {
 		switch f.Code {
-		case "item_stale", "not_found", "revision_conflict", "release_not_found", "track_count", "position_conflict", "media_count_mismatch", "existing_link", "external_id_mismatch", "suppressed", "identity_mismatch", "not_an_artist":
+		case "item_stale", "not_found", "revision_conflict", "release_not_found", "track_count", "position_conflict", "media_count_mismatch", "existing_link", "suppressed", "identity_mismatch", "not_an_artist":
 			return staleException()
 		case "curation_paused", "scan_running":
 			return operations.Conflict("curation_disabled", f.Message)

@@ -120,7 +120,10 @@ func (c *comparison) compareRelease(e catalog.CurationEvidence, method string, r
 	hasNumber, matchedNumber := false, false
 	for _, l := range r.Labels {
 		c.labelMatch = c.labelMatch || sameLabel(e.Label, l.Name)
-		n := catalogNumberKey(l.CatalogNumber)
+		n := ""
+		if !metadata.MissingLabelValue(l.CatalogNumber) {
+			n = catalogNumberKey(l.CatalogNumber)
+		}
 		hasNumber = hasNumber || n != ""
 		matchedNumber = matchedNumber || cat == n
 	}
@@ -308,7 +311,7 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 			}
 			c.pairedTitles[t.ID] = title
 		}
-		for _, code := range linkConflicts(e, "track", t.ID, t.ExternalID, other.RecordingID) {
+		for _, code := range linkConflicts(e, "track", t.ID, linkedTrackRecording(e, release, t, other.RecordingID), other.RecordingID) {
 			c.conflict(code)
 		}
 		knownLength, strictMatch := compareLength(t.DurationSeconds, other.LengthMS)
@@ -329,12 +332,12 @@ func (c *comparison) compareTracks(e catalog.CurationEvidence, method string, re
 		}
 		for _, id := range t.Identifiers["mb_recording"] {
 			if id != other.RecordingID {
-				c.conflict("recording_tag_mismatch")
+				c.conflict(trackTagConflict(release, func(rt sources.Track) bool { return rt.RecordingID == id }, "recording_tag_mismatch"))
 			}
 		}
 		for _, id := range t.Identifiers["mb_track"] {
 			if id != other.ID {
-				c.conflict("track_tag_mismatch")
+				c.conflict(trackTagConflict(release, func(rt sources.Track) bool { return rt.ID == id }, "track_tag_mismatch"))
 			}
 		}
 		ids := trackISRCs(t)
@@ -670,15 +673,44 @@ func blockingCode(code string) bool { return code == "existing_link" || code == 
 
 func blockedCodes(codes []string) bool { return slices.ContainsFunc(codes, blockingCode) }
 
+// 文件里的录音或曲目编号指向同一发行的另一个位置，是曲目放错了位置；指向别处的只是编号不同。
+func trackTagConflict(r sources.Release, tagged func(sources.Track) bool, code string) string {
+	if slices.ContainsFunc(r.Media, func(m sources.Medium) bool { return slices.ContainsFunc(m.Tracks, tagged) }) {
+		return "position_conflict"
+	}
+	return code
+}
+
+// 已经对应好的发行里，曲目登记的录音已不在这张发行中，是 MusicBrainz 换了录音，不算冲突，旧的曲目对应保留；
+// 登记的录音还在其他位置时，是本地曲目换了位置，仍是冲突。
+func linkedTrackRecording(e catalog.CurationEvidence, r sources.Release, t catalog.CurationTrack, recording string) string {
+	if t.ExternalID == "" || t.ExternalID == recording || e.ExternalID == "" || e.ExternalID != r.ID || releaseHasRecording(r, t.ExternalID) {
+		return t.ExternalID
+	}
+	return ""
+}
+
+func releaseHasRecording(r sources.Release, id string) bool {
+	return slices.ContainsFunc(r.Media, func(m sources.Medium) bool {
+		return slices.ContainsFunc(m.Tracks, func(t sources.Track) bool { return t.RecordingID == id })
+	})
+}
+
 func releaseBlocks(e catalog.CurationEvidence, id, group string) []string {
 	codes := linkConflicts(e, "release", e.ID, e.ExternalID, id)
 	if group != "" {
-		for _, c := range linkConflicts(e, "release_group_match", e.ID, e.ReleaseGroupMatchID, group) {
+		// 已经对应好的发行换了组，是 MusicBrainz 移动或合并了组，不算冲突；撤销标记照旧生效。
+		linked := e.ExternalID != "" && e.ExternalID == id
+		existingGroup := e.ReleaseGroupMatchID
+		if linked {
+			existingGroup = ""
+		}
+		for _, c := range linkConflicts(e, "release_group_match", e.ID, existingGroup, group) {
 			if !slices.Contains(codes, c) {
 				codes = append(codes, c)
 			}
 		}
-		if e.ExternalGroupID != "" && group != e.ExternalGroupID && !slices.Contains(codes, "existing_link") {
+		if !linked && e.ExternalGroupID != "" && group != e.ExternalGroupID && !slices.Contains(codes, "existing_link") {
 			codes = append(codes, "existing_link")
 		}
 	}

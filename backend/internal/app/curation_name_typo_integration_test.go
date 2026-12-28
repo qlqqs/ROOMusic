@@ -72,6 +72,15 @@ func TestPostgreSQLNameTypoWithTitleFeaturedArtist(t *testing.T) {
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_owned_field_values
 		WHERE track_id=$1 AND field='artist' AND operation_id=$2`, track, op)
 	checkDisplay("撤销后", before)
+
+	// 撤销过的更正预检看不出来，写入时才没有内容可写：按拿不准结案并附上原因，不算模型没有给出结果。
+	mustExec(t, app, `UPDATE curation_pending_items SET status='in_progress',resolution=NULL,resolved_at=NULL,
+		decision_operation_id=NULL,conversation_id=$2,claimed_at=now() WHERE id=$1`, item.ID, item.ConversationID)
+	result := submitModelVerification(t, f, item, "typo", nil)
+	requireExternalJSON(t, result, map[string]string{"status": "undetermined"})
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='resolved' AND resolution='undetermined'
+		AND evidence->>'decision_reason' LIKE '合成异名（%已忽略%）'`, item.ID)
+	checkDisplay("再次判为错字后", before)
 }
 
 func TestPostgreSQLNameTypoReverify(t *testing.T) {

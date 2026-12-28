@@ -133,7 +133,7 @@ func (c trackMatchCredit) external(artists []sources.Credit) []sources.Credit {
 	return kept
 }
 
-func looseKey(s string) string  { return textnorm.Loose(textnorm.MatchText(s)) }
+func looseKey(s string) string  { return textnorm.LooseKey(textnorm.MatchText(s)) }
 func sameText(a, b string) bool { key := looseKey(a); return key != "" && key == looseKey(b) }
 
 var artistJoin = regexp.MustCompile(`[&、/;×]|\s+(?:feat\.?|ft\.?|featuring|with|x)\s+`)
@@ -142,7 +142,7 @@ func artistNameKeys(name string) []string {
 	parts := artistJoin.Split(textnorm.MatchText(name), -1)
 	keys := make([]string, 0, len(parts))
 	for _, part := range parts {
-		if key := textnorm.Loose(part); key != "" {
+		if key := textnorm.LooseKey(part); key != "" {
 			keys = append(keys, key)
 		}
 	}

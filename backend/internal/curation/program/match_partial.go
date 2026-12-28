@@ -219,7 +219,7 @@ func (s MatchSnapshot) needsPartialDetail(e catalog.CurationEvidence, candidate 
 			(!variousArtistsSubset && candidate.Artist != "" && !sameArtist(candidate.Artist, albumArtist(e)) && !relaxedName(candidate.Artist, albumArtist(e)))) {
 		return false
 	}
-	if candidate.Release != nil && candidate.Release.Complete && completeRelease(candidate.Release, candidate.ExternalID) {
+	if candidate.Release != nil && candidate.Release.Complete && completeRelease(candidate.Release) {
 		return false
 	}
 	if n := candidate.Counts; n != nil && n.Total == nil && slices.Contains(n.Media, nil) {

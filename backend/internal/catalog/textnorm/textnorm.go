@@ -84,6 +84,15 @@ func Loose(key string) string {
 	return SearchCompact(key)
 }
 
+// LooseKey 生成名字比对键：先按 Loose 去掉标点和符号；名字只由符号组成（!!!、★）时 Loose 为空，
+// 改用原键，使写法完全相同的符号名字仍能比较。输入须为 Text 或 MatchText 的输出，空输入返回空串。
+func LooseKey(key string) string {
+	if loose := Loose(key); loose != "" {
+		return loose
+	}
+	return strings.TrimSpace(key)
+}
+
 // SearchCompact 沿用第一版搜索规则，在保留词间空格的搜索键上直接删除标点和符号。
 func SearchCompact(key string) string {
 	compact := strings.Map(func(r rune) rune {

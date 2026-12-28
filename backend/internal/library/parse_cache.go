@@ -135,7 +135,8 @@ func (cache *parseCache) lookupObservation(ctx context.Context, audio *scanAudio
 		cache.warn("decode")
 		return false
 	}
-	if observation.Format == "" || parser.CacheVersion(observation.Format, cache.fileIDKeys[observation.Format]...) != entry.version {
+	if observation.Format == "" || parser.CacheVersion(observation.Format, cache.fileIDKeys[observation.Format]...) != entry.version ||
+		observation.NumbersOutOfRange() {
 		return false
 	}
 	observation.Artwork = nil

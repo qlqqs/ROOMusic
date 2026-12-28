@@ -22,7 +22,11 @@
 
 已建立 MusicBrainz 艺人对应后，`artist_media` 队列按艺人家族的有效对应查询图片和简介。图片与每种语言的简介分别比较等级。家族内同项的手动行或同级及以上自动行使写入返回 `occupied`，只替换同语言的低等级行。采纳简介建议也只按该语言判断过期。资料操作目标为艺人，表为 `artist_external_artworks` 和 `artist_external_bios`，图片与简介分别使用 `artist_external_artwork` 和 `artist_external_bio`，保存 `basis_source`、`basis_id`、许可和资源或文本快照。图片大小和格式先由受管图片存储校验，简介最多 4000 个 Unicode 字符。来源条目被抑制时返回 `suppressed`，缺少许可名时返回 `license_missing`，通过 `nothing_to_apply` 结束并返回跳过原因。
 
-资料读取按来源等级和可见身份家族合并。默认图片源依次为 Fanart.tv、TheAudioDB、Commons、插件。默认简介先查中文维基百科、TheAudioDB 中文、英文维基百科、TheAudioDB 英文，再按语言和安装顺序查插件。自定义顺序时按来源依次查询，每个简介源先查中文再查英文。同一语言首次写入成功或返回 `occupied` 即算命中，本轮不再查询该语言的后续来源，另一种语言继续独立查询。`suppressed` 不算命中。资料队列也处理只有 Wikidata 对应的艺人以及插件来源。图片和中英文简介均达许可等级才跳过，三者都没有才记 `no_match`。艺人对应变化时按依据清理，恢复简介时按 `(artist_id,lang)` 核对归属和冲突。艺人图片和简介操作支持单条、按批次和按来源撤销，撤销标记主题为 `artist_image` 或 `artist_bio`，标记值为 `{source,external_id}`。提交后清理图片前按内容寻址存储键统计引用。
+资料读取按来源等级和可见身份家族合并。默认图片源依次为 Fanart.tv、TheAudioDB、Commons、插件。默认简介先查中文维基百科、TheAudioDB 中文、英文维基百科、TheAudioDB 英文，再按语言和安装顺序查插件。自定义顺序时按来源依次查询，每个简介源先查中文再查英文。同一语言首次写入成功或返回 `occupied` 即算命中，本轮不再查询该语言的后续来源，另一种语言继续独立查询。`suppressed` 不算命中。资料队列也处理只有 Wikidata 对应的艺人以及插件来源。图片和中英文简介均达许可等级才跳过，三者都没有才记 `no_match`。艺人对应变化时按依据清理，恢复简介时按 `(artist_id,lang)` 核对归属和冲突。
+
+`artist_link` 把 MusicBrainz 编号换成另一个、新条目没有给出 Wikidata 时，撤下与旧编号由同一操作写入的 Wikidata 对应，以它为依据的图片和简介随之清理；只看这位艺人自己的行，不动并入方的对应。只换 Wikidata 时保留 MusicBrainz 编号。撤销时整行写回被撤下的对应及其资料，原来那次对应仍可继续撤销。撤销前又填了别的 Wikidata 时保留后填的，旧对应和以它为依据的图片、简介都不恢复，也不算冲突；其余要恢复的资料位置已被后来的内容占用时仍返回 `409 revert_conflict`。
+
+艺人图片和简介操作支持单条、按批次和按来源撤销，撤销标记主题为 `artist_image` 或 `artist_bio`，标记值为 `{source,external_id}`。提交后清理图片前按内容寻址存储键统计引用。
 
 ### 6.3 外部来源先后
 

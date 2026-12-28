@@ -176,8 +176,8 @@ func TestRIFFLegacyWAVOnlyGBKInfoKeepsRawBytes(t *testing.T) {
 	}
 }
 
-func TestRIFFLegacyWAVInfoArtistMarkFollowsMergedIndex(t *testing.T) {
-	// ID3 只有标题和作曲：作曲证据占下标 0，INFO 的 GBK 艺人补入后在下标 1，Latin 标记须随之移动。
+func TestRIFFLegacyWAVInfoArtistMarkFollowsMergedEvidence(t *testing.T) {
+	// ID3 只有标题和作曲：INFO 的 GBK 艺人补在作曲证据之后，Latin 标记仍要落在艺人那一条。
 	tag := id3Tag(3, 0, riffUTF16Frame("TIT2", "一天到晚游泳的魚"), riffUTF16Frame("TCOM", "張雨生"))
 	id3Chunk := testWAVChunk("id3 ", tag)
 	infoChunk := riffInfo(riffField("IART", riffGBKArtist))
@@ -200,6 +200,21 @@ func TestRIFFLegacyWAVInfoArtistMarkFollowsMergedIndex(t *testing.T) {
 			}
 			baseline = &got
 		})
+	}
+}
+
+// ID3 的作曲已占满 100 项：INFO 的艺人挤掉作曲后，Latin 标记仍跟着按 Latin-1 读出的那一条。
+func TestRIFFLegacyWAVInfoArtistMarkSurvivesEviction(t *testing.T) {
+	composers := strings.TrimSuffix(strings.Repeat("Composer\x00", 100), "\x00")
+	tag := id3Tag(4, 0, id3Frame(4, "TCOM", [2]byte{}, append([]byte{3}, composers...)))
+	got := parseRIFFLegacyFixture(t, "track.wav", artworkWAV(testWAVChunk("id3 ", tag), riffInfo(
+		riffField("IART", []byte("周杰倫")), riffField("IART", riffGBKArtist))))
+	if len(got.ArtistTagEvidence) != metadata.MaxArtistTagEvidenceItems || got.ArtistTagEvidence[97].Role != "composer" {
+		t.Fatalf("应由两条艺人挤掉末尾两条作曲，实际 %d 条，第 98 条 %+v", len(got.ArtistTagEvidence), got.ArtistTagEvidence[97])
+	}
+	want := map[string][]metadata.LegacyArtistPart{"artist": {{Text: "周杰倫"}, {Raw: riffGBKArtist, TagKey: "IART", Occurrence: 1}}}
+	if got.ScanTags == nil || !reflect.DeepEqual(got.ScanTags.LegacyArtistParts, want) {
+		t.Fatalf("旧编码署名 = %+v，期望 %+v", got.ScanTags, want)
 	}
 }
 
