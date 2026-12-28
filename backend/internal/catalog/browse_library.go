@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
+	"github.com/qlqq/roomusic/backend/internal/platform/revisioncache"
 )
 
 // browseID 是 UUID 的 16 字节形式，字节顺序与数据库的 uuid 顺序相同。
@@ -52,7 +53,7 @@ type browseLibrary struct {
 	genres                        []GenreCount
 
 	// syncOrder 是全库同步的曲目顺序，存 tracks 的下标，本代次首次用到时生成。
-	syncOrder revisionCache[[]int32]
+	syncOrder *revisioncache.Cache[[]int32]
 }
 
 // browseLibrary 返回当前的浏览缓存，写入期间可能落后。等待重建时不能占着数据库连接，要在打开请求快照之前调用。
@@ -61,7 +62,7 @@ func (s *Store) browseLibrary(ctx context.Context) (*browseLibrary, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: catalog revision: %w", ErrQuery, err)
 	}
-	library, _, err := s.browse.library.get(ctx, s.browse.lifecycle, latest, s.buildBrowseLibrary)
+	library, _, err := s.browse.library.Get(ctx, s.browse.lifecycle, latest, s.buildBrowseLibrary)
 	return library, err
 }
 
@@ -87,7 +88,7 @@ func (s *Store) buildBrowseLibrary(ctx context.Context) (*browseLibrary, int64, 
 			if err != nil {
 				return nil, err
 			}
-			library.syncOrder.value, library.syncOrder.ready = order, true
+			library.syncOrder.Set(order, 0)
 		}
 		return library, nil
 	})
@@ -109,8 +110,7 @@ func (s *Store) readBrowseLibrary(ctx context.Context) (*browseLibrary, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	lib := &browseLibrary{genres: []GenreCount{}, byGenre: make(map[string][]int32)}
-	lib.syncOrder.name = "sync_order"
+	lib := &browseLibrary{genres: []GenreCount{}, byGenre: make(map[string][]int32), syncOrder: newBrowseCache[[]int32]("sync_order")}
 	// 排序键只在构建时使用，不进缓存。
 	type sortKeys struct{ artist, webTitle, webArtist string }
 	var keys []sortKeys

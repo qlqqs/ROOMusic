@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 )
 
@@ -15,6 +16,7 @@ import (
 type Service struct {
 	queueEntries      TrackEntryRemover
 	database          *sql.DB
+	governance        *governance.Store
 	dataDirectory     string
 	logger            *slog.Logger
 	scanContext       context.Context
@@ -43,7 +45,13 @@ func NewService(scanContext context.Context, database *sql.DB, dataDirectory str
 	if scanContext == nil {
 		scanContext = context.Background()
 	}
-	return &Service{watch: newDirectoryWatcher(), writeQuietPeriod: watchQuiet, database: database, dataDirectory: dataDirectory, logger: logger, scanContext: scanContext, scanConcurrency: 4, scanScheduleWake: make(chan struct{}, 1)}
+	return &Service{watch: newDirectoryWatcher(), writeQuietPeriod: watchQuiet, database: database, governance: governance.NewStore(database).WithLifecycle(scanContext), dataDirectory: dataDirectory, logger: logger, scanContext: scanContext, scanConcurrency: 4, scanScheduleWake: make(chan struct{}, 1)}
+}
+
+// WithGovernance 让扫描报告与目录接口共用同一个治理 Store，待认领集合全进程只有一份。
+func (service *Service) WithGovernance(store *governance.Store) *Service {
+	service.governance = store
+	return service
 }
 
 // WithWriteQuietPeriod 配置文件最后一次写入到允许入库的间隔，零值允许立即扫描。

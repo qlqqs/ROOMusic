@@ -262,7 +262,11 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		panic("app: invalid origin mode")
 	}
 	guard.WithLogger(logger)
-	libraryService := library.NewService(lifecycle, database, settings.DataDirectory, logger).WithScanConcurrency(settings.ScanWorkers)
+	governanceStore := governance.NewStore(database)
+	if lifecycle != nil {
+		governanceStore.WithLifecycle(lifecycle)
+	}
+	libraryService := library.NewService(lifecycle, database, settings.DataDirectory, logger).WithScanConcurrency(settings.ScanWorkers).WithGovernance(governanceStore)
 	tags := tagwriteback.New(database, settings.DataDirectory)
 	if database != nil && settings.DataDirectory != "" {
 		if err := tags.Cleanup(lifecycle); err != nil && !errors.Is(err, tagwriteback.ErrBusy) {
@@ -567,7 +571,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	progress := playback.NewAnalysisProgressProvider(database, analysis.Version, analysisWorker)
 	matcher := program.NewModelMatcher(database, curationWriter, sourceGate)
-	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithStore(catalogStore)).Register(mux)
+	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithStore(catalogStore), catalogapi.WithGovernance(governanceStore)).Register(mux)
 	diagnosticService := newDiagnostics(database, settings, libraryService, assembly)
 	diagnosticService.InstanceKeyPath = instanceKeyPath
 	reportSettings := diagnosticSettings{

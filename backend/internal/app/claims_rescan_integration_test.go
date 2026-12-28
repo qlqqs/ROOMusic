@@ -377,7 +377,10 @@ func TestPostgreSQLClaimSurvivesRealRescans(t *testing.T) {
 	if got := flow.get(t, "/api/v1/release-claims/"+oldA); got["holds"].(map[string]any)["default"] != true || got["holds"].(map[string]any)["album"] != true {
 		t.Fatalf("the old release after the revert = %v", got["holds"])
 	}
-	if len(flow.get(t, "/api/v1/release-claims")["items"].([]any)) != 1 {
-		t.Fatal("the old release is not claimable again after the revert")
+	// 认领期间待认领集合可能已经重建，恢复的项最多晚一个重建间隔（30 秒）进列表。
+	for deadline := time.Now().Add(35 * time.Second); len(flow.get(t, "/api/v1/release-claims")["items"].([]any)) != 1; time.Sleep(time.Second) {
+		if time.Now().After(deadline) {
+			t.Fatal("the old release is not claimable again after the revert")
+		}
 	}
 }

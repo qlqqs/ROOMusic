@@ -7,14 +7,16 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/platform/revisioncache"
 )
 
 var errSyntheticRebuild = errors.New("合成故障")
 
-// cacheProbe 用假时钟驱动 revisionCache。current 模拟目录修订号，重建在开始时读取它，值与修订号相同。
+// cacheProbe 用假时钟驱动浏览缓存。current 模拟目录修订号，重建在开始时读取它，值与修订号相同。
 type cacheProbe struct {
 	t         *testing.T
-	cache     revisionCache[int64]
+	cache     *revisioncache.Cache[int64]
 	lifecycle context.Context
 	stop      context.CancelFunc
 
@@ -27,7 +29,7 @@ type cacheProbe struct {
 }
 
 func newCacheProbe(t *testing.T) *cacheProbe {
-	p := &cacheProbe{t: t}
+	p := &cacheProbe{t: t, cache: newBrowseCache[int64]("probe")}
 	p.lifecycle, p.stop = context.WithCancel(t.Context())
 	t.Cleanup(p.stop)
 	return p
@@ -72,7 +74,7 @@ func (p *cacheProbe) build(ctx context.Context) (int64, int64, error) {
 func (p *cacheProbe) read(name string, latest, want int64, wait time.Duration) {
 	p.t.Helper()
 	start := time.Now()
-	value, revision, err := p.cache.get(p.t.Context(), p.lifecycle, latest, p.build)
+	value, revision, err := p.cache.Get(p.t.Context(), p.lifecycle, latest, p.build)
 	if err != nil || value != want || revision != want || time.Since(start) != wait {
 		p.t.Errorf("%s：得到 %d/%d，错误 %v，等待 %v；期望 %d，等待 %v", name, value, revision, err, time.Since(start), want, wait)
 	}
@@ -118,7 +120,7 @@ func TestBrowseCacheFirstBuild(t *testing.T) {
 	})
 	cacheTest(t, "失败返回给请求，下一次请求重试", func(t *testing.T, p *cacheProbe) {
 		p.write(1, 20*time.Millisecond, errSyntheticRebuild)
-		if _, _, err := p.cache.get(t.Context(), p.lifecycle, 1, p.build); !errors.Is(err, errSyntheticRebuild) {
+		if _, _, err := p.cache.Get(t.Context(), p.lifecycle, 1, p.build); !errors.Is(err, errSyntheticRebuild) {
 			t.Fatalf("首次构建失败得到 %v", err)
 		}
 		p.write(1, 20*time.Millisecond, nil)
@@ -129,7 +131,7 @@ func TestBrowseCacheFirstBuild(t *testing.T) {
 		p.write(1, time.Second, nil)
 		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 		defer cancel()
-		if _, _, err := p.cache.get(ctx, p.lifecycle, 1, p.build); !errors.Is(err, context.DeadlineExceeded) {
+		if _, _, err := p.cache.Get(ctx, p.lifecycle, 1, p.build); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("取消的请求得到 %v", err)
 		}
 		p.read("接着等同一次构建", 1, 1, 900*time.Millisecond)
@@ -207,7 +209,7 @@ func TestBrowseCacheRefresh(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 100*ms)
 		defer cancel()
 		start := time.Now()
-		if value, revision, err := p.cache.get(ctx, p.lifecycle, 2, p.build); value != 1 || revision != 1 || err != nil || time.Since(start) != 100*ms {
+		if value, revision, err := p.cache.Get(ctx, p.lifecycle, 2, p.build); value != 1 || revision != 1 || err != nil || time.Since(start) != 100*ms {
 			t.Fatalf("取消的请求得到 %d/%d，%v，等待 %v", value, revision, err, time.Since(start))
 		}
 	})

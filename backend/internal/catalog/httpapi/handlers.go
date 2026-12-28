@@ -49,6 +49,11 @@ func WithStore(store *catalog.Store) Option {
 	return func(handlers *Handlers) { handlers.store = store }
 }
 
+// WithGovernance 让目录接口与扫描报告共用同一个治理 Store，待认领集合全进程只有一份。
+func WithGovernance(store *governance.Store) Option {
+	return func(handlers *Handlers) { handlers.governance = store }
+}
+
 // New 返回目录 handler；dataDirectory 是受管封面所在的数据目录，logger 记录写入失败（500 与 503）的细节，可以为 nil。
 func New(database *sql.DB, guard *identity.Guard, dataDirectory string, logger *slog.Logger, options ...Option) *Handlers {
 	if logger == nil {

@@ -64,6 +64,11 @@ type ScanReport struct {
 }
 
 func (service *Service) GetScanReport(ctx context.Context, scanID string, page, pageSize int) (ScanReport, error) {
+	// 取集合可能等待后台重建，要在事务占用连接之前。
+	claims, err := service.governance.ClaimSet(ctx)
+	if err != nil {
+		return ScanReport{}, errors.Join(ErrReportReadFailed, err)
+	}
 	tx, err := service.database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return ScanReport{}, errors.Join(ErrReportReadFailed, err)
@@ -109,7 +114,7 @@ func (service *Service) GetScanReport(ctx context.Context, scanID string, page, 
 	for _, album := range albums.Items {
 		ids = append(ids, album.ReleaseID)
 	}
-	hints, err := governance.NewStore(tx).LoadClaimHintsBatch(ctx, ids)
+	hints, err := governance.NewStore(tx).LoadClaimHintsBatch(ctx, claims, ids)
 	if err != nil {
 		return ScanReport{}, errors.Join(ErrReportReadFailed, err)
 	}

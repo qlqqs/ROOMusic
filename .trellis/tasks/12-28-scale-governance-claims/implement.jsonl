@@ -1,5 +1,5 @@
 {"file": ".trellis/spec/backend/claim-contracts.md", "reason": "认领提示、列表与待认领规则"}
-{"file": ".trellis/spec/backend/search-contracts.md", "reason": "浏览缓存（revisionCache）的重建约定"}
+{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "§4.1.1 浏览缓存（platform/revisioncache）的重建约定"}
 {"file": ".trellis/spec/backend/scan-feedback-contracts.md", "reason": "扫描报告的认领项"}
 {"file": ".trellis/spec/backend/database-guidelines.md", "reason": "读取修订号与只读快照"}
 {"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码要求"}

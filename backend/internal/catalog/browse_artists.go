@@ -24,7 +24,7 @@ func (s *Store) BrowseArtists(ctx context.Context) (BrowseArtistIndex, error) {
 	if err != nil {
 		return BrowseArtistIndex{}, err
 	}
-	artists, revision, err := s.browse.artists.get(ctx, s.browse.lifecycle, latest, s.buildArtistIndex)
+	artists, revision, err := s.browse.artists.Get(ctx, s.browse.lifecycle, latest, s.buildArtistIndex)
 	return BrowseArtistIndex{Revision: revision, Artists: artists}, err
 }
 

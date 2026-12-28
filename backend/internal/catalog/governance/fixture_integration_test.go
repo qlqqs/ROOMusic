@@ -18,12 +18,13 @@ import (
 
 // placementFixture 是隔离 schema 的已迁移测试库加一个登记的目录；发行、曲目与封面都是合成行，不读任何文件。
 type placementFixture struct {
-	t          *testing.T
-	database   *sql.DB
-	store      *catalog.Store
-	governance *Store
-	rootID     string
-	counter    int
+	t           *testing.T
+	database    *sql.DB
+	databaseURL string
+	store       *catalog.Store
+	governance  *Store
+	rootID      string
+	counter     int
 }
 
 func newPlacementFixture(t *testing.T) *placementFixture {
@@ -44,7 +45,9 @@ func newPlacementFixture(t *testing.T) *placementFixture {
 	if err := maintenance.Initialize(ctx, database); err != nil {
 		t.Fatalf("initialize catalog projections: %v", err)
 	}
-	fixture := &placementFixture{t: t, database: database, store: catalog.NewStore(database), governance: NewStore(database), rootID: uuid.New()}
+	// 用例结束时取消待认领集合已排定的重建，不让它在数据库关闭之后才执行。
+	fixture := &placementFixture{t: t, database: database, databaseURL: scopedURL, store: catalog.NewStore(database),
+		governance: NewStore(database).WithLifecycle(t.Context()), rootID: uuid.New()}
 	fixture.exec(`INSERT INTO library_roots(id,path,status,revision) VALUES($1::uuid,'/library','active',1)`, fixture.rootID)
 	return fixture
 }
