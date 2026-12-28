@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 取出按摘要固定的静态 ffmpeg（mwader/static-ffmpeg 7.1.1），打印可执行文件的绝对路径到标准输出，其余信息写到标准错误。
+# 取出按摘要固定的静态 ffmpeg（mwader/static-ffmpeg 9.1），打印可执行文件的绝对路径到标准输出，其余信息写到标准错误。
 # 测试、CI 与推荐的部署都用这个构建：把输出的路径设为 ROOMUSIC_FFMPEG_PATH（运行时）或 ROOMUSIC_TEST_FFMPEG（测试）。
 # 项目不分发 ffmpeg；这个脚本只从固定摘要的镜像里取出二进制，缓存到 ${XDG_CACHE_HOME:-$HOME/.cache}/roomusic/ffmpeg-<摘要前 12 位>/ffmpeg，
 # 已取出并通过版本校验时直接打印路径。取不到时以非零状态退出，调用方不得因此静默跳过派生测试。
@@ -10,8 +10,8 @@
 # 升级镜像须重新核对派生素材与测试，并同步更新这里的摘要与版本前缀、deploy/production/Dockerfile 中的镜像引用。
 set -euo pipefail
 
-FFMPEG_IMAGE="mwader/static-ffmpeg@sha256:11a44711684c0b9f754c047dcd64235b8b52deab251bd0e0a86f22faa160749c"
-FFMPEG_VERSION_PREFIX="ffmpeg version 7.1.1"
+FFMPEG_IMAGE="mwader/static-ffmpeg@sha256:d481fa999c4ef8e7ee66f6f139b4d1db79bde58922a788e60b9d7095593d812c"
+FFMPEG_VERSION_PREFIX="ffmpeg version 9.1 "
 
 if [[ "${1:-}" == "--image" ]]; then
   echo "$FFMPEG_IMAGE"

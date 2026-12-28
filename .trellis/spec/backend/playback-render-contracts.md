@@ -123,7 +123,7 @@ G-2 在同一 PCM 入口接入无缝、交叉淡化、就绪超时与静音间�
 
 ## 11. 配置、启动与派生退役（P-d）
 
-- `ROOMUSIC_FFMPEG_PATH`：ffmpeg 的绝对路径，空时在 `PATH` 中查找，相对路径使配置加载失败。项目不分发 ffmpeg；推荐 `scripts/ffmpeg-pinned.sh` 取出按摘要固定的静态 ffmpeg 7.1.1
+- `ROOMUSIC_FFMPEG_PATH`：ffmpeg 的绝对路径，空时在 `PATH` 中查找，相对路径使配置加载失败。项目不分发 ffmpeg；推荐 `scripts/ffmpeg-pinned.sh` 取出按摘要固定的静态 ffmpeg 9.1
   （缓存在 `${XDG_CACHE_HOME:-$HOME/.cache}/roomusic/ffmpeg-<摘要前 12 位>/ffmpeg` 并打印路径），测试（`ROOMUSIC_TEST_FFMPEG`）、CI 与推荐部署用同一个构建；升级须同步脚本里的摘要并重新核对素材与测试。
 - `app.OpenRenderer` 在 `app.New` 之前调用 `ffmpeg.Open`（§2）。失败记一条 `playback.render.unavailable{reason}`（`unsupported_host|not_found|version_failed|soxr_failed|selftest_failed`，不含路径与 stderr），
   应用照常启动：格式表为空，起播类命令得 zones 的 `503 renderer_unavailable`。成功记 `playback.render.ready{ffmpeg_version, encoders, soxr}`。
