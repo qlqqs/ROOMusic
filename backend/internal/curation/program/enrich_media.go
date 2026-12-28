@@ -477,9 +477,6 @@ func (w *Worker) mediaFallback(ctx context.Context, u *unit, cap sources.Capabil
 				return "", markErr
 			}
 		}
-		if len(steps) == 1 {
-			return status, err
-		}
 		if abort := failures.record(ctx, id, 1, err); abort != nil {
 			return "", abort
 		}

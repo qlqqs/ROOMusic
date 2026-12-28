@@ -45,6 +45,45 @@ func (w *Writer) QueueReleaseProjection(ids []string) {
 	}
 }
 
+// runBatchOperation 执行一次整理写入。模型批次的写入不触发全库重算，提交后在这里登记受影响的发行，
+// 由下一轮投影更新。artists 是写入改了资料、但没有记作操作目标的艺人。
+func (w *Writer) runBatchOperation(ctx context.Context, spec operations.Spec, execute operations.Executor, artists ...string) (operations.Result, error) {
+	if _, model := ModelRunFrom(ctx); !model || spec.BatchID == "" {
+		return operations.Run(ctx, w.db, spec, execute)
+	}
+	var affected []string
+	result, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
+		out, err := execute(ctx, tx, id)
+		if err != nil {
+			return out, err
+		}
+		affected, err = affectedReleases(ctx, tx, out, artists)
+		return out, err
+	})
+	if err == nil {
+		w.QueueReleaseProjection(affected)
+	}
+	return result, err
+}
+
+// affectedReleases 列出操作目标里的发行，以及目标艺人署名涉及的全部发行。
+func affectedReleases(ctx context.Context, tx *sql.Tx, out operations.Outcome, artists []string) ([]string, error) {
+	var releases []string
+	for _, target := range append([]operations.Target{{Type: out.TargetType, ID: out.TargetID}}, out.Targets...) {
+		switch target.Type {
+		case operations.TargetRelease:
+			releases = append(releases, target.ID)
+		case operations.TargetArtist:
+			artists = append(artists, target.ID)
+		}
+	}
+	if len(artists) == 0 {
+		return releases, nil
+	}
+	credited, err := modelStrings(tx.QueryContext(ctx, ArtistReleaseCreditsForIDsSQL+`SELECT DISTINCT release_id::text FROM credits`, artists))
+	return append(releases, credited...), err
+}
+
 func (w *Writer) TakeReleaseProjection() []string {
 	q := w.releaseProjection
 	q.Lock()

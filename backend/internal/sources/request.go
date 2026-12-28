@@ -35,8 +35,10 @@ type Options struct {
 	Logger                 *slog.Logger
 	NewClient              ClientFactory
 	Limiter                *Limiter
-	Now                    func() time.Time
-	After                  func(time.Duration) <-chan time.Time
+	// QueueSource 是后台队列记录暂停与恢复用的来源标识，默认与声明相同；同一插件的各上游共用插件的标识。
+	QueueSource string
+	Now         func() time.Time
+	After       func(time.Duration) <-chan time.Time
 }
 
 type Requester struct {
@@ -48,6 +50,7 @@ type Requester struct {
 	allowRedirect func(*url.URL) bool
 	cache         cache
 	limiter       *Limiter
+	queueSource   string
 	newClient     ClientFactory
 	after         func(time.Duration) <-chan time.Time
 }
@@ -65,13 +68,16 @@ func NewRequester(d Declaration, opts Options) *Requester {
 	if opts.NewClient == nil {
 		opts.NewClient = egress.NewClient
 	}
+	if opts.QueueSource == "" {
+		opts.QueueSource = d.ID
+	}
 	dir := ""
 	if opts.DataDirectory != "" {
 		dir = filepath.Join(opts.DataDirectory, "sources", "cache", d.ID)
 	}
 	return &Requester{mockHost: opts.MockHost,
 		cache:   cache{dir: dir, source: d.ID, logger: opts.Logger, now: opts.Now, failures: make(map[string]time.Time)},
-		limiter: opts.Limiter, newClient: opts.NewClient, after: opts.After,
+		limiter: opts.Limiter, queueSource: opts.QueueSource, newClient: opts.NewClient, after: opts.After,
 		maxRedirects: opts.MaxRedirects, allowRedirect: opts.AllowRedirect,
 	}
 }
@@ -248,7 +254,7 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 	}
 	if !failedUntil.IsZero() {
 		r.hit(ctx)
-		return response{}, &QueuePause{Source: r.cache.source, Reason: "source_unavailable", RetryAt: failedUntil}
+		return response{}, &QueuePause{Source: r.queueSource, Reason: "source_unavailable", RetryAt: failedUntil}
 	}
 	if hit {
 		if spec.binaryCache {
@@ -327,7 +333,7 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		var delay time.Duration
 		if res.status == http.StatusTooManyRequests || res.status == http.StatusServiceUnavailable {
 			requested, ok := retryAfterDelay(res.retryAfter, now)
-			throttled = &QueuePause{Source: r.cache.source, Reason: "rate_limited", RetryAt: now.Add(requested)}
+			throttled = &QueuePause{Source: r.queueSource, Reason: "rate_limited", RetryAt: now.Add(requested)}
 			delay = requested
 			if !ok {
 				delay = min(300*time.Millisecond<<(attempt-1), 3*time.Second)
@@ -342,10 +348,17 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		if throttled != nil && (attempt >= 5 || delay >= deadline.Sub(now)) {
 			break
 		}
+		waited := func() {}
+		if throttled != nil {
+			// 限流后的重试总共不超过上面的 10 秒，与限速等待一样不算请求方的用时。
+			waited = limiterWait(ctx)
+		}
 		select {
 		case <-ctx.Done():
+			waited()
 			return response{}, ctx.Err()
 		case <-r.after(delay):
+			waited()
 		}
 	}
 	if queue.policy != nil {
@@ -403,13 +416,16 @@ func retryAfterDelay(header string, now time.Time) (time.Duration, bool) {
 }
 
 func (r *Requester) attempt(ctx context.Context, c caller, background bool, request *http.Request, attempt int, spec requestSpec, key string, queue queueRequest, failure error) (response, error) {
-	source := r.cache.source
+	source := r.queueSource
 	if queue.policy != nil {
-		if pause := queue.policy.Pause(source); pause != nil {
+		if pause := queue.attribute(queue.policy.Pause(source)); pause != nil {
 			return response{}, pause
 		}
 	}
-	if err := r.limiter.acquire(ctx, background); err != nil {
+	waited := limiterWait(ctx)
+	err := r.limiter.acquire(ctx, background)
+	waited()
+	if err != nil {
 		return response{}, err
 	}
 	held := true
@@ -420,7 +436,7 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 	}()
 	if queue.policy != nil {
 		// 等待许可期间，先前的请求可能刚让来源进入冷却。
-		if pause := queue.policy.Pause(source); pause != nil {
+		if pause := queue.attribute(queue.policy.Pause(source)); pause != nil {
 			return response{}, pause
 		}
 	}
@@ -488,7 +504,7 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 }
 
 func (r *Requester) pauseQueue(queue queueRequest, reason string, retryAfter time.Duration, network bool) *QueuePause {
-	pause := queue.policy.failed(r.cache.source, reason, retryAfter, network)
+	pause := queue.attribute(queue.policy.failed(r.queueSource, reason, retryAfter, network))
 	if pause != nil {
 		r.coolingPolicy.Store(queue.policy)
 	}

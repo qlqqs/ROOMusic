@@ -67,7 +67,7 @@ func (w *Writer) ApplyReleaseDescription(ctx context.Context, r ReleaseDescripti
 		return ExternalApplied{}, err
 	}
 	var applied ExternalApplied
-	result, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
+	result, err := w.runBatchOperation(ctx, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
 		release, err := governance.LockAutoRelease(ctx, tx, id)
 		if err != nil {
 			return operations.Outcome{}, err

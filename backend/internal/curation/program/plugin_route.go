@@ -22,6 +22,9 @@ type pluginRetry struct {
 	Reason string    `json:"reason"`
 	Kind   string    `json:"kind"`
 	At     time.Time `json:"retry_at"`
+	// 含义与 itemRetry 相同。
+	FailedAt *time.Time `json:"failed_at,omitempty"`
+	Since    *time.Time `json:"since,omitempty"`
 }
 type pluginCursor struct {
 	Failures  int                        `json:"failures,omitempty"`
@@ -71,6 +74,41 @@ func (a *pluginAttempt) save(ctx context.Context, status string, at *time.Time) 
 		return errReleaseChanged
 	}
 	return err
+}
+
+// earlier 决定整行按哪个插件的重试排期。本项自己的退避先于等来源：来源可能很久不恢复，不能把它一起拖住。
+func (r pluginRetry) earlier(other pluginRetry) bool {
+	if (r.Kind == "album") != (other.Kind == "album") {
+		return r.Kind == "album"
+	}
+	return r.At.Before(other.At)
+}
+
+// fail 把当前插件的一次失败记到它的游标上。等来源的不计次，其余按识别的规则计次。
+func (a *pluginAttempt) fail(ctx context.Context, retry pluginRetry, caused bool, first time.Duration, failure error) {
+	cur, now := a.cursor, a.w.opts.Now().UTC()
+	var prior pluginRetry
+	if cur.Retry != nil {
+		prior = *cur.Retry
+	}
+	retry.Source, retry.Step = a.source.ID, cur.Route
+	retry.FailedAt, retry.Since = failureTimes(prior.FailedAt, prior.Since, caused, now)
+	cur.Status = "try_later"
+	if retry.Kind == "album" {
+		cur.Failures++
+		cur.Status, retry.At = queryRetry(cur.Failures, first, now)
+		if cur.Status == "query_error" {
+			at := retry.At
+			cur.RecheckAt = &at
+		}
+		a.w.logItemFailure(ctx, queueItem{Subject: "plugin_release", TargetID: a.state.TargetID, ReleaseID: a.state.TargetID}, retry.Source, retry.Reason, failure)
+	}
+	cur.Retry = &retry
+}
+
+// failInternal 记没有归类的错误，例如写入冲突。
+func (a *pluginAttempt) failInternal(ctx context.Context, failure error) {
+	a.fail(ctx, pluginRetry{Kind: "album", Reason: "internal_error"}, true, sources.SourceRetryDelay(0), failure)
 }
 
 // 重查分歧保留了原对应，普通投影要等它撤销后才能再次自动识别。
@@ -259,15 +297,21 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		run.Current = s.ID
 		cur := run.Plugins[s.ID]
 		if cur == nil || cur.RecheckAt != nil && !w.opts.Now().Before(*cur.RecheckAt) {
-			cur = &pluginCursor{}
+			fresh := &pluginCursor{}
+			if cur != nil && cur.Status == "query_error" {
+				// 每天的自动重试从头查，失败次数和这一轮的起始时间接着算。
+				fresh.Failures, fresh.Retry = cur.Failures, cur.Retry
+			}
+			cur = fresh
 			run.Plugins[s.ID] = cur
 		}
 		a.source, a.cursor = s, cur
 		if cur.Cache == nil {
 			cur.Cache = map[string]json.RawMessage{}
 		}
-		if cur.Status == "" || cur.Status == "try_later" {
-			cur.Retry = nil
+		backoff := cur.Status == "try_later" && cur.Retry != nil && cur.Retry.Kind == "album" && w.opts.Now().Before(cur.Retry.At)
+		if cur.Status == "" || cur.Status == "try_later" && !backoff {
+			cur.Status = ""
 			a.finder, _ = w.sources.AlbumFinder(s.ID)
 			proof, m, err := a.identify(ctx, e)
 			switch {
@@ -276,35 +320,32 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 			case errors.Is(err, errPluginLimit):
 				m = uncertain(newMatch("album", "search"), "request_limit")
 				m.Source = s.ID
+			case failureCode(err) == "source_disabled" || failureCode(err) == "not_found":
+				return errReleaseChanged
+			case err != nil && queueHandles(ctx, err):
+				return err
 			case curation.IsSourceUnavailable(err) || errors.Is(err, context.DeadlineExceeded):
 				var pause *sources.QueuePause
 				if !errors.As(err, &pause) {
-					pause = w.policy.Unavailable(s.ID)
+					pause = w.policy.Unavailable(ctx, s.ID)
 				}
-				cur.Status = "try_later"
-				cur.Retry = &pluginRetry{Source: s.ID, Step: cur.Route, Kind: "source", Reason: pause.Reason, At: pause.RetryAt}
+				if cur.Retry != nil && w.itemAtFault(pause, cur.Retry.Source, cur.Retry.FailedAt) {
+					a.fail(ctx, pluginRetry{Kind: "album", Reason: "source_unavailable"}, true, sourceFaultInterval, err)
+				} else {
+					a.fail(ctx, pluginRetry{Kind: "source", Reason: pause.Reason, At: pause.RetryAt}, pause.Caused, 0, err)
+				}
 			case errors.Is(err, sources.ErrInvalidResponse):
-				cur.Status = "query_error"
-				if oldID != "" {
-					cur.Failures++
-					run.RequeryError = "invalid_response"
-					if cur.Failures < 3 {
-						cur.Status = "try_later"
-						cur.Retry = &pluginRetry{Source: s.ID, Step: cur.Route, Kind: "album", Reason: "invalid_response", At: w.opts.Now().Add(sources.SourceRetryDelay(cur.Failures - 1))}
-					}
+				if oldID == "" {
+					// 普通识别的坏响应不快速重试，直接等每天的自动重试。
+					cur.Failures = max(cur.Failures, queryFailureLimit-1)
 				}
-			case failureCode(err) == "source_disabled" || failureCode(err) == "not_found":
-				return errReleaseChanged
+				a.fail(ctx, pluginRetry{Kind: "album", Reason: "invalid_response"}, true, sources.SourceRetryDelay(0), err)
 			case err != nil:
-				return err
+				a.failInternal(ctx, err)
 			case proof.Route == "":
 				cur.Status = "skipped"
 			}
-			if cur.Retry != nil && requested {
-				run.RequeryError = cur.Retry.Reason
-				cur.Calls = len(cur.Cache)
-			}
-			if cur.Retry == nil && cur.Status != "query_error" && cur.Status != "skipped" {
+			if cur.Status == "" {
 				if m.Status == "matched" {
 					for _, l := range pluginLinks(e.ID, m) {
 						if hasMarker(e.Suppressions, l.ObjectType, l.ObjectID, "external_link", s.ID+"\x00"+l.ExternalID) {
@@ -321,8 +362,10 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 				}
 				if errors.Is(err, errPluginSourceChanged) {
 					cur.Status = "skipped"
-				} else if err != nil {
+				} else if err != nil && queueHandles(ctx, err) {
 					return err
+				} else if err != nil {
+					a.failInternal(ctx, err)
 				} else {
 					cur.Status = pluginStatus(m)
 				}
@@ -334,8 +377,19 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 					return nil
 				}
 			}
-			if cur.Retry == nil {
+			switch cur.Status {
+			case "try_later":
+				if requested {
+					run.RequeryError = cur.Retry.Reason
+					cur.Calls = len(cur.Cache)
+				}
+			case "query_error":
+				if oldID != "" {
+					run.RequeryError = cur.Retry.Reason
+				}
 				cur.Cache = nil
+			default:
+				cur.Retry, cur.Failures, cur.Cache = nil, 0, nil
 			}
 			if err = a.save(ctx, "pending", nil); err != nil {
 				return err
@@ -344,7 +398,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		if cur.RecheckAt != nil && (next == nil || cur.RecheckAt.Before(*next)) {
 			next = cur.RecheckAt
 		}
-		if cur.Retry != nil && (run.Retry == nil || cur.Retry.At.Before(run.Retry.At)) {
+		if cur.Status == "try_later" && (run.Retry == nil || cur.Retry.earlier(*run.Retry)) {
 			run.Retry = cur.Retry
 		}
 		if cur.Status == "unmatched" && status == "done" {
@@ -361,7 +415,12 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 	}
 	run.Current = ""
 	if run.Retry != nil {
-		return a.save(ctx, "try_later", &run.Retry.At)
+		if err := a.save(ctx, "try_later", &run.Retry.At); err != nil || run.Retry.Kind != "source" {
+			return err
+		}
+		state.NextAttemptAt = &run.Retry.At
+		_, err := w.alignWait(ctx, state, &sources.QueuePause{Source: run.Retry.Source})
+		return err
 	}
 	if matched {
 		status, next = "matched", nil

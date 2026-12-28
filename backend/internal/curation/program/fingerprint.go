@@ -33,14 +33,6 @@ type FingerprintStep struct {
 
 var errLocalPrint = errors.New("local_fingerprint_failed")
 
-type sampleFailure struct {
-	source string
-	err    error
-}
-
-func (e *sampleFailure) Error() string { return e.source + ": " + e.err.Error() }
-func (e *sampleFailure) Unwrap() error { return e.err }
-
 type sampledFingerprint struct {
 	trackID string
 	print   TrackFingerprint
@@ -127,7 +119,7 @@ func (fp *FingerprintStep) match(ctx context.Context, mode string, e catalog.Cur
 func (fp *FingerprintStep) lookup(ctx context.Context, id string, print TrackFingerprint) (fingerprintHit, error) {
 	matches, err := queryResult(fp.Finder.LookupFingerprint(ctx, sources.Fingerprint(print)))
 	if err != nil {
-		return fingerprintHit{}, &sampleFailure{"acoustid", sourceFailure(ctx, "acoustid", err)}
+		return fingerprintHit{}, &providerFailure{"acoustid", sourceFailure(ctx, "acoustid", err)}
 	}
 	hit := fingerprintHit{trackID: id, scores: make(map[string]float64)}
 	for _, m := range matches {

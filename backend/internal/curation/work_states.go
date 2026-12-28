@@ -34,6 +34,8 @@ type ProgramChanges struct {
 	Suppressions                                         int64
 }
 
+// 整理自己的批次不触发全库重算：程序写入后直接更新本项，模型写入登记受影响的发行（见 runBatchOperation）。
+// 用户与管家的写入仍触发。
 const programProjectionFields = `
  (SELECT max(finished_at) FROM scan_runs),
  (SELECT updated_at FROM curation_settings WHERE id=1),
@@ -45,7 +47,7 @@ const programProjectionFields = `
  ORDER BY created_at DESC LIMIT 1),
  (SELECT max(latest.created_at) FROM curation_batches b CROSS JOIN LATERAL
  (SELECT o.created_at FROM operations o WHERE o.batch_id=b.id AND o.operation_type<>'model_correction'
- ORDER BY o.created_at DESC LIMIT 1) latest WHERE b.tier<>'program')),
+ ORDER BY o.created_at DESC LIMIT 1) latest WHERE b.tier NOT IN ('program','model'))),
  (SELECT count(*) FROM curation_suppressions),
  (SELECT max(manual_requested_at) FROM curation_work_states WHERE needs_work AND manual_requested_at IS NOT NULL
  AND manual_requested_at IS DISTINCT FROM redo_requested_at)`

@@ -320,7 +320,7 @@ func TestPostgreSQLQueueProgressMixesReadyWaitingAndQueryError(t *testing.T) {
 	})
 	pause := sources.QueuePause{Source: "musicbrainz", Reason: "rate_limited", RetryAt: retryAt}
 	w.policy.RestorePause(pause)
-	w.setQueueState("release", "paused", pause.Reason, &pause)
+	w.setQueueState("release", "paused", pause.Reason)
 	p, err := f.writer.Progress(ctx, MatchRuleVersion, w)
 	requirePendingRefreshOK(t, err)
 	q := p.Queues[0]
@@ -346,7 +346,7 @@ func TestPostgreSQLQueueProgressMixesReadyWaitingAndQueryError(t *testing.T) {
 	}
 
 	f.exec(t, `UPDATE curation_work_states SET needs_work=false WHERE subject='release' AND target_id=$1`, ids[0])
-	w.setQueueState("release", "idle", "", nil)
+	w.setQueueState("release", "idle", "")
 	p, err = f.writer.Progress(ctx, MatchRuleVersion, w)
 	requirePendingRefreshOK(t, err)
 	q = p.Queues[0]

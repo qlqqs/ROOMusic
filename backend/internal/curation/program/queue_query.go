@@ -22,16 +22,23 @@ type queueItem struct {
 const queueRankSQL = `CASE WHEN s.subject IN ('release','fingerprint') AND s.manual_requested_at IS NULL
  AND r.queue_class='local_complete' AND NOT r.queue_has_id THEN 4 ELSE ` + curation.QueueRankSQL + ` END`
 
+// waitingForSourceSQL 是等来源恢复的行。来源未恢复期间它们不算到期，窗口过了也只由试探逐项领取。
+const waitingForSourceSQL = `(work.status='try_later' AND coalesce(work.result->'retry'->>'kind'='source',false))`
+
+// 参数依次为科目、现在、还没恢复的来源和正在延后的补写发行。
 func queueCandidates(subjectPredicate string) string {
 	return `WITH visible AS NOT MATERIALIZED (SELECT id FROM curation_eligible_releases),
  candidates AS (
  SELECT work.subject,work.target_id,work.queue_release_id,r.queue_identity,r.generation,work.manual_requested_at,work.patrol_revision,
  ` + queueRankSQL + ` rank,r.queue_gap,r.queue_artist_unlinked,r.queue_added_at,
  (work.queue_release_id IS NULL OR stable.id IS NOT NULL) stable,
- (work.next_attempt_at<=$2 OR work.needs_work AND (work.redo_requested_at IS NULL OR work.status<>'try_later' OR work.next_attempt_at IS NULL)) due,
+ ((work.next_attempt_at<=$2 AND NOT (` + waitingForSourceSQL + ` AND work.result->'retry'->>'source'=ANY($3::text[]))
+ OR work.needs_work AND (work.redo_requested_at IS NULL OR work.status<>'try_later' OR work.next_attempt_at IS NULL))
+ AND NOT (work.subject='release' AND work.target_id=ANY($4::uuid[]))) due,
  (work.subject='release' AND work.status='unmatched' AND NOT work.needs_work AND work.next_attempt_at<=$2) project_due,
- work.result->'retry'->>'source' retry_source,work.result->'retry'->>'reason' retry_reason,work.next_attempt_at,
- (work.subject<>'plugin_release' OR $3::boolean
+ ` + waitingForSourceSQL + ` waiting,work.result->'retry'->>'source' retry_source,work.result->'retry'->>'reason' retry_reason,
+ (work.result->'retry'->>'failed_at')::timestamptz retry_failed_at,work.next_attempt_at,work.updated_at,
+ (work.subject<>'plugin_release' OR 'musicbrainz'=ANY($3::text[])
  OR NOT coalesce((SELECT enabled FROM curation_source_settings WHERE source='musicbrainz'),true)
  OR r.status='try_later' AND r.result->'retry'->>'source'='musicbrainz'
  OR r.redo_requested_at IS NULL AND (NOT r.needs_work OR r.status NOT IN ('pending','try_later')))
@@ -54,7 +61,9 @@ func queueCandidates(subjectPredicate string) string {
  AND (work.subject NOT IN ('release','fingerprint') OR s.manual_requested_at IS NOT NULL
       OR r.status='try_later' AND r.result->>'manual_recheck'='true'
       OR NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=r.target_id))
- AND (work.needs_work OR (work.queue_release_id IS NOT NULL AND ((work.status IN ('try_later','unmatched','conflict') OR work.subject='plugin_release' AND work.status='query_error' OR work.subject='release' AND work.status='matched') AND work.next_attempt_at<=$2 OR work.subject IN ('release','plugin_release') AND work.status='try_later' AND work.result ? 'retry')))
+ AND (work.needs_work OR ((work.queue_release_id IS NOT NULL OR work.subject='artist_media')
+ AND ((work.status IN ('try_later','unmatched','conflict','query_error') OR work.subject='release' AND work.status='matched') AND work.next_attempt_at<=$2
+ OR work.subject IN ('release','plugin_release') AND work.status='try_later' AND work.result ? 'retry' OR ` + waitingForSourceSQL + `)))
  AND (v.id IS NOT NULL OR (work.subject='artist_media' AND work.queue_release_id IS NULL))
  AND (work.subject NOT IN ('lyrics','fingerprint') OR EXISTS (SELECT FROM tracks t JOIN media m ON m.id=t.medium_id
  WHERE t.id=work.target_id AND t.source_status='present' AND m.release_id=work.queue_release_id))
@@ -62,16 +71,63 @@ func queueCandidates(subjectPredicate string) string {
  ) `
 }
 
-// 重做入队可能保留上一轮的结论；MB 暂停时，同一套领取和计数条件立即放行插件。
-func (w *Worker) queryQueueCandidates(ctx context.Context, subject string, now time.Time, query string, args ...any) *sql.Row {
-	mbPaused := subject == "plugin_release" && w.policy.Pause("musicbrainz") != nil
-	return w.db.QueryRowContext(ctx, queueCandidates("work.subject=$1")+query, append([]any{subject, now, mbPaused}, args...)...)
+// queueProbe 是一次试探放行的来源，以及没有等待行时改用的一项延后补写。
+type queueProbe struct{ source, backfill string }
+
+// candidateArgs 是 queueCandidates 的前四个参数。领取、计数和试探共用同一套条件，试探只多放行一个来源或一项补写。
+// 重做入队可能保留上一轮的结论；MB 没恢复时，插件由第三个参数立即放行。
+func (w *Worker) candidateArgs(subjects any, now time.Time, probe *queueProbe) []any {
+	unrecovered, _ := w.policy.Unrecovered()
+	held := w.heldBackfills()
+	if probe != nil {
+		unrecovered = slices.DeleteFunc(unrecovered, func(id string) bool { return id == probe.source })
+		held = slices.DeleteFunc(held, func(id string) bool { return id == probe.backfill })
+	}
+	// 空列表也要传成空数组；传成 NULL 会让“是否到期”的判断整个变成 NULL。
+	return []any{subjects, now, append([]string{}, unrecovered...), held}
 }
 
-func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...string) (queueItem, bool, error) {
+func (w *Worker) queryQueueCandidates(ctx context.Context, subject string, probe *queueProbe, query string, args ...any) *sql.Row {
+	return w.db.QueryRowContext(ctx, queueCandidates("work.subject=$1")+query, append(w.candidateArgs(subject, w.opts.Now(), probe), args...)...)
+}
+
+// probeItem 为暂停窗口已过、还没恢复的来源取一项等待行去试：没有自己失败过的在前，其次是最久没试过的。
+// 排在最前的一项还在等声纹时不换别的，声纹预查本身就会访问来源。没有等待行时改试延后的补写。
+func (w *Worker) probeItem(ctx context.Context, subject, source string) (queueItem, bool, error) {
+	probe := &queueProbe{source: source}
+	var id string
+	var ready bool
+	err := w.queryQueueCandidates(ctx, subject, probe, `SELECT target_id,dependencies_ready FROM candidates
+ WHERE stable AND due AND waiting AND retry_source=$5 ORDER BY retry_failed_at NULLS FIRST,updated_at,target_id LIMIT 1`, source).Scan(&id, &ready)
+	if err == nil && ready {
+		item, found, _, err := w.checkQueueCandidate(ctx, subject, id, probe)
+		return item, found, err
+	}
+	if !errors.Is(err, sql.ErrNoRows) || subject != "release" {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = nil
+		}
+		return queueItem{}, false, err
+	}
+	for {
+		id, ok := w.oldestBackfill(source)
+		if !ok {
+			return queueItem{}, false, nil
+		}
+		probe.backfill = id
+		item, found, _, err := w.checkQueueCandidate(ctx, subject, id, probe)
+		if err != nil || found {
+			return item, found, err
+		}
+		// 发行已不在候选里，例如对应被撤下或文件不在了。
+		w.forgetBackfills(id)
+	}
+}
+
+func (w *Worker) nextQueueItem(ctx context.Context, subject string) (queueItem, bool, error) {
 	for {
 		if len(w.candidates[subject]) == 0 {
-			ids, err := w.queueCandidateIDs(ctx, subject, excluded)
+			ids, err := w.queueCandidateIDs(ctx, subject)
 			if err != nil || len(ids) == 0 {
 				return queueItem{}, false, err
 			}
@@ -79,10 +135,7 @@ func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...
 		}
 		id := w.candidates[subject][0]
 		w.candidates[subject] = w.candidates[subject][1:]
-		if slices.Contains(excluded, id) {
-			continue
-		}
-		item, found, project, err := w.checkQueueCandidate(ctx, subject, id)
+		item, found, project, err := w.checkQueueCandidate(ctx, subject, id, nil)
 		if err != nil {
 			return queueItem{}, false, err
 		}
@@ -94,7 +147,7 @@ func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...
 				return queueItem{}, false, err
 			}
 			w.forgetEmptyQueues("fingerprint")
-			item, found, _, err = w.checkQueueCandidate(ctx, subject, id)
+			item, found, _, err = w.checkQueueCandidate(ctx, subject, id, nil)
 			if err != nil {
 				return queueItem{}, false, err
 			}
@@ -106,12 +159,11 @@ func (w *Worker) nextQueueItem(ctx context.Context, subject string, excluded ...
 	}
 }
 
-func (w *Worker) queueCandidateIDs(ctx context.Context, subject string, excluded []string) ([]string, error) {
-	mbPaused := subject == "plugin_release" && w.policy.Pause("musicbrainz") != nil
+func (w *Worker) queueCandidateIDs(ctx context.Context, subject string) ([]string, error) {
 	rows, err := w.db.QueryContext(ctx, queueCandidates("work.subject=$1")+`SELECT target_id FROM candidates
- WHERE stable AND due AND dependencies_ready AND NOT (target_id=ANY(coalesce($4::uuid[],'{}')))
+ WHERE stable AND due AND dependencies_ready
  ORDER BY rank,CASE WHEN rank=3 THEN queue_gap END DESC,
- CASE WHEN rank=4 THEN queue_artist_unlinked END DESC NULLS LAST,queue_added_at DESC NULLS LAST,target_id LIMIT $5`, subject, w.opts.Now(), mbPaused, excluded, pageSize)
+ CASE WHEN rank=4 THEN queue_artist_unlinked END DESC NULLS LAST,queue_added_at DESC NULLS LAST,target_id LIMIT $5`, append(w.candidateArgs(subject, w.opts.Now(), nil), pageSize)...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +179,13 @@ func (w *Worker) queueCandidateIDs(ctx context.Context, subject string, excluded
 	return ids, rows.Err()
 }
 
-func (w *Worker) checkQueueCandidate(ctx context.Context, subject, id string) (queueItem, bool, bool, error) {
+func (w *Worker) checkQueueCandidate(ctx context.Context, subject, id string, probe *queueProbe) (queueItem, bool, bool, error) {
 	item := queueItem{Subject: subject}
 	var project bool
-	err := w.queryQueueCandidates(ctx, subject, w.opts.Now(), `SELECT target_id,COALESCE(queue_release_id::text,''),
+	err := w.queryQueueCandidates(ctx, subject, probe, `SELECT target_id,COALESCE(queue_release_id::text,''),
  rank,COALESCE(generation,0),COALESCE(queue_identity,''),manual_requested_at,patrol_revision,
  CASE WHEN $1 IN ('release','fingerprint') THEN COALESCE(curation_release_file_digest(queue_release_id),'') ELSE '' END,
- coalesce(project_due,false) FROM candidates WHERE target_id=$4::uuid AND stable AND due AND dependencies_ready`, id).
+ coalesce(project_due,false) FROM candidates WHERE target_id=$5::uuid AND stable AND due AND dependencies_ready`, id).
 		Scan(&item.TargetID, &item.ReleaseID, &item.Rank, &item.Generation, &item.InputDigest, &item.ManualRequestedAt, &item.PatrolRevision, &item.Files, &project)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, false, false, nil
@@ -142,7 +194,7 @@ func (w *Worker) checkQueueCandidate(ctx context.Context, subject, id string) (q
 }
 
 func (w *Worker) queueCounts(ctx context.Context, subject string) (remaining, ready, stable int64, err error) {
-	err = w.queryQueueCandidates(ctx, subject, w.opts.Now(), `SELECT count(*),count(*) FILTER (WHERE stable AND due AND dependencies_ready),count(*) FILTER (WHERE stable) FROM candidates`).Scan(&remaining, &ready, &stable)
+	err = w.queryQueueCandidates(ctx, subject, nil, `SELECT count(*),count(*) FILTER (WHERE stable AND due AND dependencies_ready),count(*) FILTER (WHERE stable) FROM candidates`).Scan(&remaining, &ready, &stable)
 	return
 }
 

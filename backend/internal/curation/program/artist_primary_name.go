@@ -37,7 +37,7 @@ func (w *Worker) fillArtistPrimaryName(ctx context.Context, artist string, link 
 		return nil
 	}
 	if err != nil {
-		return sourceFailure(ctx, link.Source, err)
+		return err
 	}
 	name = strings.TrimSpace(name)
 	if !strings.EqualFold(id, link.ExternalID) || name == "" {

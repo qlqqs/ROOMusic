@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/plugins/runtime"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"golang.org/x/net/http/httpguts"
 )
@@ -28,7 +29,7 @@ func (p *Source) initEndpoints() {
 		}
 		interval := time.Duration(up.MinIntervalMS) * time.Millisecond
 		d := sources.Declaration{ID: "plugin:" + p.Manifest.ID + "." + up.ID + "." + p.SHA256, MinInterval: interval}
-		opts := sources.Options{DataDirectory: filepath.Dir(p.store.dir), Logger: p.store.logger, Limiter: sources.NewLimiter(interval, nil, nil), MockHost: sources.NewMockHost(p.store.mock)}
+		opts := sources.Options{DataDirectory: filepath.Dir(p.store.dir), Logger: p.store.logger, Limiter: sources.NewLimiter(interval, nil, nil), MockHost: sources.NewMockHost(p.store.mock), QueueSource: "plugin:" + p.Manifest.ID}
 		p.upstreams[up.ID] = &endpoint{up, address, sources.NewRequester(d, opts)}
 	}
 }
@@ -59,6 +60,8 @@ func (p *Source) fetch(ctx context.Context, b []byte) []byte {
 	if f.Accept == "" {
 		f.Accept = "application/json"
 	}
+	// 来源的限速间隔不占插件的执行时限。
+	ctx = sources.WithLimiterWait(ctx, func() func() { return runtime.PauseClock(ctx) })
 	res, err := p.get(ctx, ep, f.Path, f.Query, f.Accept)
 	if err != nil {
 		return []byte(`{"error":"upstream_unavailable"}`)
