@@ -52,10 +52,6 @@ func RefreshTrackVisibility(ctx context.Context, tx *sql.Tx, ids []string) error
 	if err != nil {
 		return err
 	}
-	for _, id := range pending {
-		if _, err = Apply(ctx, tx, state, "track", id); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err = Apply(ctx, tx, state, "track", pending)
+	return err
 }

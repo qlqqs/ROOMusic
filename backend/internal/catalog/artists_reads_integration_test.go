@@ -429,7 +429,11 @@ func TestPostgreSQLArtistReadFilenameInferredArtist(t *testing.T) {
 			"track_number": "default_fallback", "disc_number": "default_fallback",
 		},
 	}
-	if err := ingest.StageObservation(ctx, f.database, scanID, f.rootID, observation); err != nil {
+	staged, err := ingest.EncodeObservation(f.rootID, observation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ingest.NewObservationStager(scanID, f.rootID).Write(ctx, f.database, staged); err != nil {
 		t.Fatal(err)
 	}
 	plan, err := ingest.PlanStagedRoot(ctx, f.database, scanID, f.rootID, ingest.PlanOptions{WalkComplete: true, Fingerprinter: filenameArtistFingerprinter{}})

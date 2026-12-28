@@ -131,8 +131,8 @@ func TestPostgreSQLRefreshTracksMatchesSingleAcrossChunks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	written, err := Apply(f.ctx, f.tx, s, "track", ids[0])
-	if err != nil || written {
+	written, err := Apply(f.ctx, f.tx, s, "track", ids[:1])
+	if err != nil || written != 0 {
 		t.Fatalf("完成marker不被Apply识别：%v %v", written, err)
 	}
 }

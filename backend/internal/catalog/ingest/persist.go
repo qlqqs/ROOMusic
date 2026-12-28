@@ -85,10 +85,8 @@ func persistCandidate(ctx context.Context, tx *sql.Tx, scanID, rootID string, in
 		if _, err = tx.ExecContext(ctx, "DELETE FROM release_attachments WHERE release_id=$1", releaseID); err != nil {
 			return savedCandidate{}, err
 		}
-		for _, file := range input.attachments {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO release_attachments(release_id,relative_path,kind,image_format,width,height) VALUES($1,$2,$3,$4,$5,$6)`, releaseID, file.RelativePath, file.Kind, nullableString(file.Format), nullablePositiveInt(file.Width), nullablePositiveInt(file.Height)); err != nil {
-				return savedCandidate{}, err
-			}
+		if err = insertAttachments(ctx, tx, releaseID, input.attachments); err != nil {
+			return savedCandidate{}, err
 		}
 	}
 	var mergeTargetID string
@@ -332,6 +330,23 @@ func releaseYear(candidate OrganizedCandidate) any {
 		}
 	}
 	return nil
+}
+
+func insertAttachments(ctx context.Context, tx Execer, releaseID string, files []Attachment) error {
+	if len(files) == 0 {
+		return nil
+	}
+	paths, kinds, formats := make([]string, len(files)), make([]string, len(files)), make([]*string, len(files))
+	widths, heights := make([]*int, len(files)), make([]*int, len(files))
+	for i, file := range files {
+		paths[i], kinds[i], formats[i] = file.RelativePath, file.Kind, nullableString(file.Format)
+		widths[i], heights[i] = nullablePositiveInt(file.Width), nullablePositiveInt(file.Height)
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO release_attachments(release_id,relative_path,kind,image_format,width,height)
+		SELECT $1::uuid,f.path,f.kind,f.format,f.width,f.height
+		FROM unnest($2::text[],$3::text[],$4::text[],$5::integer[],$6::integer[]) AS f(path,kind,format,width,height)`,
+		releaseID, paths, kinds, formats, widths, heights)
+	return err
 }
 
 func nullableString(value string) *string {

@@ -23,7 +23,7 @@ func (e *artistEvidenceStageExecutor) ExecContext(_ context.Context, query strin
 	if !strings.HasPrefix(query, "INSERT INTO scan_observations") {
 		return nil, errors.New("非预期写入")
 	}
-	e.payload = append([]byte(nil), args[4].([]byte)...)
+	e.payload = append([]byte(nil), args[4].([]string)[0]...)
 	return nil, nil
 }
 

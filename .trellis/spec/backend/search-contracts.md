@@ -48,9 +48,9 @@
 
 ### 同事务有界批量曲目刷新
 
-`searchindex.RefreshTracks(ctx, tx, ids)`只接收本事务已实际改变事实的曲目ID集合，调用者已持CATP。先规范ID大小写/去重/排序，一次读取目标state，再按128项处理全部chunk；每个ID只Touch一次input_revision，完整读取当前轨/六角色credit，复用单轨Apply的原造值、规范化与预算校验，同事务删除/写入搜索值、search_title、完成代次/revision及live_updated。空集合无操作，非法ID仍由参数`::uuid[]`拒绝，不能新增包依赖或放宽allowlist。所有chunk共用外部事务，后段错误/取消必须回滚前段及上层事实更新；不能把128当对象总上限。
+`searchindex.RefreshTracks(ctx, tx, ids)`只接收本事务已实际改变事实的曲目ID集合，调用者已持CATP。先规范ID大小写/去重/排序，一次读取目标state，再按128项处理全部chunk；每个ID只Touch一次input_revision，完整读取当前轨/六角色credit，与Apply共用同一套按块造值、规范化与预算校验，同事务删除/写入搜索值、search_title、完成代次/revision及live_updated。空集合无操作，非法ID仍由参数`::uuid[]`拒绝，不能新增包依赖或放宽allowlist。所有chunk共用外部事务，后段错误/取消必须回滚前段及上层事实更新；不能把128当对象总上限。
 
-艺人可信原文恢复只收集display实际改变的轨，按相同有界块更新tracks.artist，再调用此端口；未变更轨不Touch。单轨RefreshTrack/Apply合同不变，不用批接口复制另一套造值规则。必需测试：260项跨chunk与逐轨结果等价、重复ID只递增一次、六credit/多名顺序、missing/空/未知UUID/旧revision、封闭清单live_updated、后段失败与取消全事务回滚、graph130轨恢复而未变化轨revision不变。批量化减少往返不代表串行热计划或完整回填自动达标。
+艺人可信原文恢复只收集display实际改变的轨，按相同有界块更新tracks.artist，再调用此端口；未变更轨不Touch。单轨RefreshTrack与`Apply(…, ids)`都走同一条按块写入路径，不另立造值规则。必需测试：260项跨chunk与逐轨结果等价、重复ID只递增一次、六credit/多名顺序、missing/空/未知UUID/旧revision、封闭清单live_updated、后段失败与取消全事务回滚、graph130轨恢复而未变化轨revision不变。批量化减少往返不代表串行热计划或完整回填自动达标。
 
 ### 古典作品字段（⑧）
 

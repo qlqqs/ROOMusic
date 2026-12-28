@@ -8,7 +8,6 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
-	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 )
 
 var (
@@ -164,15 +163,12 @@ func finalizeScanFeedback(ctx context.Context, tx *sql.Tx, scanID, status string
 	state := "unavailable"
 	if !f.changes.Broken() && !f.invalid {
 		err := reportAttempt(ctx, tx, func() error {
-			summary, err := ingest.SummarizeScanChanges(ctx, tx, scanID)
-			if err != nil {
-				return err
-			}
+			summary := f.changes.Summary()
 			var diagnostics int64
-			if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM scan_diagnostics WHERE scan_run_id=$1::uuid", scanID).Scan(&diagnostics); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM scan_diagnostics WHERE scan_run_id=$1::uuid", scanID).Scan(&diagnostics); err != nil {
 				return err
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO scan_reports(scan_run_id,schema_version,finalized_at,files_counted,files_total,files_processed,count_complete,files_changed,waiting_for_write,
+			_, err := tx.ExecContext(ctx, `INSERT INTO scan_reports(scan_run_id,schema_version,finalized_at,files_counted,files_total,files_processed,count_complete,files_changed,waiting_for_write,
  albums_added,albums_updated,albums_missing,tracks_added,tracks_updated,tracks_missing,diagnostics_recorded,diagnostics_may_be_truncated,missing_reconciled)
  VALUES($1::uuid,1,NOW(),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`, scanID, f.progress.FilesCounted, f.progress.FilesTotal, f.progress.FilesProcessed,
 				f.progress.CountComplete, f.progress.FilesChanged, f.waitingFiles, summary.Albums.Added, summary.Albums.Updated, summary.Albums.Missing, summary.Tracks.Added, summary.Tracks.Updated, summary.Tracks.Missing,

@@ -156,7 +156,7 @@ C2 的 B3 已将治理实现移到 `catalog/governance`，其 `Store` 经 `NewSt
   待认领判定与推荐位于 `governance/claims.go`，认领预览与执行器位于 `governance/claim.go`，
   撤销与展示位于 `governance/claim_revert.go`，待认领读取位于 `governance/claim_read.go`。
 - `catalog/ingest` 拥有扫描观察合同、保守整理规则、扫描暂存表（`scan_observations`）、身份规划（曲目重绑定、Release 成员关系匹配）与 Release 图的扫描写入。
-  library 经 `ingest.StageObservation` 等函数写入暂存，规划需要读文件时通过 ingest 定义的窄端口
+  library 经 `ingest.ObservationStager` 等入口写入暂存，规划需要读文件时通过 ingest 定义的窄端口
   `ingest.Fingerprinter` 向 library 取值（library 在注册 root 内校验路径后调用 parser）。ingest 不导入 catalog 核心、library 或
   parser。library 经 ingest 公开合同完成扫描写入；ingest 的负向对账保留读取 `scan_runs.started_at` 的既有跨表查询，本次不改变。
   library 的读取侧仍通过 `catalog.SafeRelativeSourceRef` 等核心合同取值。M5 管理员报告另消费 `catalog.Store.ListScanAddedAlbums` 与 `catalog/governance.Store.LoadClaimHintsBatch` 的公开只读入口，共用library拥有的只读RR事务，不查询catalog/治理私表。

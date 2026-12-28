@@ -1,6 +1,9 @@
 package ingest
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 // 本轮读取失败、已有曲目需要原样保留的来源范围。
 const (
@@ -65,11 +68,23 @@ func HoldIncompleteDirectories(ctx context.Context, db Execer, scanID, rootID st
 	return err
 }
 
-// DiscardStagedSheet 撤回这张 sheet 本轮已暂存的虚拟轨；sheet 由调用方另行保住。
-func DiscardStagedSheet(ctx context.Context, db Execer, scanID, rootID, sheet string) error {
-	_, err := db.ExecContext(ctx, `DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2
- AND observation->>'cue_sheet_path'=$3`, scanID, rootID, sheet)
-	return err
+// DiscardStagedSheet 撤回这张 sheet 本轮已暂存的虚拟轨，返回删掉的相对路径；sheet 由调用方另行保住。
+func DiscardStagedSheet(ctx context.Context, db StagingDB, scanID, rootID, sheet string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2
+ AND observation->>'cue_sheet_path'=$3 RETURNING relative_path`, scanID, rootID, sheet)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var paths []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, rows.Err()
 }
 
 // RootHasPresentTracks 为扫描空根保护查询既有来源。
@@ -79,8 +94,14 @@ func RootHasPresentTracks(ctx context.Context, db queryer, rootID string) (bool,
 	return present, err
 }
 
+// DiscardedFile 是撤回一个变化文件的结果：删掉的暂存行所在范围与相对路径，以及新登记保住的来源数。
+type DiscardedFile struct {
+	Scopes, Paths []string
+	Held          int64
+}
+
 // DiscardChangedFile 同时保住物理来源和受影响的 CUE sheet，撤回本轮已暂存的观察和缓存。
-func DiscardChangedFile(ctx context.Context, db StagingDB, scanID, rootID, path string) ([]string, int64, error) {
+func DiscardChangedFile(ctx context.Context, db StagingDB, scanID, rootID, path string) (DiscardedFile, error) {
 	rows, err := db.QueryContext(ctx, `WITH sheets AS MATERIALIZED (
  SELECT observation->>'cue_sheet_path' AS path FROM scan_observations
  WHERE scan_run_id=$1 AND root_id=$2 AND fingerprint_path=$3 AND observation ? 'cue_sheet_path'
@@ -93,24 +114,26 @@ func DiscardChangedFile(ctx context.Context, db StagingDB, scanID, rootID, path 
  ), discarded AS (
  DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2 AND
  (fingerprint_path=$3 OR observation->>'cue_sheet_path' IN (SELECT path FROM sheets))
- RETURNING organization_scope
+ RETURNING organization_scope,relative_path
  ),cache AS (DELETE FROM library_parse_cache WHERE root_id=$2 AND relative_path=$3)
- SELECT DISTINCT organization_scope,(SELECT count(*) FROM held) FROM discarded
- UNION ALL SELECT NULL,(SELECT count(*) FROM held) WHERE NOT EXISTS (SELECT FROM discarded)`, scanID, rootID, path)
+ SELECT organization_scope,relative_path,(SELECT count(*) FROM held) FROM discarded
+ UNION ALL SELECT NULL,NULL,(SELECT count(*) FROM held) WHERE NOT EXISTS (SELECT FROM discarded)`, scanID, rootID, path)
 	if err != nil {
-		return nil, 0, err
+		return DiscardedFile{}, err
 	}
 	defer rows.Close()
-	var scopes []string
-	var held int64
+	var result DiscardedFile
 	for rows.Next() {
-		var scope *string
-		if err := rows.Scan(&scope, &held); err != nil {
-			return nil, 0, err
+		var scope, discarded *string
+		if err := rows.Scan(&scope, &discarded, &result.Held); err != nil {
+			return DiscardedFile{}, err
 		}
 		if scope != nil {
-			scopes = append(scopes, *scope)
+			result.Paths = append(result.Paths, *discarded)
+			if !slices.Contains(result.Scopes, *scope) {
+				result.Scopes = append(result.Scopes, *scope)
+			}
 		}
 	}
-	return scopes, held, rows.Err()
+	return result, rows.Err()
 }

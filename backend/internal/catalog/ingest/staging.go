@@ -2,10 +2,12 @@ package ingest
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -33,62 +35,195 @@ type queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-// StageObservation 把 observation 写入 scanID 中 rootID 的暂存表；同一相对路径再次暂存会覆盖，并清除该行
-// 已有的规划结果。调用方必须先校验 observation 里的相对路径与 CUE 引用是安全的（路径校验属于 library）。
-func StageObservation(ctx context.Context, database StagingDB, scanID, rootID string, observation SourceObservation) error {
-	scope := OrganizationScope(observation)
+// StagedObservation 是编码好、等待写入暂存表的一条观察。
+type StagedObservation struct {
+	scope, path, identity string
+	// artwork 只含内嵌封面的字段，没有封面时为空；是否并入 payload 在写入时决定。
+	payload, artwork             string
+	artworkKey                   artworkKey
+	fingerprintPath, fingerprint *string
+	size                         *int64
+	modifiedAt, createdAt        *time.Time
+	cueIndex, cueEnd             *int
+}
+
+// Bytes 是待写入载荷的字节数，供调用方限制一批的大小。
+func (o StagedObservation) Bytes() int { return len(o.payload) + len(o.artwork) }
+
+var errStagedObservationTooLarge = errors.New("staged observation exceeds bound")
+
+// EncodeObservation 编码一条观察。调用方必须先校验 observation 里的相对路径与 CUE 引用是安全的（路径校验属于 library）。
+func EncodeObservation(rootID string, observation SourceObservation) (StagedObservation, error) {
 	observation.ArtworkScope = artworkScope(observation)
-	// 同一个 artworkScope 只保留第一份内嵌封面（含延迟读取）。
-	if len(observation.Artwork) > 0 || observation.ArtworkDeferred {
-		var alreadyStaged bool
-		// 封面范围包含标签文本。索引用固定长度摘要，查重时再比较完整范围。
-		if err := database.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM scan_observations WHERE scan_run_id=$1::uuid AND root_id=$2::uuid
-			AND organization_scope=$3 AND md5(observation->>'artwork_scope')=md5($4)
-			AND observation->>'artwork_scope'=$4
-			AND (observation ? 'artwork' OR observation ? 'artwork_deferred'))`, scanID, rootID, scope, observation.ArtworkScope).Scan(&alreadyStaged); err != nil {
-			return err
-		}
-		if alreadyStaged {
-			observation.Artwork = nil
-			observation.ArtworkMIME = ""
-			observation.ArtworkDeferred = false
-			observation.ArtworkRelativePath = ""
-		}
-	}
-	payload, err := json.Marshal(observation)
-	if err != nil {
-		return fmt.Errorf("marshal staged observation: %w", err)
-	}
-	if len(payload) > maxStagedObservationBytes {
-		return errors.New("staged observation exceeds bound")
+	staged := StagedObservation{
+		scope: OrganizationScope(observation), path: observation.RelativePath,
+		identity:    SourceIdentityForObservation(rootID, observation),
+		fingerprint: nullableString(observation.ContentFingerprint),
+		cueIndex:    nullableCueFrame(observation.CueIndexFrames, observation.CueIndexPresent),
+		cueEnd:      nullableCueFrame(observation.CueEndFrames, observation.CueEndPresent),
 	}
 	// 指纹依据：物理轨取自身文件，CUE 虚拟轨取父文件。没有文件状态时大小与修改时间都记为空。
 	fingerprintPath := NormalizedPath(observation.RelativePath)
 	if isCueObservation(observation) {
 		fingerprintPath = cueParentPath(observation)
 	}
-	var size, modifiedAt, createdAt any
+	staged.fingerprintPath = nullableString(fingerprintPath)
 	if !observation.SourceModifiedAt.IsZero() {
-		size = observation.SourceSize
+		staged.size = &observation.SourceSize
 		// PostgreSQL 的时间精度是微秒；先截断，之后与曲目表里的已存值才能按相等比较。
-		modifiedAt = observation.SourceModifiedAt.UTC().Truncate(time.Microsecond)
+		modified := observation.SourceModifiedAt.UTC().Truncate(time.Microsecond)
+		staged.modifiedAt = &modified
 	}
 	if !observation.SourceCreatedAt.IsZero() {
-		createdAt = observation.SourceCreatedAt.UTC().Truncate(time.Microsecond)
+		created := observation.SourceCreatedAt.UTC().Truncate(time.Microsecond)
+		staged.createdAt = &created
 	}
-	_, err = database.ExecContext(ctx, `INSERT INTO scan_observations(scan_run_id,root_id,organization_scope,relative_path,observation,
+	if len(observation.Artwork) > 0 || observation.ArtworkDeferred {
+		// 字段名与 SourceObservation 一致，并入载荷后与直接编码整条观察相同。
+		artwork, err := json.Marshal(struct {
+			Artwork             []byte `json:"artwork,omitempty"`
+			ArtworkDeferred     bool   `json:"artwork_deferred,omitempty"`
+			ArtworkMIME         string `json:"artwork_mime,omitempty"`
+			ArtworkRelativePath string `json:"artwork_relative_path,omitempty"`
+		}{observation.Artwork, observation.ArtworkDeferred, observation.ArtworkMIME, observation.ArtworkRelativePath})
+		if err != nil {
+			return StagedObservation{}, fmt.Errorf("marshal staged artwork: %w", err)
+		}
+		staged.artwork = string(artwork)
+		staged.artworkKey = sha256.Sum256([]byte(staged.scope + "\x00" + observation.ArtworkScope))
+		observation.Artwork, observation.ArtworkMIME = nil, ""
+		observation.ArtworkDeferred, observation.ArtworkRelativePath = false, ""
+	}
+	payload, err := json.Marshal(observation)
+	if err != nil {
+		return StagedObservation{}, fmt.Errorf("marshal staged observation: %w", err)
+	}
+	if len(payload) > maxStagedObservationBytes {
+		return StagedObservation{}, errStagedObservationTooLarge
+	}
+	staged.payload = string(payload)
+	return staged, nil
+}
+
+// artworkKey 是整理范围与封面范围的摘要。
+type artworkKey [sha256.Size]byte
+
+// ObservationStager 成批写入一次扫描中一个根的暂存观察，并记住哪些封面范围已经留下内嵌封面。
+// 同一范围只保留第一份（含延迟读取）。暂存行被删除后调用 Forget，写入所在的事务没有提交时调用 Rollback，
+// 登记才与暂存表一致。
+type ObservationStager struct {
+	scanID, rootID string
+	claimed        map[artworkKey]struct{}
+	holders        map[string]artworkKey
+	undo           []artworkHolder
+}
+
+// artworkHolder 是一条路径在改动前占用的封面范围；held 为假表示没有占用。
+type artworkHolder struct {
+	path string
+	key  artworkKey
+	held bool
+}
+
+func NewObservationStager(scanID, rootID string) *ObservationStager {
+	return &ObservationStager{scanID: scanID, rootID: rootID,
+		claimed: make(map[artworkKey]struct{}), holders: make(map[string]artworkKey)}
+}
+
+// Write 在调用方的事务里按次序写入；同一相对路径再次暂存会覆盖，并清除该行已有的规划结果。
+func (s *ObservationStager) Write(ctx context.Context, database Execer, observations ...StagedObservation) error {
+	s.undo = s.undo[:0]
+	// 一条语句不能两次改写同一行，路径重复时从重复处另起一条。
+	seen := make(map[string]struct{}, len(observations))
+	start := 0
+	for i, observation := range observations {
+		if _, repeated := seen[observation.path]; repeated {
+			if err := s.write(ctx, database, observations[start:i]); err != nil {
+				return err
+			}
+			clear(seen)
+			start = i
+		}
+		seen[observation.path] = struct{}{}
+	}
+	return s.write(ctx, database, observations[start:])
+}
+
+func (s *ObservationStager) write(ctx context.Context, database Execer, observations []StagedObservation) error {
+	if len(observations) == 0 {
+		return nil
+	}
+	n := len(observations)
+	scopes, paths, payloads, identities := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
+	artworks, fingerprintPaths, fingerprints := make([]*string, n), make([]*string, n), make([]*string, n)
+	sizes, modifiedAt, createdAt := make([]*int64, n), make([]*time.Time, n), make([]*time.Time, n)
+	cueIndexes, cueEnds := make([]*int, n), make([]*int, n)
+	for i, o := range observations {
+		scopes[i], paths[i], payloads[i], identities[i] = o.scope, o.path, o.payload, o.identity
+		fingerprintPaths[i], fingerprints[i] = o.fingerprintPath, o.fingerprint
+		sizes[i], modifiedAt[i], createdAt[i] = o.size, o.modifiedAt, o.createdAt
+		cueIndexes[i], cueEnds[i] = o.cueIndex, o.cueEnd
+		if s.claimArtwork(o) {
+			if o.Bytes() > maxStagedObservationBytes {
+				return errStagedObservationTooLarge
+			}
+			artworks[i] = &observations[i].artwork
+		}
+	}
+	_, err := database.ExecContext(ctx, `INSERT INTO scan_observations(scan_run_id,root_id,organization_scope,relative_path,observation,
 			source_identity,fingerprint_path,source_size,source_modified_at,source_created_at,content_fingerprint,cue_index_frames,cue_end_frames)
-		VALUES($1::uuid,$2::uuid,$3,$4,$5::jsonb,$6,$7,$8,$9,$10,$11,$12,$13)
+		SELECT $1::uuid,$2::uuid,o.scope,o.path,o.payload::jsonb||COALESCE(o.artwork::jsonb,'{}'::jsonb),
+			o.identity,o.fingerprint_path,o.size,o.modified_at,o.created_at,o.fingerprint,o.cue_index,o.cue_end
+		FROM unnest($3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::bigint[],$10::timestamptz[],$11::timestamptz[],
+			$12::text[],$13::integer[],$14::integer[])
+			AS o(scope,path,payload,artwork,identity,fingerprint_path,size,modified_at,created_at,fingerprint,cue_index,cue_end)
 		ON CONFLICT(scan_run_id,root_id,relative_path) DO UPDATE SET organization_scope=EXCLUDED.organization_scope,observation=EXCLUDED.observation,
 			source_identity=EXCLUDED.source_identity,fingerprint_path=EXCLUDED.fingerprint_path,source_size=EXCLUDED.source_size,
 			source_modified_at=EXCLUDED.source_modified_at,source_created_at=EXCLUDED.source_created_at,content_fingerprint=EXCLUDED.content_fingerprint,
 			cue_index_frames=EXCLUDED.cue_index_frames,cue_end_frames=EXCLUDED.cue_end_frames,
 			candidate_key=NULL,matched_track_id=NULL,planned_track_id=NULL,planned_release_id=NULL,previous_release_id=NULL,content_changed=FALSE,withheld=FALSE,planned=FALSE,observed_at=NOW()`,
-		scanID, rootID, scope, observation.RelativePath, payload,
-		SourceIdentityForObservation(rootID, observation), nullableString(fingerprintPath), size, modifiedAt, createdAt,
-		nullableString(observation.ContentFingerprint), nullableCueFrame(observation.CueIndexFrames, observation.CueIndexPresent), nullableCueFrame(observation.CueEndFrames, observation.CueEndPresent))
+		s.scanID, s.rootID, scopes, paths, payloads, artworks, identities, fingerprintPaths, sizes, modifiedAt, createdAt,
+		fingerprints, cueIndexes, cueEnds)
 	return err
+}
+
+// claimArtwork 登记一条观察将写成的样子，返回是否保留它的内嵌封面。
+func (s *ObservationStager) claimArtwork(o StagedObservation) bool {
+	_, taken := s.claimed[o.artworkKey]
+	keep := o.artwork != "" && !taken
+	previous, held := s.holders[o.path]
+	if keep || held {
+		s.undo = append(s.undo, artworkHolder{o.path, previous, held})
+		s.setHolder(artworkHolder{o.path, o.artworkKey, keep})
+	}
+	return keep
+}
+
+// setHolder 覆盖一条路径的登记；原先占用的范围随旧行一起空出。
+func (s *ObservationStager) setHolder(holder artworkHolder) {
+	if previous, held := s.holders[holder.path]; held {
+		delete(s.holders, holder.path)
+		delete(s.claimed, previous)
+	}
+	if holder.held {
+		s.holders[holder.path] = holder.key
+		s.claimed[holder.key] = struct{}{}
+	}
+}
+
+// Rollback 撤回最近一次 Write 的封面登记。
+func (s *ObservationStager) Rollback() {
+	for _, previous := range slices.Backward(s.undo) {
+		s.setHolder(previous)
+	}
+	s.undo = s.undo[:0]
+}
+
+// Forget 在暂存行删除后空出它们占用的封面范围。
+func (s *ObservationStager) Forget(paths []string) {
+	for _, path := range paths {
+		s.setHolder(artworkHolder{path: path})
+	}
 }
 
 // StagedScopes 返回 rootID 在本次扫描中 organization_scope 大于 after 的下一页待写入 scope（升序，页大小有界）。

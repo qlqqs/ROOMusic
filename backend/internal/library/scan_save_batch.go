@@ -166,7 +166,8 @@ func (s *candidateSaver) prepareScope(ctx context.Context, scope string, increme
 		}
 		group.Keys = append(group.Keys, ingest.CandidateIdentity(s.root.ID, c.Anchor))
 	}
-	directories := map[string]attachmentDirectory{}
+	s.root.files = newScopeFiles()
+	defer func() { s.root.files = nil }()
 	for _, c := range candidates {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -176,7 +177,7 @@ func (s *candidateSaver) prepareScope(ctx context.Context, scope string, increme
 				return err
 			}
 		}
-		prepared, err := s.prepare(ctx, c, directories, incremental)
+		prepared, err := s.prepare(ctx, c, incremental)
 		if err != nil {
 			s.candidateFailed(ctx, c, err)
 			continue
@@ -189,9 +190,9 @@ func (s *candidateSaver) prepareScope(ctx context.Context, scope string, increme
 	return nil
 }
 
-func (s *candidateSaver) prepare(ctx context.Context, c ingest.OrganizedCandidate, cache map[string]attachmentDirectory, incremental bool) (*preparedCandidate, error) {
+func (s *candidateSaver) prepare(ctx context.Context, c ingest.OrganizedCandidate, incremental bool) (*preparedCandidate, error) {
 	s.feedback.checkCandidate(s.root, c)
-	directory := candidateAttachments(s.root, c, cache)
+	directory := candidateAttachments(s.root, c)
 	signature, signErr := signatureWithAttachments(s.root, c, directory)
 	p := preparedCandidate{key: ingest.CandidateIdentity(s.root.ID, c.Anchor)}
 	if signErr == nil {
@@ -214,7 +215,7 @@ func (s *candidateSaver) prepare(ctx context.Context, c ingest.OrganizedCandidat
 	for _, d := range diagnostics {
 		s.remember(s.service.recordDiagnosticWith(ctx, s.executor, s.scanID, d.RelativePath, d.Kind, d.Message), false)
 	}
-	attachments, err := directory.read(s.root)
+	attachments, err := s.root.readAttachments(directory)
 	if err != nil {
 		p.signature = ""
 		s.remember(s.service.recordDiagnosticWith(ctx, s.executor, s.scanID, c.Anchor.Scope, "attachment_unreadable", "无法读取专辑附属文件"), false)

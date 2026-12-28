@@ -147,7 +147,7 @@ autovacuum 阈值是存储参数，不在上述禁令内，可以在迁移里按
 
 扫描保存按曲目或按候选执行的语句，凡引用 `scan_observations`，必须走它的现有索引（主键、`(scan_run_id,root_id,relative_path)`、`(scan_run_id,root_id,organization_scope,relative_path)`、`(scan_run_id,root_id,fingerprint_path)`、`(scan_run_id,root_id,candidate_key)`）。按 `planned_track_id`、`planned_release_id` 等无索引列关联时，暂存表一大，子计划的估算成本就超过 `jit_above_cost`，即使子计划实际不执行，每次执行也要编译 JIT。10 万首曲库再全量扫描时，腾位语句因此平均 5.86 ms × 约 10 万次（合计 586 秒），删空碟语句 10.99 ms × 约 8000 次；首次扫描同一语句约 0.01 ms。写入路径通过以下方式限制扫描范围：
 
-- 候选内先按来源身份唯一索引一次查出需要腾位的持有者，只有存在冲突时才执行带暂存表判断的更新。必须先为全部目标腾位，再写新建和沿用的曲目，以支持同一候选内互换文件名。
+- 候选内先按来源身份唯一索引一次查出需要腾位的持有者，只有存在冲突时才执行更新；仍会沿用的持有者由一次未关联的子查询整组取出，不逐个持有者扫描暂存表。必须先为全部目标腾位，再写新建和沿用的曲目，以支持同一候选内互换文件名。
 - 能由规划不变式推出的范围，补上带索引的条件（删空碟语句加 `candidate_key`：`planned_release_id` 只写在获胜候选自己的暂存行上）。
 - 不为此新增暂存表索引；新增逐条语句时，用实际规模的 `EXPLAIN` 确认计划走索引、总成本低于 `jit_above_cost`。
 
@@ -213,9 +213,9 @@ M3、扫描、用户写入、治理意图、个人数据、扫描事实和稳定
 
 **扫描保存批例外（2026-12-07，qlqq 批准）**：`ingest.BeginCandidateBatch` 的批事务内 `SET LOCAL synchronous_commit = off`。预写日志按顺序落盘，之后任何同步提交（终态、人工写入）落盘时，之前的异步批也已落盘，所以不会有持久化的行引用丢失的批；崩溃最多丢最后约 3×`wal_writer_delay` 内提交的批，这些批的候选状态与目录签名尚未发布（终态事务同步提交），下次扫描按未见文件重写。集成测试 `TestPostgreSQLScanBatchSynchronousCommitScope` 用默认值为 `on` 的连接池核对批内 `off`、批外恢复。
 
-**扫描读取阶段逐文件写入例外（2026-12-08）**。`library.stageFileObservation` 和 `parseCache.write` 共用 `library.withAsyncCommit`。该函数开启短事务，先执行 `SET LOCAL synchronous_commit = off`，写入后提交。暂存的封面查重 `EXISTS` 与 upsert 共用同一事务。`scan_observations` 为 `UNLOGGED`，但新增观察时的外键检查会锁定持久表 `scan_runs` 与 `library_roots` 的父行并写 WAL，所以仍需异步提交。中断扫描恢复时清除暂存。解析缓存可从源文件重建，命中时核对文件大小、修改时间和解析器版本。断电最多丢失最近约 3 倍 `wal_writer_delay` 窗口内提交的缓存行，下次扫描重新解析。
+**扫描读取阶段攒批写入例外（2026-12-08，2026-12-28 改为攒批）**。暂存和解析缓存共用 `library.scanWriteBatch`，经 `library.withAsyncCommit` 开启短事务，先执行 `SET LOCAL synchronous_commit = off`，一条语句写入整批后提交。`scan_observations` 为 `UNLOGGED`，但新增观察时的外键检查会锁定持久表 `scan_runs` 与 `library_roots` 的父行并写 WAL，所以仍需异步提交。中断扫描恢复时清除暂存。解析缓存可从源文件重建，命中时核对文件大小、修改时间和解析器版本。断电最多丢失最近约 3 倍 `wal_writer_delay` 窗口内提交的缓存行，下次扫描重新解析。
 
-任一步失败均回滚可用的事务。暂存失败交给 `pipeline.stage` 按原流程处理，缓存失败记录 `cache.warn("write")`，缓存提交成功才计数并更新内存。`flushSeen` 和 `cleanup` 沿用同步提交。集成测试使用默认值为 `on` 的连接池，核对逐文件暂存与解析缓存 upsert 的事务内为 `off`，并核对同一连接在提交或回滚并回池后重新借用时恢复为 `on`。
+任一步失败均回滚可用的事务，再按原次序逐条重写。单条暂存失败交给 `pipeline.settleStaged`，单条缓存失败记录 `cache.warn("write")`，缓存提交成功才计数并更新内存。`flushSeen` 和 `cleanup` 沿用同步提交。集成测试使用默认值为 `on` 的连接池，核对暂存与解析缓存 upsert 的事务内为 `off`，并核对同一连接在提交或回滚并回池后重新借用时恢复为 `on`。
 
 **扫描非终态进度例外（2026-12-08）**。`scanFeedback.writeProgress` 复用 `library.withAsyncCommit`，只更新运行中的扫描展示快照，范围包括计数、读标签、整理、保存和写入终态前的最后一次快照。按既有频率刷新，提交后即可见。崩溃可能丢失最近的展示进度，恢复流程会把中断扫描标为未完成。终态、扫描中断记录、诊断、目录签名发布、缺失对账、人工与管家写入继续同步提交。集成测试为扫描连接设置默认值 `on`，用触发器核对非终态进度事务内为 `off`、终态及上述关键写入为 `on`，并核对同一连接提交或回滚后恢复为 `on`。
 

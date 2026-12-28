@@ -327,7 +327,7 @@ func TestPostgreSQLScanInterruptionOnlyUpdatesTarget(t *testing.T) {
 
 func stageScanInterruptionFixture(ctx context.Context, database ingest.StagingDB, scanID, rootID string) error {
 	observation := ingest.SourceObservation{RelativePath: "Album/01.flac", Directory: "Album"}
-	if err := ingest.StageObservation(ctx, database, scanID, rootID, observation); err != nil {
+	if err := stageObservation(ctx, database, scanID, rootID, observation); err != nil {
 		return err
 	}
 	return ingest.HoldSource(ctx, database, scanID, rootID, ingest.HeldFile, "Album/02.flac")
@@ -429,7 +429,7 @@ func TestPostgreSQLClearTerminalStagingPreservesRunningScan(t *testing.T) {
 	heldOnlyID := insertRunningScan(t, fixture)
 	directoryExec(t, fixture, `UPDATE scan_runs SET status='incomplete',finished_at=NOW() WHERE id IN ($1,$2)`, observationOnlyID, heldOnlyID)
 	directoryOK(t, stageScanInterruptionFixture(ctx, fixture.database, runningID, root.ID))
-	directoryOK(t, ingest.StageObservation(ctx, fixture.database, observationOnlyID, root.ID, ingest.SourceObservation{
+	directoryOK(t, stageObservation(ctx, fixture.database, observationOnlyID, root.ID, ingest.SourceObservation{
 		RelativePath: "Album/01.flac", Directory: "Album",
 	}))
 	directoryOK(t, ingest.HoldSource(ctx, fixture.database, heldOnlyID, root.ID, ingest.HeldFile, "Album/02.flac"))

@@ -530,7 +530,6 @@ var apiEnums = map[string]enumEntry{
 			enumAssigned{pkg: "catalog", field: "Field", typ: "SearchMatch"},
 			enumAssigned{pkg: "catalog", field: "Field", receiver: `^match$`},
 		},
-		covered: map[string]string{"catalog/internal/searchindex.loadValues: field": "从索引行读回的字段名，由 appendValue 的第 2 个参数补上"},
 	},
 
 	// ---- 系统 ----
