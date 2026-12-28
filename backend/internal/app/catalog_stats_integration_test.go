@@ -1,13 +1,20 @@
 package app
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	catalogapi "github.com/qlqq/roomusic/backend/internal/catalog/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/platform/config"
 )
 
 func TestPostgreSQLCatalogStats(t *testing.T) {
@@ -114,4 +121,52 @@ func TestPostgreSQLCatalogStats(t *testing.T) {
 	if preparing.Albums != stats.Albums || preparing.Tracks != stats.Tracks {
 		t.Fatalf("preparing artist catalog lost album/track counts: %+v", preparing)
 	}
+}
+
+// catalogStatsProbe 数出整库统计的执行次数。只提供查询，不提供事务，快照里的语句也经过它。
+type catalogStatsProbe struct {
+	catalog.Queryer
+	calls atomic.Int32
+}
+
+func (p *catalogStatsProbe) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if strings.Contains(query, "visible_releases AS MATERIALIZED") {
+		p.calls.Add(1)
+	}
+	return p.Queryer.QueryRowContext(ctx, query, args...)
+}
+
+func TestPostgreSQLCatalogStatsSharedByAPIAndDiagnostics(t *testing.T) {
+	fixture := newArtistSamples(t)
+	fixture.publish()
+	a := fixture.app
+	probe := &catalogStatsProbe{Queryer: a.database}
+	store := catalog.NewStore(probe)
+	mux := http.NewServeMux()
+	catalogapi.New(a.database, identity.NewGuard(a.database, false, a.origin), a.dataDirectory, nil, catalogapi.WithStore(store)).Register(mux)
+	a.handler = mux
+	diagnostics := newDiagnostics(a.database, config.Server{}, nil, store, options{})
+	read := func(name string, tracks int64, calls int32) {
+		t.Helper()
+		for range 2 {
+			response := a.request(t, http.MethodGet, "/api/v1/catalog/stats", nil, &fixture.admin, nil)
+			var stats catalog.CatalogStats
+			if err := json.Unmarshal(response.Body.Bytes(), &stats); err != nil || response.Code != http.StatusOK || stats.Tracks != tracks {
+				t.Fatalf("%s：接口 HTTP %d %s，期望 %d 首，错误 %v", name, response.Code, response.Body, tracks, err)
+			}
+			if got := response.Header().Values("Cache-Control"); !slices.Equal(got, []string{"no-store"}) {
+				t.Errorf("%s：Cache-Control 为 %v", name, got)
+			}
+			got, err := diagnostics.CatalogStats(t.Context())
+			if stats, ok := got.(catalog.CatalogStats); err != nil || !ok || stats.Tracks != tracks {
+				t.Fatalf("%s：诊断统计 %+v，期望 %d 首，错误 %v", name, got, tracks, err)
+			}
+		}
+		if got := probe.calls.Load(); got != calls {
+			t.Errorf("%s：共执行 %d 次整库统计，期望 %d 次", name, got, calls)
+		}
+	}
+	read("首次读取", 5, 1)
+	mustExec(t, a, `UPDATE tracks SET source_status='missing' WHERE id=$1`, fixture.releases[0].trackIDs[0])
+	read("目录写入后", 4, 2)
 }
