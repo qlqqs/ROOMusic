@@ -17,7 +17,8 @@ import (
 
 const FillVerifyVersion = 7
 
-const correctionNeedsVerify = `status='done' AND run_id IS NULL AND redo_requested_at IS NULL AND verify_version<$1`
+// 文字变了的不论状态都要复核；规则升级只复核做完且没有重做请求的。
+const correctionNeedsVerify = `run_id IS NULL AND (verify_version=0 OR status='done' AND redo_requested_at IS NULL AND verify_version<$1)`
 
 // ReverifyCorrections 用保存的建议核对旧范围，一直处理到没有需要复核的为止，每个范围各自提交。
 // 批量改标签后几百个范围同时等复核，按轮分批会让旧值长时间不显示。

@@ -264,7 +264,7 @@ func carryCorrectionAnswers(ctx context.Context, tx *sql.Tx, item FillItem, answ
 	return answers, nil
 }
 
-// asked 非空表示本地复核只沿用了部分答案：写入沿用的值，范围带着操作和结果回到等待，由模型再问一次。
+// asked 非空表示本地复核只沿用了部分答案：写入沿用的值，已完成的范围带着操作和结果回到等待，由模型再问一次。
 type correctionCompletion struct {
 	actor, batch, model, operationKey, previousOwner  string
 	compare, modelAttempt, requestRedo, sourceChanged bool
@@ -349,11 +349,12 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 	if err != nil {
 		return nil, err
 	}
-	// 要求重做与回到等待都从零计次，否则下一次失败就搁置。
-	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status=CASE WHEN $8 THEN 'waiting' ELSE 'done' END,
- attempts=CASE WHEN $7 OR $8 THEN 0 WHEN $2 THEN least(3,attempts+1) ELSE attempts END,result=$3,model=$4,operation_id=nullif($5,'')::uuid,verify_version=$6,
+	// 模型答完一次，提问就还清了。本地复核不替代提问：等待中的仍等待，已完成的只在还有格要问时回到等待。
+	// 等待行上的请求时间专指单张手动重试，由已完成转为等待时置空。要求重做与回到等待都从零计次，否则下一次失败就搁置。
+	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status=CASE WHEN NOT $2 AND (status='waiting' OR $8) THEN 'waiting' ELSE 'done' END,
+ attempts=CASE WHEN $2 THEN least(3,attempts+1) WHEN $7 OR $8 THEN 0 ELSE attempts END,result=$3,model=$4,operation_id=nullif($5,'')::uuid,verify_version=$6,
  finished_at=CASE WHEN $2 THEN now() ELSE finished_at END,run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,
- redo_requested_at=CASE WHEN $7 THEN now() END
+ redo_requested_at=CASE WHEN $2 THEN NULL WHEN status='waiting' THEN redo_requested_at WHEN $8 THEN NULL WHEN $7 THEN coalesce(redo_requested_at,now()) ELSE redo_requested_at END
  WHERE directory_key=$1`, item.ID, completion.modelAttempt, raw, completion.model, owner, FillVerifyVersion, completion.requestRedo, completion.asked != nil)
 	if err != nil {
 		return nil, err

@@ -285,9 +285,11 @@ func (w *Writer) RefreshStaleSubmissions(ctx context.Context, conversation strin
 			continue
 		}
 		if p.Kind == "local_cleanup" {
-			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE id=$1`, p.ID)
+			var members []string
+			members, err = modelStrings(tx.QueryContext(ctx, `WITH closed AS (UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now()
+ WHERE id=$1 RETURNING member_release_ids) SELECT jsonb_array_elements_text(member_release_ids) FROM closed`, p.ID))
 			if err == nil {
-				err = ProjectLocalItems(ctx, tx, []string{p.TargetID}, nil)
+				err = ProjectLocalItems(ctx, tx, members, nil)
 			}
 		} else {
 			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='waiting_model',conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now() WHERE id=$1`, p.ID)

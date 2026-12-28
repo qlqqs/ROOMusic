@@ -411,16 +411,52 @@ func (data *localScopeData) build(groups [][]string, ids []string, explicit bool
 }
 
 func ProjectLocalItems(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) error {
-
-	scopes, err := localScopes(ctx, tx, ids, entries)
+	data, err := readLocalScopeData(ctx, tx, ids, entries)
 	if err != nil {
 		return err
 	}
-	return projectLocalScopes(ctx, tx, ids, scopes)
+	return projectLocalScopes(ctx, tx, ids, data)
 }
 
-func projectLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, scopes []localAlbum) error {
-	var err error
+// $1 是发行编号。
+const openLocalItems = `kind='local_cleanup' AND status<>'resolved' AND (target_id=ANY($1::uuid[]) OR member_release_ids ?| $1::uuid[]::text[])`
+
+// expandLocalScopes 计算 ids 所在的归组范围，再把被牵动的未结束归组项的成员补进来重算，直到成员不再增加。
+// 这些项随后会让位，移走一张时留下的成员要在同一次投影里重新提出，它们自己不会再被投影到。
+func expandLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, data *localScopeData) ([]string, []localAlbum, error) {
+	for {
+		scopes := data.scopes(ids, false)
+		known := slices.Clone(ids)
+		for _, a := range scopes {
+			for _, id := range a.ReleaseIDs {
+				known = appendOnce(known, id)
+			}
+		}
+		stored, err := modelStrings(tx.QueryContext(ctx, `SELECT DISTINCT jsonb_array_elements_text(member_release_ids) FROM curation_pending_items WHERE `+openLocalItems, known))
+		if err != nil {
+			return nil, nil, err
+		}
+		added := false
+		for _, id := range stored {
+			if !slices.Contains(known, id) {
+				known, added = append(known, id), true
+			}
+		}
+		if !added {
+			return known, scopes, nil
+		}
+		ids = known
+		if data, err = readLocalScopeData(ctx, tx, ids, data.entries); err != nil {
+			return nil, nil, err
+		}
+	}
+}
+
+func projectLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, data *localScopeData) error {
+	ids, scopes, err := expandLocalScopes(ctx, tx, ids, data)
+	if err != nil {
+		return err
+	}
 	current := make([]string, 0, len(scopes))
 	var ns freshSweepNamespace
 	if len(scopes) > 0 {
@@ -429,13 +465,11 @@ func projectLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, scopes []
 			return err
 		}
 	}
-	// 范围会连到传入发行之外的成员，那些发行原有的未结束项也要让位。
-	affectedIDs := slices.Clone(ids)
 	for _, a := range scopes {
 		current = append(current, ns.key(a.itemID()))
-		affectedIDs = append(affectedIDs, a.ReleaseIDs...)
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items p SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE kind='local_cleanup' AND (target_id=ANY($1::uuid[]) OR p.member_release_ids ?| $1::uuid[]::text[]) AND status<>'resolved' AND NOT(id=ANY($2::uuid[]))`, affectedIDs, current)
+	// 范围会连到传入发行之外的成员，那些发行原有的未结束项也要让位。
+	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE `+openLocalItems+` AND NOT(id=ANY($2::uuid[]))`, ids, current)
 	if err != nil {
 		return err
 	}

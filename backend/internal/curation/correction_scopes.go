@@ -18,7 +18,15 @@ const correctionOwned = `v.field<>'group' AND v.withdrawn_by IS NULL AND EXISTS(
  AND v.release_id=ANY(s.release_ids))`
 
 const correctionRedoPending = `status='done' AND redo_requested_at IS NOT NULL`
-const correctionReady = `run_id IS NULL AND (status='waiting' OR (` + correctionRedoPending + `))`
+
+// verify_version=0 只表示文字变了、旧答案还没复核，复核完才能领取：否则重做的结果与旧值相同时只沿用旧操作，值的摘要不更新，一直不显示。
+const correctionReady = `run_id IS NULL AND verify_version>0 AND (status='waiting' OR (` + correctionRedoPending + `))`
+
+// 还欠不欠一次提问由状态和 redo_requested_at 表示，文字变化不改变它：做完的仍是做完，没做完的回到等待、从零计次，请求时间照旧。
+// 原地换摘要和换编号都用这两段，asked 是决定状态的那一行。
+const correctionStatusAfterChange = `CASE WHEN asked.status='done' THEN 'done' ELSE 'waiting' END`
+const correctionAttemptsAfterChange = `CASE WHEN asked.status='done' THEN asked.attempts ELSE 0 END`
+
 const releaseCorrectionClaims = `UPDATE curation_correction_scopes
  SET status=CASE WHEN status='in_progress' THEN 'waiting' ELSE status END,run_id=NULL,claimed_at=NULL`
 
@@ -53,7 +61,7 @@ func ProjectReleaseScopes(ctx context.Context, tx *sql.Tx, ids []string, entries
 	if err := ReopenNoResultItems(ctx, tx, ids, version); err != nil {
 		return err
 	}
-	return projectLocalScopes(ctx, tx, members, data.scopes(members, false))
+	return projectLocalScopes(ctx, tx, members, data)
 }
 
 func ProjectCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) error {
@@ -195,18 +203,19 @@ func projectCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, entri
 			return err
 		}
 		const input = `jsonb_to_recordset($1::jsonb) AS item(key text,members uuid[],digest text)`
-		// 有答案的范围先用新摘要屏蔽旧值、保留旧答案，置为已完成由本地复核决定；随后的写入因摘要已相同而跳过这些范围。
-		// 等待重问、搁置中的范围也走这条，否则第二次变化会丢掉还在显示的旧值。
-		_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes s SET release_ids=item.members,source_digest=item.digest,verify_version=0,
- status='done',run_id=NULL,claimed_at=NULL,redo_requested_at=NULL,next_attempt_at=NULL
- FROM `+input+` WHERE s.directory_key=item.key AND s.source_digest<>item.digest AND s.operation_id IS NOT NULL AND jsonb_array_length(s.result)>0`, batch)
+		// 有答案的范围先用新摘要屏蔽旧值、保留旧答案，交给本地复核；随后的写入因摘要已相同而跳过这些范围。
+		_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes asked SET release_ids=item.members,source_digest=item.digest,verify_version=0,
+ status=`+correctionStatusAfterChange+`,attempts=`+correctionAttemptsAfterChange+`,run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL
+ FROM `+input+` WHERE asked.directory_key=item.key AND asked.source_digest<>item.digest AND asked.operation_id IS NOT NULL AND jsonb_array_length(asked.result)>0`, batch)
 		if err != nil {
 			return err
 		}
+		// 没有答案的范围直接回到等待。等待行上的请求时间专指单张手动重试，做完的行上的不带过去。
 		_, err = tx.ExecContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,verify_version)
  SELECT key,members,digest,$2 FROM `+input+` ORDER BY key COLLATE "C"
  ON CONFLICT(directory_key) DO UPDATE SET release_ids=excluded.release_ids,source_digest=excluded.source_digest,
- verify_version=excluded.verify_version,status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL,redo_requested_at=NULL
+ verify_version=excluded.verify_version,status='waiting',attempts=0,run_id=NULL,claimed_at=NULL,next_attempt_at=NULL,last_error=NULL,result='[]',finished_at=NULL,model=NULL,operation_id=NULL,
+ redo_requested_at=CASE WHEN curation_correction_scopes.status<>'done' THEN curation_correction_scopes.redo_requested_at END
  WHERE curation_correction_scopes.source_digest<>excluded.source_digest`, batch, FillVerifyVersion)
 		if err != nil {
 			return err

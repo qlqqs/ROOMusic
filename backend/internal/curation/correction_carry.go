@@ -1,6 +1,7 @@
 package curation
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 )
 
 // expandCorrectionItems 计算 ids 所在的修正范围，再把与结果重叠的旧范围成员补进来重算，直到成员不再增加。
+// 返回种子加全部结果成员：只被结果连进来的旧范围，也要靠这份名单找到。
 // 新专辑并入别人的范围、旧范围拆开时，旧范围的全部成员都要一起投影，结果才能带到新编号上。
 func expandCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, load func([]string) ([]FillItem, error)) ([]string, []FillItem, error) {
 	members, err := storedCorrectionMembers(ctx, tx, ids)
@@ -37,7 +39,7 @@ func expandCorrectionItems(ctx context.Context, tx *sql.Tx, ids []string, load f
 			}
 		}
 		if !added {
-			return members, items, nil
+			return known, items, nil
 		}
 		members = known
 	}
@@ -56,16 +58,30 @@ func storedCorrectionMembers(ctx context.Context, tx *sql.Tx, ids []string) ([]s
 type carrySource struct {
 	key, digest, operation string
 	members                []string
-	busy                   bool
+	busy, done, requested  bool
 	entries                []map[string]json.RawMessage
 	slots                  map[string]json.RawMessage
 }
 
+// owed 比较来源欠着的提问：没做完的先于做完的，同样情况下有请求时间的在先。
+func (src *carrySource) owed() int {
+	n := 0
+	if !src.done {
+		n += 2
+	}
+	if src.requested {
+		n++
+	}
+	return n
+}
+
+// Source 提供答案、操作和模型，Asked 提供状态、次数和请求时间；原样带走时两者是同一个旧范围。
 type carryPlan struct {
 	Key     string          `json:"key"`
 	Members []string        `json:"members"`
 	Digest  string          `json:"digest"`
 	Source  string          `json:"source"`
+	Asked   string          `json:"asked"`
 	Same    bool            `json:"same"`
 	Result  json.RawMessage `json:"result"`
 	sources []string
@@ -130,7 +146,7 @@ func carryCorrectionScopes(ctx context.Context, tx *sql.Tx, items []FillItem, ad
 		}
 		if src := overlap[0]; len(overlap) == 1 && !src.busy && unchanged[src.key] &&
 			!slices.ContainsFunc(members, func(id string) bool { return !slices.Contains(src.members, id) }) {
-			plan.Source, plan.Same = src.key, true
+			plan.Source, plan.Asked, plan.Same = src.key, src.key, true
 			if plan.Result, err = carriedResult(item.ID, owner, overlap); err != nil {
 				return nil, err
 			}
@@ -146,7 +162,10 @@ func carryCorrectionScopes(ctx context.Context, tx *sql.Tx, items []FillItem, ad
 				break
 			}
 		}
-		if plan.Source == "" {
+		// 并成一个范围时，只要有来源还欠提问，新范围就仍欠着。
+		asked := slices.MaxFunc(overlap, func(a, b *carrySource) int { return cmp.Compare(a.owed(), b.owed()) })
+		plan.Asked = asked.key
+		if plan.Source == "" && (asked.done || !asked.requested) {
 			continue
 		}
 		if plan.Result, err = carriedResult(item.ID, owner, withOperation); err != nil {
@@ -176,7 +195,7 @@ func carryCorrectionScopes(ctx context.Context, tx *sql.Tx, items []FillItem, ad
 }
 
 func loadCarrySources(ctx context.Context, tx *sql.Tx, removed, members []string) ([]carrySource, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT directory_key,to_json(release_ids),source_digest,run_id IS NOT NULL,coalesce(operation_id::text,''),result
+	rows, err := tx.QueryContext(ctx, `SELECT directory_key,to_json(release_ids),source_digest,run_id IS NOT NULL,status='done',redo_requested_at IS NOT NULL,coalesce(operation_id::text,''),result
  FROM curation_correction_scopes WHERE directory_key=ANY($1::text[]) AND release_ids && $2::uuid[]
  ORDER BY directory_key COLLATE "C" FOR UPDATE`, removed, members)
 	if err != nil {
@@ -187,7 +206,7 @@ func loadCarrySources(ctx context.Context, tx *sql.Tx, removed, members []string
 	for rows.Next() {
 		var src carrySource
 		var rawMembers, rawResult []byte
-		if err := rows.Scan(&src.key, &rawMembers, &src.digest, &src.busy, &src.operation, &rawResult); err != nil {
+		if err := rows.Scan(&src.key, &rawMembers, &src.digest, &src.busy, &src.done, &src.requested, &src.operation, &rawResult); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(rawMembers, &src.members); err != nil {
@@ -252,7 +271,7 @@ func carriedResult(key string, owner map[string]string, sources []*carrySource) 
 }
 
 // 原样带走照抄状态、次数、模型、操作、完成时间、复核版本和重做标记；搁置的改回等待并清零次数，范围变小可能就能问成。
-// 其余按文字变了处理：已完成、待本地复核。
+// 其余按文字变了处理：合并的答案待本地复核，状态和次数的规则与原地换摘要相同；没有答案的只带单张手动重试的请求，直接等待。
 func insertCarriedScopes(ctx context.Context, tx *sql.Tx, plans []carryPlan) (map[string]bool, error) {
 	inserted := map[string]bool{}
 	if len(plans) == 0 {
@@ -264,13 +283,14 @@ func insertCarriedScopes(ctx context.Context, tx *sql.Tx, plans []carryPlan) (ma
 	}
 	rows, err := tx.QueryContext(ctx, `INSERT INTO curation_correction_scopes(directory_key,release_ids,source_digest,status,attempts,model,operation_id,
  finished_at,verify_version,redo_requested_at,last_error,next_attempt_at,result)
- SELECT p.key,p.members,p.digest,CASE WHEN NOT p.same THEN 'done' WHEN s.status='shelved' THEN 'waiting' ELSE s.status END,
- CASE WHEN p.same AND s.status<>'shelved' THEN s.attempts ELSE 0 END,s.model,s.operation_id,s.finished_at,
- CASE WHEN p.same THEN s.verify_version ELSE 0 END,CASE WHEN p.same THEN s.redo_requested_at END,
- CASE WHEN p.same AND s.status<>'shelved' THEN s.last_error END,CASE WHEN p.same AND s.status<>'shelved' THEN s.next_attempt_at END,p.result
- FROM jsonb_to_recordset($1::jsonb) AS p(key text,members uuid[],digest text,source text,same boolean,result jsonb)
- JOIN curation_correction_scopes s ON s.directory_key=p.source ORDER BY p.key COLLATE "C"
- ON CONFLICT(directory_key) DO NOTHING RETURNING directory_key`, batch)
+ SELECT p.key,p.members,p.digest,`+correctionStatusAfterChange+`,
+ CASE WHEN p.same AND asked.status<>'shelved' THEN asked.attempts ELSE `+correctionAttemptsAfterChange+` END,s.model,s.operation_id,s.finished_at,
+ CASE WHEN p.same THEN s.verify_version WHEN s.directory_key IS NULL THEN $2 ELSE 0 END,asked.redo_requested_at,
+ CASE WHEN p.same AND asked.status<>'shelved' THEN asked.last_error END,CASE WHEN p.same AND asked.status<>'shelved' THEN asked.next_attempt_at END,p.result
+ FROM jsonb_to_recordset($1::jsonb) AS p(key text,members uuid[],digest text,source text,asked text,same boolean,result jsonb)
+ JOIN curation_correction_scopes asked ON asked.directory_key=p.asked
+ LEFT JOIN curation_correction_scopes s ON s.directory_key=p.source ORDER BY p.key COLLATE "C"
+ ON CONFLICT(directory_key) DO NOTHING RETURNING directory_key`, batch, FillVerifyVersion)
 	if err != nil {
 		return nil, err
 	}
