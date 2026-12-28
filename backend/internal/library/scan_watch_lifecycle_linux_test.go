@@ -1,11 +1,13 @@
 package library
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -203,7 +205,7 @@ func TestPostgreSQLDirectoryWatchLifecycle(t *testing.T) {
 		seenCount(3)
 
 		exclusion := filepath.Join(root.Path, "Interrupted")
-		// IN_MODIFY/CLOSE_WRITE 必须使已入库的文件重新观察。
+		// 已入库的文件改写后，只靠写完关闭重新观察；写入期间不触发。
 		modified := filepath.Join(root.Path, "Imported", "01.flac")
 		var oldSize int64
 		directoryOK(t, f.database.QueryRowContext(t.Context(), `SELECT source_size FROM tracks WHERE source_root_id=$1
@@ -212,11 +214,15 @@ func TestPostgreSQLDirectoryWatchLifecycle(t *testing.T) {
 		directoryOK(t, err)
 		_, err = file.Write([]byte{0, 0, 0})
 		directoryOK(t, err)
-		directoryOK(t, file.Close())
-		// 另一个目录的单个属性事件排在同一 fd 的改动、关闭之后。
+		// 另一个目录的单个属性事件排在同一 fd 的写入之后，它到达时写入若有事件也已到达。
 		now := time.Now()
 		directoryOK(t, os.Chtimes(filepath.Join(exclusion, "01.flac"), now, now))
-		waitDirectoryEvents(t, s, root.ID, "Imported", "Interrupted")
+		waitDirectoryEvents(t, s, root.ID, "Interrupted")
+		if s.directoryWriting(root.ID, "Imported") {
+			t.Error("文件写入未关闭时已登记待处理目录")
+		}
+		directoryOK(t, file.Close())
+		waitDirectoryEvents(t, s, root.ID, "Imported")
 		clock.advance(watchQuiet)
 		cycle()
 		waitDirectoryScan(t, s, latestDirectoryScan(t, f), "succeeded")
@@ -478,4 +484,209 @@ func testDirectoryRootPolling(t *testing.T) {
 	id = latestDirectoryScan(t, f)
 	waitDirectoryScan(t, s, id, "succeeded")
 	assertDatabaseCount(t, f, `SELECT count(*) FROM scan_runs WHERE whole_library AND trigger_kind='scheduled'`, 1)
+}
+
+// 提交扫描的事务尚未结束时到达的同目录事件，不能随已领取的批次一起移除。
+func TestPostgreSQLDirectoryWatchEventDuringSubmit(t *testing.T) {
+	f := newLibraryFixture(t)
+	clock := newDirectoryTestClock()
+	s := scannerTestApplication(f).WithDirectoryWatchClock(clock)
+	root := insertScannerRoot(t, f, "watch-submit")
+	root.revision = 1
+	writeDirectoryTrack(t, root, "A/01.flac", "A", 61)
+	boundaryCompletedScan(t, s)
+	watched := &watchedRoot{root: root, mode: "realtime"}
+	s.watch.roots[root.ID] = watched
+	s.watch.record(watched, watchEvent{dirs: []string{"A"}})
+	clock.advance(watchQuiet)
+
+	directoryExec(t, f, `CREATE FUNCTION test_watch_submit() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN PERFORM pg_advisory_xact_lock(hashtextextended(current_schema(),43)); RETURN NEW; END $$;
+		CREATE TRIGGER test_watch_submit BEFORE INSERT ON scan_runs FOR EACH ROW EXECUTE FUNCTION test_watch_submit()`)
+	gate := beginDirectoryGate(t, f)
+	_, err := gate.tx.ExecContext(t.Context(), `SELECT pg_advisory_xact_lock(hashtextextended(current_schema(),43))`)
+	directoryOK(t, err)
+	submitted := make(chan struct{})
+	go func() {
+		defer close(submitted)
+		s.handleWatchedRoot(t.Context(), root.ID, clock.Now())
+	}()
+	gate.wait(t)
+	writeDirectoryTrack(t, root, "A/02.flac", "A", 62)
+	s.watch.record(watched, watchEvent{dirs: []string{"A"}})
+	gate.release(t)
+	select {
+	case <-submitted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("提交扫描没有结束")
+	}
+	waitDirectoryScan(t, s, latestDirectoryScan(t, f), "succeeded")
+	assertDatabaseCount(t, f, `SELECT count(*) FROM scan_runs`, 2)
+	s.watch.mu.Lock()
+	kept := len(watched.pending) == 1 && watched.pending[0].directories["A"] && watched.pending[0].due.Equal(clock.Now().Add(watchQuiet))
+	s.watch.mu.Unlock()
+	if !kept {
+		t.Fatal("提交期间到达的事件没有留在待处理队列")
+	}
+	clock.advance(watchQuiet)
+	s.handleWatchedRoot(t.Context(), root.ID, clock.Now())
+	waitDirectoryScan(t, s, latestDirectoryScan(t, f), "succeeded")
+	assertDatabaseCount(t, f, `SELECT count(*) FROM scan_runs`, 3)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks WHERE source_root_id=$1 AND source_status='present'`, 2, root.ID)
+}
+
+type watchFallbackLog struct {
+	Event       string `json:"event"`
+	RootID      string `json:"root_id"`
+	Reason      string `json:"reason"`
+	Directories int    `json:"directories"`
+	Limit       int    `json:"max_user_watches"`
+}
+
+func watchFallbacks(t *testing.T, logs *incrementalTestLogs) []watchFallbackLog {
+	t.Helper()
+	logs.mu.Lock()
+	defer logs.mu.Unlock()
+	var result []watchFallbackLog
+	for _, line := range bytes.Split(bytes.TrimSpace(logs.buffer.Bytes()), []byte{'\n'}) {
+		var entry watchFallbackLog
+		directoryOK(t, json.Unmarshal(line, &entry))
+		if entry.Event == "library.scan.watch_fallback" {
+			result = append(result, entry)
+		}
+	}
+	return result
+}
+
+func TestPostgreSQLDirectoryWatchCapacity(t *testing.T) {
+	f := newLibraryFixture(t)
+	s, logs := newIncrementalTestService(t, f)
+	s.WithDirectoryWatchClock(newDirectoryTestClock())
+	ctx := registerTestWatchContext(t, s)
+	first := insertScannerRoot(t, f, "first")
+	writeDirectoryTrack(t, first, "A/01.flac", "A", 71)
+	writeDirectoryTrack(t, first, "B/01.flac", "B", 72)
+	limitFile := filepath.Join(t.TempDir(), "max_user_watches")
+	setLimit := func(limit int) {
+		t.Helper()
+		directoryOK(t, os.WriteFile(limitFile, []byte(strconv.Itoa(limit)+"\n"), 0o600))
+	}
+	var added, probed atomic.Int64
+	var modeWhileChecking atomic.Value
+	// 每次尝试先探测根目录一次；多于一次说明已在遍历目录树。
+	s.watch.system = watchSystem{
+		network: func(path string) (bool, error) {
+			probed.Add(1)
+			if path == first.Path {
+				mode := ""
+				if current := s.watchMode(first.ID, 1); current != nil {
+					mode = *current
+				}
+				modeWhileChecking.Store(mode)
+			}
+			return false, nil
+		},
+		add:       func(int, string, uint32) (int, error) { return int(added.Add(1)), nil },
+		limitFile: limitFile,
+	}
+	// 读循环降级退出时唤醒一次刷新，据此等到本次核对结束。
+	declined := func(wantProbed int64) {
+		t.Helper()
+		select {
+		case <-s.watch.refresh:
+		default:
+		}
+		directoryOK(t, s.refreshWatches(ctx))
+		waitDirectoryCondition(t, "名额核对结束", func() bool { return len(s.watch.refresh) == 1 })
+		if added.Load() != 0 || probed.Load() != wantProbed {
+			t.Fatalf("名额不足时注册了 %d 个目录、探测 %d 次，期望 0 次、%d 次", added.Load(), probed.Load(), wantProbed)
+		}
+		requireWatchMode(t, s, first.ID, "scheduled")
+	}
+	requireFallbacks := func(want ...watchFallbackLog) {
+		t.Helper()
+		for i := range want {
+			want[i].Event, want[i].Reason = "library.scan.watch_fallback", "registration_failed"
+		}
+		// 模式先于日志更新，等日志写出再核对全部条目。
+		waitDirectoryCondition(t, "降级日志", func() bool { return len(watchFallbacks(t, logs)) >= len(want) })
+		if got := watchFallbacks(t, logs); !slices.Equal(got, want) {
+			t.Fatalf("降级日志 %+v，期望 %+v", got, want)
+		}
+	}
+
+	// 根目录、A、B 共三个目录；上限 4 只留两个可用。
+	boundaryCompletedScan(t, s)
+	assertDatabaseCount(t, f, `SELECT count(*) FROM library_directory_states WHERE root_id=$1`, 3, first.ID)
+	setLimit(4)
+	declined(1)
+	shortage := watchFallbackLog{RootID: first.ID, Directories: 3, Limit: 4}
+	requireFallbacks(shortage)
+
+	// 没有新的整根扫描不重新核对；有了以后只重算一次，结论不变不重复记录。
+	attempt := currentDirectoryWatch(s, first.ID)
+	directoryOK(t, s.refreshWatches(ctx))
+	if currentDirectoryWatch(s, first.ID) != attempt {
+		t.Error("没有新的整根扫描时重新核对了名额")
+	}
+	boundaryCompletedScan(t, s)
+	declined(2)
+	if currentDirectoryWatch(s, first.ID) == attempt {
+		t.Error("整根扫描完成后没有重新核对名额")
+	}
+	if mode := modeWhileChecking.Load(); mode != "scheduled" {
+		t.Errorf("重新核对期间模式为 %q，应保持定时扫描", mode)
+	}
+	requireFallbacks(shortage)
+
+	// 上限变了但仍不够，按新的数字再记一次。
+	setLimit(2)
+	boundaryCompletedScan(t, s)
+	declined(3)
+	requireFallbacks(shortage, watchFallbackLog{RootID: first.ID, Directories: 3, Limit: 2})
+
+	// 上限 6 可用三个，恰好够用。
+	setLimit(6)
+	boundaryCompletedScan(t, s)
+	directoryOK(t, s.refreshWatches(ctx))
+	requireWatchMode(t, s, first.ID, "realtime")
+	if added.Load() != 3 {
+		t.Errorf("恢复实时监听时注册 %d 个目录，期望 3 个", added.Load())
+	}
+
+	// 第二个根自己只要两个目录，与第一个合计五个就超出，只降级后注册的一个。
+	second := insertScannerRoot(t, f, "second")
+	writeDirectoryTrack(t, second, "C/01.flac", "C", 73)
+	boundaryCompletedScan(t, s)
+	directoryOK(t, s.refreshWatches(ctx))
+	requireWatchMode(t, s, second.ID, "scheduled")
+	requireWatchMode(t, s, first.ID, "realtime")
+	if added.Load() != 3 {
+		t.Errorf("合计超限后仍注册了第二个根，累计 %d 个目录", added.Load())
+	}
+	requireFallbacks(shortage, watchFallbackLog{RootID: first.ID, Directories: 3, Limit: 2}, watchFallbackLog{RootID: second.ID, Directories: 5, Limit: 6})
+
+	setLimit(10)
+	boundaryCompletedScan(t, s)
+	directoryOK(t, s.refreshWatches(ctx))
+	requireWatchMode(t, s, second.ID, "realtime")
+	if added.Load() != 5 {
+		t.Errorf("第二个根恢复后累计注册 %d 个目录，期望 5 个", added.Load())
+	}
+
+	// 读不到上限的系统照旧直接注册。
+	unlimited := scannerTestApplication(f)
+	unlimitedCtx := registerTestWatchContext(t, unlimited)
+	var direct atomic.Int64
+	unlimited.watch.system = watchSystem{
+		network:   func(string) (bool, error) { return false, nil },
+		add:       func(int, string, uint32) (int, error) { return int(direct.Add(1)), nil },
+		limitFile: limitFile + ".missing",
+	}
+	directoryOK(t, unlimited.refreshWatches(unlimitedCtx))
+	requireWatchMode(t, unlimited, first.ID, "realtime")
+	requireWatchMode(t, unlimited, second.ID, "realtime")
+	if direct.Load() != 5 {
+		t.Errorf("读不到上限时注册 %d 个目录，期望 5 个", direct.Load())
+	}
 }

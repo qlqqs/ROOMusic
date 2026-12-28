@@ -16,9 +16,11 @@ type watchEvent struct {
 	overflow    bool
 }
 
-type watchSystem struct{}
+type watchSystem struct{ reserve func() error }
 
 func defaultWatchSystem() watchSystem { return watchSystem{} }
+
+func (watchSystem) maxWatches() (int, bool) { return 0, false }
 
 func (watchSystem) watch(context.Context, registeredRoot, func(), func(watchEvent), []string) error {
 	return errors.ErrUnsupported
