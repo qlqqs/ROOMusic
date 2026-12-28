@@ -572,7 +572,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	progress := playback.NewAnalysisProgressProvider(database, analysis.Version, analysisWorker)
 	matcher := program.NewModelMatcher(database, curationWriter, sourceGate)
 	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithStore(catalogStore), catalogapi.WithGovernance(governanceStore)).Register(mux)
-	diagnosticService := newDiagnostics(database, settings, libraryService, assembly)
+	diagnosticService := newDiagnostics(database, settings, libraryService, catalogStore, assembly)
 	diagnosticService.InstanceKeyPath = instanceKeyPath
 	reportSettings := diagnosticSettings{
 		server: settings, writer: curationWriter, sources: sourceGate, acoustic: acoustic,

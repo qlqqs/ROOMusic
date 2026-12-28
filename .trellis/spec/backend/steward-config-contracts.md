@@ -27,7 +27,7 @@
   `zones/stewardtools.SettingsTools(service,logger)`，不重复已有扫描/播放工具。
 - `cmd/roomusic/main.go` 将日志环的输出 writer 交给 JSON Handler，再叠加采集同一环的 Handler；调用 `app.Open` 前在该环上启用持久日志。
   `app.WithDiagnostics(logs,startedAt)` 将同一环传入应用。`app.New` 在分析工作者与进度服务装配后注册管家。
-- `app/diagnostics.go` 调用 `ListRootLocations` 读取登记目录，为启用的目录报告磁盘用量，通过 `catalog.ReadCatalogStats` 获取统计。
+- `app/diagnostics.go` 调用 `ListRootLocations` 读取登记目录，为启用的目录报告磁盘用量，通过共用的 `catalog.Store.CatalogStats` 获取统计（按修订号缓存）。
 - `registerSteward` 的可选 `stewardConfig` 保留旧装配测试入口；生产 `app.New` 始终传完整配置。
 
 直接内部依赖：

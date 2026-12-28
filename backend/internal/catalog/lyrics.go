@@ -73,17 +73,18 @@ func (s *Store) MatchTrackForLyrics(ctx context.Context, artist, title string) (
 }
 
 // lyricsCandidates 按曲目搜索的顺序返回命中曲目。byTitle 时只留标题可能相同的：标题键相同的两个搜索键去掉空格后必然相同。
+// 没有对上投影状态的曲目不筛，留给调用方按摘要比对。
 func (s *Store) lyricsCandidates(ctx context.Context, plan searchPlan, byTitle bool) ([]string, error) {
 	query := "WITH " + plan.hits + ", " + plan.entityHitsSQL() + `, matches AS (
  SELECT entity_id,min(match_rank) rank FROM entity_hits GROUP BY entity_id)
  SELECT m.entity_id::text FROM matches m `
 	if plan.mode == "normalized" {
-		query += `JOIN catalog_projection_subject_state s ON s.subject_kind='track'
+		query += `LEFT JOIN catalog_projection_subject_state s ON s.subject_kind='track'
  AND s.subject_id=m.entity_id AND s.search_applied_generation=$7`
 		if byTitle {
-			query += ` WHERE replace(s.search_title,' ','')=replace($1,' ','')`
+			query += ` WHERE s.subject_id IS NULL OR replace(s.search_title,' ','')=replace($1,' ','')`
 		}
-		query += ` ORDER BY m.rank,s.search_title COLLATE "C",m.entity_id`
+		query += ` ORDER BY m.rank,coalesce(s.search_title,'') COLLATE "C",m.entity_id`
 	} else {
 		query += `JOIN track_effective t ON t.id=m.entity_id ORDER BY lower(t.title),lower(t.artist),t.id`
 	}

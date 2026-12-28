@@ -12,7 +12,7 @@
 - `/names` 分页返回 `{id,key_id,name,is_display_name,origin}`。署名行的 `key_id` 是拆分所用的名字键。手动别名行的 `origin="manual"`、`key_id=null`，`id` 是删除接口所用的别名 ID。详情的首批 `names` 采用同一结构。与有效主名文字相等的行标记 `is_display_name=true`。
 - `GET /api/v1/artists/{id}/albums` 调用 `ListArtistAlbums`。省略 `participation` 时返回任一可见版本有该艺人有效 `album_artist` 署名的组，响应省略 `roles`。`participation=any` 返回所有角色的 present 参与组，附非空的九项词表 `roles`。`participation=appears_on` 从 `any` 集合排除默认模式的组，沿用 `any` 的 `roles` 和 `credited_release_id`。总数由取页语句的 `count(*) OVER ()` 一并带出，只有越过末页、没有行时才单独计数。
 - 三种模式均按组去重，代表版本按全组规则确定。`q` 按组内任一可见版本的有效专辑标题作 ILIKE 字面包含，转义 %/_/~，代表版本、署名版本与排序沿用同一规则。分页默认 50、最大 100。空、未知或重复 `participation` 返回 400 `invalid_artist_participation`，非法或重复 `q` 返回 400 `invalid_query`。
-- `/tracks`：track_artist/lyricist/composer/arranger/conductor/performer/producer必填角色，含missing；发行标题、发行ID、碟/轨序、轨ID稳定排序。
+- `/tracks`：track_artist/lyricist/composer/arranger/conductor/performer/producer必填角色，含missing；发行标题、发行ID、碟/轨序、轨ID稳定排序。总数与 `/albums` 一样由取页语句带出，越过末页时才单独计数。
 - `/queue`：order=album/random，random要求UUID seed；所有角色轨并集去重，present优先筛选，随机 `md5(seed||':'||track_id)` 全体排序后LIMIT10000，不能先限再随机。完整摘要同快照每1000一批，精确total/missing_total/returned、limit/truncated，格式支持由前端判断。
 
 `ArtistRef={artist_id,name,display_name}`，`name` 与 `display_name` 均为有效主名，每个引用数组按身份保留首次出现的一项。发行的两个艺人字段以 ` / ` 连接对应主名。曲目和角色署名在原文中从长到短匹配姓名并替换，保留连接词，如 `A feat. B`。同一身份的两段原文可以显示为 `X feat. X`，对应链接数组只有一项。有写法匹配不到或曲目艺人来自路径推断时，以 ` / ` 连接主名。空引用数组保留有效字段原文。读取时生效，字段层、核对依据、编辑框与歌词精确匹配沿用各自原有取值。

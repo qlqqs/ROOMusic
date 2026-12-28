@@ -130,11 +130,25 @@ func (s *Store) ListArtistTracks(ctx context.Context, id, role string, page, siz
 		}
 		result := ArtistPage[TrackSummary]{ArtistID: canonical, Items: []TrackSummary{}, Pagination: ArtistPagination{Page: page, PageSize: size}}
 		prefix := `WITH candidates AS MATERIALIZED (SELECT DISTINCT track_id FROM artist_effective_credits WHERE artist_id=$1::uuid AND role=$2 AND track_id IS NOT NULL)`
-		if err := snapshot.database.QueryRowContext(ctx, prefix+` SELECT count(*) FROM candidates`, canonical, role).Scan(&result.Pagination.Total); err != nil {
+		rows, err := snapshot.database.QueryContext(ctx, prefix+` SELECT c.track_id::text,count(*) OVER () FROM candidates c `+artistTrackOrderingJoins+` ORDER BY `+artistTrackOrder+` LIMIT $3 OFFSET $4`, canonical, role, size, (page-1)*size)
+		if err != nil {
 			return result, err
 		}
-		ids, err := snapshot.artistIDs(ctx, prefix+` SELECT c.track_id::text FROM candidates c `+artistTrackOrderingJoins+` ORDER BY `+artistTrackOrder+` LIMIT $3 OFFSET $4`, canonical, role, size, (page-1)*size)
-		if err != nil {
+		defer rows.Close()
+		ids := []string{}
+		for rows.Next() {
+			var track string
+			if err := rows.Scan(&track, &result.Pagination.Total); err != nil {
+				return result, err
+			}
+			ids = append(ids, track)
+		}
+		if err := rows.Err(); err != nil {
+			return result, err
+		}
+		// 越过末页时没有行可以带出总数。
+		if len(ids) == 0 && page > 1 {
+			err := snapshot.database.QueryRowContext(ctx, prefix+` SELECT count(*) FROM candidates`, canonical, role).Scan(&result.Pagination.Total)
 			return result, err
 		}
 		result.Items, err = snapshot.completeTrackSummaries(ctx, ids, false)

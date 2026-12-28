@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
@@ -40,11 +39,6 @@ func (s *Store) buildCatalogStats(ctx context.Context) (CatalogStats, int64, err
 		return readCatalogStats(ctx, snapshot.database)
 	})
 	return stats, revision, err
-}
-
-// ReadCatalogStats 现算资料库规模，不经过缓存。
-func ReadCatalogStats(ctx context.Context, database ReadTransactionBeginner) (CatalogStats, error) {
-	return readWithLocalJITOff(ctx, database, func(tx *sql.Tx) (CatalogStats, error) { return readCatalogStats(ctx, tx) })
 }
 
 // readCatalogStats 在调用方的快照中按在场曲目计算专辑数、曲目数和已发布艺人的参与数。
