@@ -60,8 +60,8 @@
 - 集成测试只跑定向用例，不跑整包或整套：
   `ROOMUSIC_TEST_RUN='^(TestPostgreSQLA|TestPostgreSQLB)$' ./scripts/test-integration.sh`
   脚本自建一次性 PostgreSQL 容器，结束自动清理。用例名用 `go test -list` 或 grep 核对，确保不是空集。
-- 脚本用 `TMPDIR` 下的锁防止同时运行，其他工作目录的代理也会跑。先建 `temp/it`，再以 `TMPDIR="$PWD/temp/it"` 运行，互不影响。
-- 需要 Docker 权限：`TMPDIR="$PWD/temp/it" ROOMUSIC_TEST_RUN='…' sg docker -c 'mise exec -- ./scripts/test-integration.sh'`。
+- 脚本用 `TMPDIR` 下的锁防止同时运行，其他工作目录的代理也会跑。先建 `temp/it`，每个工作目录用自己的，互不影响。`sg` 会丢掉外面设置的 `TMPDIR`，必须写在引号里面。
+- 需要 Docker 权限：`sg docker -c "TMPDIR=$PWD/temp/it ROOMUSIC_TEST_RUN='…' mise exec -- ./scripts/test-integration.sh"`。
 - 改了接口样本时：
   - 跑对应的 APISamples 用例；
   - 跑 `cd frontend && npx vitest run src/test/api-contract.test.ts`。前端没装依赖就先 `npm ci`。
