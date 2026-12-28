@@ -231,3 +231,57 @@ func TestPostgreSQLB3UndecodableRealAudioWaitsForNewFile(t *testing.T) {
 			(f.content_fingerprint,f.source_size,f.source_modified_at)=(t.content_fingerprint,t.source_size,t.source_modified_at)`, track)
 	}
 }
+
+func TestPostgreSQLMatchResultsNameFailingAcoustID(t *testing.T) {
+	remote := b3NewRemoteRelease()
+	var broken atomic.Bool
+	broken.Store(true)
+	var acoust, names atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v2/lookup":
+			acoust.Add(1)
+			if broken.Load() {
+				io.WriteString(w, `{"status":`)
+				return
+			}
+			fmt.Fprintf(w, `{"status":"ok","results":[{"id":"fixture","score":0.96,"recordings":[%s]}]}`, b3AcoustHit(remote, 0))
+		case "/mb/release":
+			names.Add(1)
+			io.WriteString(w, `{"count":0,"releases":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	app, clock, admin := b3ProgramApp(t, b3RealFingerprinter(t), server)
+	release, tracks := b3ReleaseTracks(t, app, b3Root(t, app), "合成正式专辑", "合成正式艺人", 2)
+	for i, tone := range []string{b3LowTone, b3HighTone} {
+		file := fmt.Sprintf("broken-%d.flac", i)
+		b3GenerateAudio(t, filepath.Join(app.allowedRoot, file), tone)
+		b3TrackSnapshot(t, app, tracks[i], file, []float64{12, 16}[i])
+	}
+	refreshFixtureLayers(t, app, release)
+	b3SetHTTPKey(t, app, &admin, "application", b3AppKey)
+	b3SetHTTPKey(t, app, &admin, "user", b3UserKey)
+	b3Enable(t, app, admin)
+	d := clock.advance(t, time.Minute)
+	for range 10 {
+		if b3WorkState(t, app, "release", release).Status == "query_error" {
+			break
+		}
+		d = clock.advance(t, min(max(d, time.Second), 30*time.Minute))
+	}
+	if acoust.Load() != 3 || names.Load() != 0 {
+		t.Fatalf("AcoustID 坏响应应请求三次后停下，实际 AcoustID=%d 名字=%d", acoust.Load(), names.Load())
+	}
+	var details curation.MatchDetails
+	getJSON(t, app, &admin, curationBase+"/releases/"+release+"/match-results", &details)
+	u := matchSource(t, details, "musicbrainz").Unresolved
+	if u == nil || u.State != "query_error" || u.Source != "acoustid" || u.SourceName != "AcoustID" || u.Reason == nil || *u.Reason != "invalid_response" ||
+		u.FailedAt == nil || u.RetryAt == nil || !u.RetryAt.Equal(u.FailedAt.Add(24*time.Hour)) {
+		t.Fatalf("MusicBrainz 的查询卡在 AcoustID，应写明真正出错的来源：%+v", u)
+	}
+	page, _ := readInbox(t, app, &admin, "?category=source")
+	requireInboxKeys(t, page, "release:"+release)
+}

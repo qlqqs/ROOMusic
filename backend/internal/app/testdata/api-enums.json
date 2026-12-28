@@ -291,6 +291,7 @@
   ],
   "inbox_source_state": [
     "conflict",
+    "query_error",
     "unidentified",
     "unmatched"
   ],
@@ -349,6 +350,9 @@
     "external",
     "online"
   ],
+  "match_dismissal_scope": [
+    "release"
+  ],
   "match_entity": [
     "recording",
     "release",
@@ -361,6 +365,20 @@
     "conflict",
     "matched",
     "unmatched"
+  ],
+  "match_unresolved_reason": [
+    "fingerprint_failed",
+    "internal_error",
+    "invalid_query",
+    "invalid_response",
+    "rate_limited",
+    "request_failed",
+    "source_unavailable"
+  ],
+  "match_unresolved_state": [
+    "query_error",
+    "try_later",
+    "unidentified"
   ],
   "message_role": [
     "assistant",

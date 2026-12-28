@@ -7,6 +7,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -15,6 +16,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -23,6 +25,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -31,6 +34,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -39,6 +43,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -47,6 +52,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -55,6 +61,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -63,6 +70,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -71,6 +79,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -79,6 +88,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -87,6 +97,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -95,6 +106,7 @@
         "reason": "curation_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -103,6 +115,7 @@
         "reason": "sonic_off",
         "remaining": 1,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -111,6 +124,7 @@
         "reason": "loudness_playback",
         "remaining": 1,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       }
     ]

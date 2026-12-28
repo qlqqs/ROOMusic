@@ -1,11 +1,12 @@
 {
   "body": {
-    "recheckable": true,
+    "dismissible": false,
+    "recheckable": false,
     "results": [
       {
         "accepted_differences": [],
         "candidates": [],
-        "checked_at": "2026-01-01T00:00:00Z",
+        "checked_at": "2026-01-01T00:00:02Z",
         "conflicts": [],
         "dismissal": null,
         "found_via_hint": false,
@@ -19,7 +20,7 @@
       {
         "accepted_differences": [],
         "candidates": [],
-        "checked_at": "2026-01-01T00:00:01Z",
+        "checked_at": "2026-01-01T00:00:00Z",
         "conflicts": [],
         "dismissal": null,
         "found_via_hint": false,
@@ -52,7 +53,7 @@
           "operation_ids": [
             "00000000-0000-4000-8000-000000000001"
           ],
-          "selected_at": "2026-01-01T00:00:02Z",
+          "selected_at": "2026-01-01T00:00:01Z",
           "selected_by": "00000000-0000-4000-8000-000000000002"
         },
         "snapshot_id": "00000000-0000-4000-8000-000000000003",
@@ -67,28 +68,46 @@
         "enabled": true,
         "id": "musicbrainz",
         "inactive_reason": null,
-        "name": "MusicBrainz"
+        "name": "MusicBrainz",
+        "unresolved": {
+          "failed_at": "2026-01-01T00:00:03Z",
+          "reason": "rate_limited",
+          "retry_at": "2026-01-01T00:00:04Z",
+          "source": "musicbrainz",
+          "source_name": "MusicBrainz",
+          "state": "try_later"
+        }
       },
       {
         "active": true,
         "enabled": true,
         "id": "plugin:third-archive",
         "inactive_reason": null,
-        "name": "示例曲目源（专辑档案）"
+        "name": "示例曲目源（专辑档案）",
+        "unresolved": {
+          "failed_at": "2026-01-01T00:00:03Z",
+          "reason": "invalid_response",
+          "retry_at": "2026-01-01T00:00:05Z",
+          "source": "plugin:third-archive",
+          "source_name": "示例曲目源（专辑档案）",
+          "state": "query_error"
+        }
       },
       {
         "active": false,
         "enabled": false,
         "id": "plugin:second-archive",
         "inactive_reason": "source_disabled",
-        "name": "第二档案源"
+        "name": "第二档案源",
+        "unresolved": null
       },
       {
         "active": true,
         "enabled": true,
         "id": "plugin:track-nested-demo",
         "inactive_reason": null,
-        "name": "示例曲目源（专辑档案）"
+        "name": "示例曲目源（专辑档案）",
+        "unresolved": null
       }
     ]
   },

@@ -1,11 +1,12 @@
 {
   "body": {
+    "dismissible": false,
     "recheckable": true,
     "results": [
       {
         "accepted_differences": [],
         "candidates": [],
-        "checked_at": "2026-01-01T00:00:00Z",
+        "checked_at": "2026-01-01T00:00:03Z",
         "conflicts": [],
         "dismissal": {
           "by": {
@@ -16,9 +17,9 @@
               "username": "合成待处理管理员"
             }
           },
-          "created_at": "2026-01-01T00:00:01Z",
+          "created_at": "2026-01-01T00:00:00Z",
           "operation_id": "00000000-0000-4000-8000-000000000002",
-          "reason": "两个来源都没有对应的合成发行"
+          "reason": "几个来源都没有对应的合成发行"
         },
         "found_via_hint": false,
         "operation_id": null,
@@ -31,7 +32,7 @@
       {
         "accepted_differences": [],
         "candidates": [],
-        "checked_at": "2026-01-01T00:00:00Z",
+        "checked_at": "2026-01-01T00:00:01Z",
         "conflicts": [],
         "dismissal": {
           "by": {
@@ -44,13 +45,40 @@
           },
           "created_at": "2026-01-01T00:00:02Z",
           "operation_id": "00000000-0000-4000-8000-000000000002",
-          "reason": "两个来源都没有对应的合成发行"
+          "reason": "几个来源都没有对应的合成发行"
+        },
+        "found_via_hint": false,
+        "operation_id": null,
+        "reason": "query_error",
+        "selection": null,
+        "snapshot_id": null,
+        "source": "plugin:third-archive",
+        "source_name": "示例曲目源（专辑档案）",
+        "status": "unmatched"
+      },
+      {
+        "accepted_differences": [],
+        "candidates": [],
+        "checked_at": "2026-01-01T00:00:04Z",
+        "conflicts": [],
+        "dismissal": {
+          "by": {
+            "kind": "user",
+            "model": null,
+            "user": {
+              "id": "00000000-0000-4000-8000-000000000001",
+              "username": "合成待处理管理员"
+            }
+          },
+          "created_at": "2026-01-01T00:00:02Z",
+          "operation_id": "00000000-0000-4000-8000-000000000002",
+          "reason": "几个来源都没有对应的合成发行"
         },
         "found_via_hint": false,
         "operation_id": null,
         "reason": "",
         "selection": null,
-        "snapshot_id": null,
+        "snapshot_id": "00000000-0000-4000-8000-000000000003",
         "source": "plugin:track-nested-demo",
         "source_name": "示例曲目源（专辑档案）",
         "status": "unmatched"
@@ -62,28 +90,32 @@
         "enabled": true,
         "id": "musicbrainz",
         "inactive_reason": null,
-        "name": "MusicBrainz"
+        "name": "MusicBrainz",
+        "unresolved": null
       },
       {
         "active": true,
         "enabled": true,
         "id": "plugin:third-archive",
         "inactive_reason": null,
-        "name": "示例曲目源（专辑档案）"
+        "name": "示例曲目源（专辑档案）",
+        "unresolved": null
       },
       {
         "active": false,
         "enabled": false,
         "id": "plugin:second-archive",
         "inactive_reason": "source_disabled",
-        "name": "第二档案源"
+        "name": "第二档案源",
+        "unresolved": null
       },
       {
         "active": true,
         "enabled": true,
         "id": "plugin:track-nested-demo",
         "inactive_reason": null,
-        "name": "示例曲目源（专辑档案）"
+        "name": "示例曲目源（专辑档案）",
+        "unresolved": null
       }
     ]
   },

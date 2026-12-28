@@ -1,5 +1,6 @@
 {
   "body": {
+    "dismissible": true,
     "recheckable": true,
     "results": [
       {
@@ -24,14 +25,16 @@
         "enabled": false,
         "id": "musicbrainz",
         "inactive_reason": "source_disabled",
-        "name": "MusicBrainz"
+        "name": "MusicBrainz",
+        "unresolved": null
       },
       {
         "active": true,
         "enabled": true,
         "id": "plugin:track-nested-demo",
         "inactive_reason": null,
-        "name": "示例曲目源（专辑档案）"
+        "name": "示例曲目源（专辑档案）",
+        "unresolved": null
       }
     ]
   },

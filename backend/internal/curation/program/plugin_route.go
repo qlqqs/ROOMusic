@@ -304,11 +304,14 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		}
 		run.Current = s.ID
 		cur := run.Plugins[s.ID]
+		retrying := false
 		if cur == nil || cur.RecheckAt != nil && !w.opts.Now().Before(*cur.RecheckAt) || cur.awaitsSource() && !w.policy.HasFailure(s.ID) {
 			fresh := &pluginCursor{}
 			if cur != nil && cur.Status == "query_error" {
-				// 每天的自动重试从头查，失败次数和这一轮的起始时间接着算。
-				fresh.Failures, fresh.Retry = cur.Failures, cur.Retry
+				// 每天的自动重试从头查，失败次数和这一轮的起始时间接着算。查询途中仍记查询出错，
+				// 待处理列表不会少掉这一项，这时确认都不匹配也包含这个来源。
+				retrying = true
+				fresh.Status, fresh.RecheckAt, fresh.Failures, fresh.Retry = cur.Status, cur.RecheckAt, cur.Failures, cur.Retry
 			}
 			cur = fresh
 			run.Plugins[s.ID] = cur
@@ -318,10 +321,13 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 			cur.Cache = map[string]json.RawMessage{}
 		}
 		backoff := cur.Status == "try_later" && cur.Retry != nil && cur.Retry.Kind == "album" && w.opts.Now().Before(cur.Retry.At)
-		if cur.Status == "" || cur.Status == "try_later" && !backoff {
-			cur.Status = ""
+		if cur.Status == "" || retrying || cur.Status == "try_later" && !backoff {
+			if !retrying {
+				cur.Status = ""
+			}
 			a.finder, _ = w.sources.AlbumFinder(s.ID)
 			proof, m, err := a.identify(ctx, e)
+			cur.Status, cur.RecheckAt = "", nil
 			var pause *sources.QueuePause
 			switch {
 			case ctx.Err() != nil:
