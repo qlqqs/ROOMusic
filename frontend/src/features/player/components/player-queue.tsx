@@ -2,7 +2,7 @@ import { type Announcements, closestCenter, DndContext, type DragEndEvent, Keybo
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, ChevronRight, GripVertical, MoreHorizontal, Play, Trash2, X } from "lucide-react";
-import { memo, type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatDuration, formatSpokenDuration } from "../../../shared/lib/duration";
 import { formatCount } from "../../../shared/lib/number";
 import { useMediaQuery } from "../../../shared/lib/use-media-query";
@@ -48,18 +48,19 @@ function PlayingBars({ playing }: { playing: boolean }) {
 
 type RowProps = {
   entry: QueueEntry;
-  /** 在完整队列里的下标。 */
-  index: number;
-  count: number;
+  /** 是否在完整队列的首、尾：决定“上移”“下移”能否用。不传下标，队首插入时其余行不用重绘。 */
+  first: boolean;
+  last: boolean;
   current: boolean;
   secondary: string;
   /** 正在播放的状态（律动条）；只有当前行用。 */
   playing: boolean;
   removing: boolean;
   dimmed?: boolean;
-  /** 三个动作都由抽屉给出稳定的函数，按条目 ID 操作；行用 memo，队列以外的变化不重绘。 */
+  /** 三个动作都由抽屉给出稳定的函数，按条目 ID 操作；行用 memo，只有自己的属性变了才重绘。 */
   onPlay: (entryId: string) => void;
-  onMove: (entryId: string, toIndex: number) => void;
+  /** 上移（-1）或下移（1）一位。 */
+  onMoveBy: (entryId: string, delta: -1 | 1) => void;
   onRemove: (entryId: string) => void;
 };
 
@@ -67,10 +68,9 @@ type RowProps = {
  * 队列的一行：把手、封面、标题与艺人（失败时写原因）、时长，行尾“移除”与“更多”（播放此项、上移、下移、移除）。
  * 除当前项外，点行（封面与文字）播放这一项。当前项不能拖（没有把手），但别的行可以越过它。
  */
-const QueueRow = memo(function QueueRow({ entry, index, count, current, secondary, playing, removing, dimmed = false, onPlay: play, onMove: moveTo, onRemove: removeEntry }: RowProps) {
+const QueueRow = memo(function QueueRow({ entry, first, last, current, secondary, playing, removing, dimmed = false, onPlay: play, onMoveBy: moveBy, onRemove: removeEntry }: RowProps) {
   const m = useMessages(playerMessages);
   const onPlay = () => play(entry.entryId);
-  const onMove = (toIndex: number) => moveTo(entry.entryId, toIndex);
   const onRemove = () => removeEntry(entry.entryId);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: entry.entryId,
@@ -80,8 +80,8 @@ const QueueRow = memo(function QueueRow({ entry, index, count, current, secondar
   const title = entry.track.title;
   const actions: MenuAction[] = [
     { id: "play", label: m.playThis, icon: <Play size={16} />, onSelect: onPlay },
-    { id: "up", label: m.moveUp, icon: <ArrowUp size={16} />, disabled: index === 0, onSelect: () => onMove(index - 1) },
-    { id: "down", label: m.moveDown, icon: <ArrowDown size={16} />, disabled: index === count - 1, onSelect: () => onMove(index + 1) },
+    { id: "up", label: m.moveUp, icon: <ArrowUp size={16} />, disabled: first, onSelect: () => moveBy(entry.entryId, -1) },
+    { id: "down", label: m.moveDown, icon: <ArrowDown size={16} />, disabled: last, onSelect: () => moveBy(entry.entryId, 1) },
     { id: "remove", label: m.remove, icon: <Trash2 size={16} />, danger: true, onSelect: onRemove },
   ];
   const body = <>
@@ -168,13 +168,19 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
   const tracks = useMemo(() => entries.map((entry) => entry.track), [entries]);
   const summary = useMemo(() => summaryText(entries, m), [entries, m]);
   const currentIndex = currentId === null ? -1 : (indexOf.get(currentId) ?? -1);
-  const played = currentIndex < 0 ? [] : rows.slice(0, currentIndex);
-  const upcoming = currentIndex < 0 ? rows : rows.slice(currentIndex + 1);
-  const nowPlaying = currentIndex < 0 ? null : (rows[currentIndex] ?? null);
-  // 已播放从紧挨正在播放的那段往前展开，接下来从头往后接。
-  const shownPlayed = showPlayed ? played.slice(Math.max(0, played.length - playedLimit)) : [];
-  const shownUpcoming = upcoming.slice(0, upcomingLimit);
-  const visibleIds = [...shownPlayed, ...(nowPlaying === null ? [] : [nowPlaying]), ...shownUpcoming].map((entry) => entry.entryId);
+  // 分段只随队列、当前项和展开范围变化。拖动目标列表换新数组会让每一行的 useSortable 重绘，所以按内容缓存：
+  // 可见范围外的增删（例如往队尾追加）不换数组。
+  const { played, upcoming, nowPlaying, shownPlayed, shownUpcoming, visibleKey } = useMemo(() => {
+    const played = currentIndex < 0 ? [] : rows.slice(0, currentIndex);
+    const upcoming = currentIndex < 0 ? rows : rows.slice(currentIndex + 1);
+    const nowPlaying = currentIndex < 0 ? null : (rows[currentIndex] ?? null);
+    // 已播放从紧挨正在播放的那段往前展开，接下来从头往后接。
+    const shownPlayed = showPlayed ? played.slice(Math.max(0, played.length - playedLimit)) : [];
+    const shownUpcoming = upcoming.slice(0, upcomingLimit);
+    const visibleKey = [...shownPlayed, ...(nowPlaying === null ? [] : [nowPlaying]), ...shownUpcoming].map((entry) => entry.entryId).join("\n");
+    return { played, upcoming, nowPlaying, shownPlayed, shownUpcoming, visibleKey };
+  }, [rows, currentIndex, showPlayed, playedLimit, upcomingLimit]);
+  const visibleIds = useMemo(() => (visibleKey === "" ? [] : visibleKey.split("\n")), [visibleKey]);
   const morePlayed = useCallback(() => setPlayedLimit((limit) => limit + QUEUE_PAGE), []);
   const moreUpcoming = useCallback(() => setUpcomingLimit((limit) => limit + QUEUE_PAGE), []);
 
@@ -208,12 +214,22 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
     window.setTimeout(() => engine.removeEntry(entryId), reduced ? 0 : REMOVE_MS);
   }, [engine, reduced]);
 
+  // 移动按最新的顺序计算；经 ref 读取，回调保持不变，队列变化时各行不必因此重绘。
+  const latestOrder = useRef({ ids, indexOf });
+  useLayoutEffect(() => {
+    latestOrder.current = { ids, indexOf };
+  }, [ids, indexOf]);
   const move = useCallback((entryId: string, toIndex: number) => {
+    const { ids, indexOf } = latestOrder.current;
     const from = indexOf.get(entryId) ?? -1;
     if (from < 0 || toIndex < 0 || toIndex >= ids.length || from === toIndex) return;
     setOrder(arrayMove([...ids], from, toIndex));
     engine.moveEntry(entryId, toIndex).catch(() => setOrder(null));
-  }, [engine, ids, indexOf]);
+  }, [engine]);
+  const moveBy = useCallback((entryId: string, delta: -1 | 1) => {
+    const from = latestOrder.current.indexOf.get(entryId);
+    if (from !== undefined) move(entryId, from + delta);
+  }, [move]);
   const play = useCallback((entryId: string) => engine.playEntry(entryId), [engine]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
@@ -241,15 +257,15 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
     return <QueueRow
       key={entry.entryId}
       entry={entry}
-      index={indexOf.get(entry.entryId) ?? 0}
-      count={ids.length}
+      first={indexOf.get(entry.entryId) === 0}
+      last={indexOf.get(entry.entryId) === ids.length - 1}
       current={current}
       secondary={secondaryOf(entry, current)}
       playing={current && status === "playing"}
       removing={removingIds.has(entry.entryId)}
       dimmed={dimmed}
       onPlay={play}
-      onMove={move}
+      onMoveBy={moveBy}
       onRemove={remove}
     />;
   };

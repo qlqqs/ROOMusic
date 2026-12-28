@@ -8,6 +8,9 @@ import { personalKeys } from "./query-keys";
 
 const CHANNEL_NAME = "roomusic:personal";
 
+/** 回到前台的两个事件间隔不超过这么久时算同一次切回。 */
+const RETURN_WINDOW_MS = 1000;
+
 export type PersonalScope = "favorites" | "ratings" | "playlists" | "dailyMix";
 
 function scopeOf(data: unknown): PersonalScope | null {
@@ -34,9 +37,17 @@ export function PersonalSync({ children }: { children: ReactNode }) {
   useEffect(() => {
     const invalidate = (scope: PersonalScope | "all") =>
       void queryClient.invalidateQueries({ queryKey: scope === "all" ? personalKeys.all(generation) : personalKeys[scope](generation) });
-    const onFocus = () => invalidate("all");
+    // 切回标签页时 visibilitychange 与 focus 先后触发；同一次切回只失效一次，免得第二次取消第一次刚发出的请求再重发。
+    let returnedAt = Number.NEGATIVE_INFINITY;
+    const onReturn = () => {
+      const now = performance.now();
+      if (now - returnedAt < RETURN_WINDOW_MS) return;
+      returnedAt = now;
+      invalidate("all");
+    };
+    const onFocus = () => onReturn();
     const onVisibility = () => {
-      if (document.visibilityState === "visible") invalidate("all");
+      if (document.visibilityState === "visible") onReturn();
     };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibility);
