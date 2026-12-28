@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -319,6 +320,260 @@ func TestPostgreSQLQueryErrorRequery(t *testing.T) {
 	f.clock.advance(t, time.Second)
 	if n := f.lookups(mb, "MusicBrainz 出错"); n != before+1 {
 		t.Errorf("批量重新查询后多请求 %d 次，期望 1", n-before)
+	}
+}
+
+// 可重查数、重做预览和“重新查询”实际登记的专辑相同，并且只重问没定下来的插件。
+func TestPostgreSQLRecheckableMatchesQueued(t *testing.T) {
+	const mb = apicontract.MusicBrainz
+	const barcode = "0735000000017"
+	type album struct {
+		name, title string
+		id          string
+		on, off     bool // MusicBrainz 开着、停用时算不算没定下来
+		plugins     bool // 要不要重问插件
+	}
+	for _, mbEnabled := range []bool{true, false} {
+		t.Run(map[bool]string{true: "MusicBrainz 开着", false: "MusicBrainz 停用"}[mbEnabled], func(t *testing.T) {
+			t.Parallel()
+			f := newLookupFixture(t, identFirst, identSecond)
+			app := f.integrationTestApplication
+			catalog := func(offset int, groups ...string) {
+				f.mock.mu.Lock()
+				defer f.mock.mu.Unlock()
+				f.mock.groups, f.mock.albumOffset = groups, offset
+			}
+			var albums []*album
+			add := func(a album, id string) *album {
+				a.id = id
+				albums = append(albums, &a)
+				return &a
+			}
+			// 插件的假目录只认得 identTitle。先让第一个插件分不出，第二个没有。
+			ambiguous := func() {
+				catalog(0, "group-a", "group-b")
+				f.set(identFirst, identTitle, "")
+				f.set(identSecond, identTitle, answerNone)
+			}
+			ambiguous()
+			add(album{name: "都没认出", title: "都没认出", on: true, off: true, plugins: true}, f.album(t, "都没认出"))
+			add(album{name: "只有插件查询出错", title: "只有插件查询出错", on: true, off: true, plugins: true}, f.album(t, "只有插件查询出错", identFirst, answerBroken))
+			conflict := add(album{name: "插件有冲突", title: identTitle, on: true, off: true, plugins: true}, f.album(t, identTitle))
+			// 只有条码，插件没有可用的线索，所以没有结论。
+			failedMB := add(album{name: "MusicBrainz 查询出错", title: "只有条码", on: true}, f.unnamed(t, "只有条码"))
+			f.set(mb, barcode, answerBroken)
+			mustExec(t, app, `UPDATE releases SET barcode=$2 WHERE id=$1`, failedMB.id, barcode)
+			mustExec(t, app, `UPDATE tracks SET title='' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, failedMB.id)
+			refreshFixtureLayers(t, app, failedMB.id)
+			// 已由插件认出的专辑，MusicBrainz 自己的未匹配仍可以重查。
+			picked := add(album{name: "人工给插件选定", title: identTitle, on: true}, f.album(t, identTitle))
+			ignored := add(album{name: "整张确认都不匹配", title: "整张确认都不匹配", on: true}, f.album(t, "整张确认都不匹配"))
+			known := add(album{name: "MusicBrainz 已匹配，插件未匹配", title: "MusicBrainz 已匹配"}, f.album(t, "MusicBrainz 已匹配", mb, answerMatch))
+			group := add(album{name: "只匹配到发行组", title: "只匹配到发行组", on: true}, f.album(t, "只匹配到发行组", mb, answerGroup))
+			f.settle(t, "release", map[string]string{albums[0].id: "unmatched", albums[1].id: "unmatched", conflict.id: "unmatched", failedMB.id: "query_error",
+				picked.id: "unmatched", ignored.id: "unmatched", known.id: "matched", group.id: "matched"})
+			f.follow(t, time.Second, "plugin_release", map[string]string{albums[0].id: "unmatched", albums[1].id: "query_error", conflict.id: "conflict",
+				failedMB.id: "done", picked.id: "conflict", ignored.id: "unmatched", known.id: "unmatched"})
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1 AND level='release_group'`, group.id)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1`, failedMB.id)
+
+			requireStewardAPIStatus(t, f.post(t, picked.id, "external-match",
+				map[string]string{"entity": "release", "source": identFirst, "external_id": "album-1"}), http.StatusOK)
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND source=$2 AND status='matched'`, picked.id, identFirst)
+			f.dismiss(t, ignored.id)
+
+			// 换成只有第二个插件认得，编号与前面的不重复。
+			second := func(offset int) {
+				catalog(offset, "group-c")
+				f.set(identFirst, identTitle, answerNone)
+				f.set(identSecond, identTitle, "")
+				f.forget(t)
+			}
+			second(10)
+			one := add(album{name: "一个插件已匹配，MusicBrainz 未匹配", title: identTitle, on: true}, f.album(t, identTitle))
+			f.settle(t, "plugin_release", map[string]string{one.id: "matched"})
+			f.follow(t, time.Second, "release", map[string]string{one.id: "unmatched"})
+			second(20)
+			f.set(mb, identTitle, answerMatch)
+			all := add(album{name: "都已匹配", title: identTitle}, f.album(t, identTitle))
+			f.settle(t, "plugin_release", map[string]string{all.id: "matched"})
+			f.follow(t, time.Second, "release", map[string]string{all.id: "matched", one.id: "unmatched"})
+			f.set(mb, identTitle, answerNone)
+			// 停用以后放进来的专辑，MusicBrainz 没有结论。
+			f.enable(t, mb, false)
+			second(30)
+			unseen := add(album{name: "一个插件已匹配，MusicBrainz 没查过", title: identTitle}, f.album(t, identTitle))
+			ignoredOnly := add(album{name: "插件的结论已忽略，MusicBrainz 没查过", title: "只忽略插件"}, f.album(t, "只忽略插件"))
+			f.settle(t, "plugin_release", map[string]string{unseen.id: "matched", ignoredOnly.id: "unmatched"})
+			f.dismiss(t, ignoredOnly.id)
+			for _, id := range []string{one.id, unseen.id} {
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND source=$2 AND status='unmatched'`, id, identFirst)
+			}
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_release_match_results WHERE release_id IN ($1,$2) AND source='musicbrainz'`, unseen.id, ignoredOnly.id)
+
+			ambiguous()
+			f.forget(t)
+			f.backdate(t)
+			if mbEnabled {
+				f.enable(t, mb, true)
+			}
+			want, wantPlugins := map[string]bool{}, map[string]bool{}
+			for _, a := range albums {
+				if mbEnabled && a.on || !mbEnabled && a.off {
+					want[a.name] = true
+				}
+				if a.plugins {
+					wantPlugins[a.name] = true
+				}
+			}
+			counts, err := curation.NewWriter(f.database, f.dataDirectory, nil).RequeryCounts(t.Context())
+			requireCurationOK(t, err)
+			recheckable := f.progress(t).Recheckable
+			mark := programString(t, app, `SELECT clock_timestamp()::text`)
+			var receipt struct{ Count int }
+			response := f.request(t, http.MethodPost, curationBase+"/recheck", nil, &f.admin, idempotencyHeader(uuid.New()))
+			requireStewardAPIStatus(t, response, http.StatusOK)
+			requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &receipt))
+			if int(recheckable) != len(want) || counts.Unsettled != len(want) || receipt.Count != len(want) {
+				t.Errorf("曲库页显示 %d 张，重做预览 %d 张，实际登记 %d 张，期望 %d", recheckable, counts.Unsettled, receipt.Count, len(want))
+			}
+			queued := func(subject string) map[string]bool {
+				t.Helper()
+				names := map[string]bool{}
+				for _, a := range albums {
+					if countRows(t, app, `SELECT count(*) FROM curation_work_states WHERE subject=$1 AND target_id=$2 AND needs_work AND manual_requested_at>=$3::timestamptz`, subject, a.id, mark) == 1 {
+						names[a.name] = true
+					}
+				}
+				return names
+			}
+			if got := queued("release"); !reflect.DeepEqual(got, want) {
+				t.Errorf("登记的专辑 %v，期望 %v", got, want)
+			}
+			if got := queued("plugin_release"); !reflect.DeepEqual(got, wantPlugins) {
+				t.Errorf("重问插件的专辑 %v，期望 %v", got, wantPlugins)
+			}
+
+			requests := func() map[[2]string]int {
+				f.lookupAnswers.mu.Lock()
+				defer f.lookupAnswers.mu.Unlock()
+				return maps.Clone(f.requests)
+			}
+			before := requests()
+			f.clock.advance(t, time.Second)
+			after := requests()
+			more := map[[2]string]int{}
+			for _, a := range albums {
+				for _, source := range []string{identFirst, identSecond} {
+					key := [2]string{source, a.title}
+					if n := after[key] - before[key]; n > 0 {
+						more[key] = n
+					}
+				}
+			}
+			wantMore := map[[2]string]int{}
+			for _, a := range albums {
+				if a.plugins {
+					wantMore[[2]string{identFirst, a.title}], wantMore[[2]string{identSecond, a.title}] = 1, 1
+				}
+			}
+			if !reflect.DeepEqual(more, wantMore) {
+				t.Errorf("登记之后插件多出的请求 %v，期望 %v", more, wantMore)
+			}
+			if !mbEnabled {
+				for key, n := range after {
+					if key[0] == mb && n != before[key] {
+						t.Errorf("停用后仍向 MusicBrainz 查了 %s", key[1])
+					}
+				}
+			}
+		})
+	}
+}
+
+// 停用 MusicBrainz 后，只有它的旧结论的专辑没有可以重查的来源。
+func TestPostgreSQLRecheckWithoutMusicBrainz(t *testing.T) {
+	const mb = apicontract.MusicBrainz
+	f := newLookupFixture(t)
+	old := f.album(t, "只有旧的未匹配")
+	f.settle(t, "release", map[string]string{old: "unmatched"})
+	if !f.details(t, old).Recheckable {
+		t.Fatal("停用之前应能重新查询")
+	}
+	f.enable(t, mb, false)
+	if details := f.details(t, old); details.Recheckable {
+		t.Errorf("停用之后不应能重新查询：%+v", details)
+	}
+	b3RequireCount(t, f.integrationTestApplication, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND status='unmatched'`, old)
+	requireAPIError(t, f.post(t, old, "recheck", nil), http.StatusConflict, "not_unlisted")
+
+	f.addPlugin(t, identFirst, "1.0.0")
+	failed := f.album(t, "插件出错", identFirst, answerBroken)
+	f.settle(t, "plugin_release", map[string]string{failed: "query_error"})
+	if !f.details(t, failed).Recheckable {
+		t.Error("插件出错的专辑应能重新查询")
+	}
+	before := f.lookups(identFirst, "插件出错")
+	requireStewardAPIStatus(t, f.post(t, failed, "recheck", nil), http.StatusAccepted)
+	f.clock.advance(t, time.Second)
+	if n := f.lookups(identFirst, "插件出错"); n != before+1 {
+		t.Errorf("重新查询后插件多请求 %d 次，期望 1", n-before)
+	}
+}
+
+// 别的插件已认出，整行结束：还在等重试的按没查过处理，查询出错的只说原因，不再给下次时间。
+func TestPostgreSQLMatchResultsUnresolvedAfterRowFinished(t *testing.T) {
+	for _, c := range []struct{ name, answer, cursor, reason string }{
+		{"第一个还在等重试", answerLimited, "try_later", ""},
+		{"第一个查询出错", answerBroken, "query_error", "invalid_response"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newLookupFixture(t, identFirst, identSecond)
+			id := f.album(t, identTitle, identFirst, c.answer)
+			f.settle(t, "plugin_release", map[string]string{id: "matched"})
+			// 整行为 done 时程序会清空游标，只能直接改状态。
+			for _, status := range []string{"matched", "done"} {
+				mustExec(t, f.integrationTestApplication, `UPDATE curation_work_states SET status=$2 WHERE subject='plugin_release' AND target_id=$1`, id, status)
+				b3RequireCount(t, f.integrationTestApplication, 1, `SELECT count(*) FROM curation_work_states WHERE subject='plugin_release' AND target_id=$1
+					AND result->'plugins'->$2->>'status'=$3`, id, identFirst, c.cursor)
+				details := f.details(t, id)
+				if conclusion(details, identSecond) != "matched" {
+					t.Fatalf("第二个插件应已认出：%+v", details)
+				}
+				u := matchSource(t, details, identFirst).Unresolved
+				if c.reason == "" {
+					if u != nil {
+						t.Errorf("整行 %s 时不会再重试，却说明 %+v", status, u)
+					}
+				} else if u == nil || u.State != c.cursor || u.Reason == nil || *u.Reason != c.reason || u.FailedAt == nil || u.RetryAt != nil {
+					t.Errorf("整行 %s 时应只说明原因 %s，实际 %+v", status, c.reason, u)
+				}
+			}
+		})
+	}
+}
+
+// 内部错误说不出是哪个来源时，后台队列仍写明在等重试和下次时间。
+func TestPostgreSQLBackgroundQueueWithoutSource(t *testing.T) {
+	f := newLookupFixture(t)
+	id := f.album(t, "写入冲突的专辑")
+	f.settle(t, "release", map[string]string{id: "unmatched"})
+	retryAt := f.clock.options().Now().Add(time.Hour).Truncate(time.Microsecond)
+	mustExec(t, f.integrationTestApplication, `UPDATE curation_work_states SET status='try_later',needs_work=false,next_attempt_at=$2,
+		result='{"retry":{"kind":"album","source":"","reason":"internal_error"}}' WHERE subject='release' AND target_id=$1`, id, retryAt)
+	var progress struct{ Queues []curation.QueueProgress }
+	getJSON(t, f.integrationTestApplication, &f.admin, curationBase+"/progress", &progress)
+	i := slices.IndexFunc(progress.Queues, func(q curation.QueueProgress) bool { return q.ID == "release" })
+	if q := progress.Queues[i]; q.State != "paused" || q.PauseReason == nil || *q.PauseReason != "internal_error" || q.Source != nil || q.RetryAt == nil || !q.RetryAt.Equal(retryAt) {
+		t.Errorf("进度里的识别队列 %+v", q)
+	}
+	var body struct{ Items []backgroundQueue }
+	getJSON(t, f.integrationTestApplication, &f.admin, "/api/v1/admin/background/queues", &body)
+	i = slices.IndexFunc(body.Items, func(q backgroundQueue) bool { return q.ID == "release" })
+	requireBackgroundState(t, body.Items[i], "waiting", "waiting_for_retry")
+	if row := body.Items[i]; row.SourceName != nil || row.RetryAt == nil || !row.RetryAt.Equal(retryAt) {
+		t.Errorf("后台队列的识别一行 %+v", row)
 	}
 }
 

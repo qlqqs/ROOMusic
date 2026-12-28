@@ -2,6 +2,7 @@ package program
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -230,10 +231,18 @@ func TestPostgreSQLQueueProgressExplainsWaiting(t *testing.T) {
 		{"release", release, "musicbrainz"}, {"plugin_release", release, "plugin:synthetic"}, {"lyrics", track, "lrclib"},
 		{"artwork", release, "coverartarchive"}, {"album_description", release, "wikipedia"}, {"artist_media", artist, "fanarttv"},
 	} {
-		for _, tc := range []struct{ kind, reason string }{
-			{"source", "source_unavailable"}, {"source", "rate_limited"}, {"album", "request_failed"}, {"album", "internal_error"},
+		for _, tc := range []struct {
+			kind, reason string
+			unnamed      bool // 说不出来源
+		}{
+			{"source", "source_unavailable", false}, {"source", "rate_limited", false}, {"album", "request_failed", false},
+			{"album", "internal_error", false}, {"album", "internal_error", true},
 		} {
-			t.Run(row.subject+"/"+tc.reason, func(t *testing.T) {
+			name, source := row.subject+"/"+tc.reason, row.source
+			if tc.unnamed {
+				name, source = name+"/说不出来源", ""
+			}
+			t.Run(name, func(t *testing.T) {
 				f.exec(t, `DELETE FROM curation_work_states`)
 				// 专辑介绍和插件要等识别有了结论才轮到。
 				f.exec(t, `INSERT INTO curation_work_states(subject,target_id,queue_release_id,rule_version,match_rule_version,input_digest,status,needs_work)
@@ -242,7 +251,7 @@ func TestPostgreSQLQueueProgressExplainsWaiting(t *testing.T) {
 					VALUES($1,$2,CASE WHEN $1<>'artist_media' THEN $3::uuid END,$4,$4,'fixture','try_later',false,$5,
 					jsonb_build_object('retry',jsonb_build_object('kind',$6::text,'source',$7::text,'reason',$8::text)))
 					ON CONFLICT(subject,target_id) DO UPDATE SET status='try_later',next_attempt_at=excluded.next_attempt_at,result=excluded.result`,
-					row.subject, row.target, release, MatchRuleVersion, retryAt, tc.kind, row.source, tc.reason)
+					row.subject, row.target, release, MatchRuleVersion, retryAt, tc.kind, source, tc.reason)
 				w := NewWorker(f.db, f.writer, curation.NewSources(f.db), notScanning, nil, Options{Now: func() time.Time { return now }})
 				if tc.kind == "source" {
 					requirePendingRefreshOK(t, w.restorePauses(t.Context()))
@@ -251,9 +260,9 @@ func TestPostgreSQLQueueProgressExplainsWaiting(t *testing.T) {
 				requirePendingRefreshOK(t, err)
 				i := slices.Index(curation.ProgramQueueSubjects[:], row.subject)
 				q := queues[i]
-				if q.ID != row.subject || q.State != "paused" || q.Remaining != 1 || q.Ready != 0 || q.Source == nil || *q.Source != row.source ||
+				if q.ID != row.subject || q.State != "paused" || q.Remaining != 1 || q.Ready != 0 || (q.Source == nil) != tc.unnamed || q.Source != nil && *q.Source != source ||
 					q.PauseReason == nil || *q.PauseReason != tc.reason || q.RetryAt == nil || !q.RetryAt.Equal(retryAt) {
-					t.Errorf("应说明在等 %s（%s）到 %s，实际 %s", row.source, tc.reason, retryAt, jsonValue(q))
+					t.Errorf("应说明在等 %q（%s）到 %s，实际 %s", source, tc.reason, retryAt, jsonValue(q))
 				}
 			})
 		}
@@ -451,4 +460,108 @@ func TestPostgreSQLQueueModelWritesStayLocal(t *testing.T) {
 	refresh(true, append(slices.Clone(ids), other)...)
 	edit("管家填写的版本", &operations.Origin{Source: "steward", Mode: "operator"})
 	refresh(true, append(slices.Clone(ids), other)...)
+}
+
+// backfillFinder 在读取一张专辑的 MusicBrainz 详情时先执行 read，用来安排请求途中发生的事。
+type backfillFinder struct {
+	*albumTypeSourceFixture
+	read func(edition string) error
+}
+
+func (f *backfillFinder) ReleaseByID(ctx context.Context, id string) (sources.Release, error) {
+	if err := f.read(id); err != nil {
+		return sources.Release{}, err
+	}
+	return f.albumTypeSourceFixture.ReleaseByID(ctx, id)
+}
+
+// 补写正在等上游时延后被整个清空，失败后不再写回；没有清空或只清了别的专辑时照常延后。
+func TestPostgreSQLQueueBackfillClearedMidway(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		during func(t *testing.T, f pendingRefreshFixture, w *Worker, other queueItem)
+		held   bool
+	}{
+		{"期间手动重查", func(t *testing.T, f pendingRefreshFixture, w *Worker, _ queueItem) {
+			unmatched := programTestRelease(t, f, "没认出的专辑")
+			f.exec(t, `INSERT INTO curation_work_states(subject,target_id,queue_release_id,rule_version,match_rule_version,input_digest,status,needs_work)
+				VALUES('release',$1,$1,$2,$2,'fixture','unmatched',false)`, unmatched, MatchRuleVersion)
+			requirePendingRefreshOK(t, f.writer.RecheckUnlisted(t.Context(), unmatched))
+			requirePendingRefreshOK(t, w.refreshChanged(t.Context()))
+		}, false},
+		{"期间没有清空", func(*testing.T, pendingRefreshFixture, *Worker, queueItem) {}, true},
+		{"期间另一张补写成功", func(t *testing.T, _ pendingRefreshFixture, w *Worker, other queueItem) {
+			requirePendingRefreshOK(t, w.processQueueItem(t.Context(), other))
+			if state := testQueueWorkState(t, w, "release", other.TargetID); !strings.Contains(string(state.Result), `"snapshot_fields_status": "done"`) {
+				t.Errorf("另一张应已补写完：%s", state.Result)
+			}
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := enabledRefreshFixture(t)
+			ctx := t.Context()
+			now := time.Date(2026, 1, 4, 13, 0, 0, 0, time.UTC)
+			finder := &backfillFinder{albumTypeSourceFixture: &albumTypeSourceFixture{editionQueryFixture: &editionQueryFixture{b3MatchFinder: b3MatchFinder{releases: map[string]sources.Release{}}}}}
+			seed := func(title string) (string, string) {
+				release, edition := programTestRelease(t, f, title), uuid.New()
+				finder.releases[edition] = sources.Release{ID: edition, Complete: true}
+				f.exec(t, `INSERT INTO external_snapshots(source,entity_type,entity_id,request,body,fetched_at)
+					VALUES('musicbrainz','release',$1,'/synthetic',jsonb_build_object('id',$1::text,'release-group',jsonb_build_object('primary-type','EP')),now())`, edition)
+				_, err := f.writer.ApplyLinks(ctx, curation.LinkRequest{
+					ReleaseID: release, ExternalSource: "musicbrainz", Method: "tag_id", Confidence: "certain", Key: uuid.New(),
+					Source:        curation.Source{Kind: "source", Provider: "musicbrainz", Basis: "合成既有对应"},
+					Links:         []curation.LinkIntent{{ObjectType: "release", ObjectID: release, ExternalID: edition}},
+					CheckEvidence: func(context.Context, *sql.Tx) error { return nil },
+				})
+				requirePendingRefreshOK(t, err)
+				requirePendingRefreshOK(t, curation.SaveReleaseMatchResult(ctx, f.db, release, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched", CheckedAt: &now}))
+				rows, err := f.writer.LoadCurationEvidence(ctx, []string{release})
+				requirePendingRefreshOK(t, err)
+				state := curation.WorkState{Subject: "release", TargetID: release, Status: "matched", Generation: 1, RuleVersion: MatchRuleVersion, MatchRuleVersion: MatchRuleVersion,
+					Result: jsonValue(map[string]string{"method": "tag_id", "level": "release", "track_fields": "done", "artist_links": "done", "release_merge": "done"})}
+				releaseInputs(rows[release]).record(&state)
+				requirePendingRefreshOK(t, curation.SaveWorkState(ctx, f.db, state))
+				return release, edition
+			}
+			waiting, edition := seed("正在补写的专辑")
+			other, _ := seed("另一张专辑")
+			_, err := f.writer.RetryCuration(ctx, f.adminID, uuid.New(), "musicbrainz_fields")
+			requirePendingRefreshOK(t, err)
+
+			gate := curation.NewSources(f.db, curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: finder, Recordings: finder})
+			w := NewWorker(f.db, f.writer, gate, notScanning, nil, Options{Now: func() time.Time { return now }})
+			requirePendingRefreshOK(t, w.refreshChanged(ctx))
+			items := map[string]queueItem{}
+			for _, id := range []string{waiting, other} {
+				item, found, _, err := w.checkQueueCandidate(ctx, "release", id, nil)
+				if err != nil || !found {
+					t.Fatalf("应能领取待补写的专辑：%v", err)
+				}
+				items[id] = item
+			}
+			finder.read = func(id string) error {
+				if id != edition {
+					return nil
+				}
+				tc.during(t, f, w, items[other])
+				return sources.ErrUnavailable
+			}
+			if err := w.processQueueItem(ctx, items[waiting]); !errors.Is(err, errAlbumWaiting) {
+				t.Fatalf("来源断开时补写应等待，得到 %v", err)
+			}
+			if held := w.heldBackfills(); slices.Contains(held, waiting) != tc.held {
+				t.Errorf("延后的补写 %v，期望含这一张为 %t", held, tc.held)
+			}
+			if _, found, _, err := w.checkQueueCandidate(ctx, "release", waiting, nil); err != nil || found == tc.held {
+				t.Errorf("下一轮能否领取这张 %t，期望 %t，错误 %v", found, !tc.held, err)
+			}
+		})
+	}
+}
+
+func programTestRelease(t *testing.T, f pendingRefreshFixture, title string) string {
+	t.Helper()
+	id, _ := f.release(t, title, "合成艺人")
+	f.exec(t, `UPDATE releases SET curation_confirmed=true WHERE id=$1`, id)
+	return id
 }

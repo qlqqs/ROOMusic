@@ -96,7 +96,7 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 	for _, mbMatched := range []bool{false, true} {
 		name := "等待插件未匹配和冲突"
 		if mbMatched {
-			name = "MB已匹配时插件照常检索"
+			name = "MB已匹配时不重问插件"
 		}
 		t.Run(name, func(t *testing.T) {
 			p := newIdentificationFixture(t, "group-a")
@@ -108,7 +108,6 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 			albums := []string{"合成未收录", "合成有冲突"}
 			if mbMatched {
 				p.enable(t, "musicbrainz", true)
-				p.enable(t, identFirst, false)
 				albums = []string{"潮线以北"}
 			}
 			for i, album := range albums {
@@ -131,23 +130,24 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 				id := programString(t, app, `SELECT id FROM releases WHERE relative_directory=$1`, redoAlbumDirectory(i))
 				if mbMatched {
 					p.result(t, id, "musicbrainz", "matched")
-					// MB 查到之前遗留的插件未匹配结论。
-					mustExec(t, app, `INSERT INTO curation_release_match_results(release_id,source,status,checked_at)
-						VALUES($1,$2,'unmatched',now())`, id, identFirst)
-				} else {
-					p.result(t, id, identFirst, "unmatched")
-					if i == 1 {
-						mustExec(t, app, `UPDATE curation_release_match_results SET status='conflict',reason='different_release_groups'
-							WHERE release_id=$1 AND source=$2`, id, identFirst)
-					}
 				}
-			}
-			if mbMatched {
-				p.enable(t, identFirst, true)
+				p.result(t, id, identFirst, "unmatched")
+				if !mbMatched && i == 1 {
+					mustExec(t, app, `UPDATE curation_release_match_results SET status='conflict',reason='different_release_groups'
+						WHERE release_id=$1 AND source=$2`, id, identFirst)
+				}
 			}
 			p.mock.mu.Lock()
 			p.mock.calls = nil
 			p.mock.mu.Unlock()
+			const conclusions = `SELECT string_agg(concat_ws('/',source,status,checked_at,match_operation_id),',' ORDER BY source) FROM curation_release_match_results`
+			before := programString(t, app, conclusions)
+			// 登记之后可能马上处理完，所以记下重做期间登记过的每一行。
+			mustExec(t, app, `CREATE TABLE redo_marks(subject text,target_id uuid)`)
+			mustExec(t, app, `CREATE FUNCTION mark_redo() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+				INSERT INTO redo_marks VALUES(NEW.subject,NEW.target_id); RETURN NEW; END $$`)
+			mustExec(t, app, `CREATE TRIGGER mark_redo BEFORE INSERT OR UPDATE ON curation_work_states FOR EACH ROW
+				WHEN (NEW.redo_requested_at IS NOT NULL) EXECUTE FUNCTION mark_redo()`)
 			run := startRedoRun(t, f, apicontract.RedoKeepSettled, uuid.New())
 			if status := waitForScanToFinish(t, app, redoScanID(t, f, run)); status != "succeeded" {
 				t.Fatalf("重扫状态 = %s，期望 succeeded", status)
@@ -157,6 +157,15 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 			requireCurationOK(t, app.database.QueryRowContext(t.Context(), `SELECT finished_at FROM scan_runs WHERE id=$1`, redoScanID(t, f, run)).Scan(&finishedRedo))
 			p.clock.now.Store(finishedRedo.UnixNano())
 			p.clock.advance(t, time.Second)
+			if mbMatched {
+				requireRedoDone(t, f, run.ID, "corrections", "judgement")
+				p.count(t, 0, `SELECT count(*) FROM redo_marks`)
+				p.wantCalls(t)
+				if after := programString(t, app, conclusions); after != before {
+					t.Errorf("已认出的专辑不应改动任何来源的结论：%s → %s", before, after)
+				}
+				return
+			}
 			waitRedoProgress(t, f, run.ID, "running", "query", func(current *apicontract.RedoRun) bool {
 				return redoRemaining(current, len(albums))
 			})
@@ -164,13 +173,8 @@ func TestPostgreSQLRequeryAllPluginsKeepSettled(t *testing.T) {
 			p.count(t, 0, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND redo_requested_at IS NOT NULL`)
 			p.run(t)
 			requireRedoDone(t, f, run.ID, "corrections", "judgement")
+			p.count(t, len(albums), `SELECT count(DISTINCT target_id) FROM redo_marks WHERE subject='plugin_release'`)
 			p.count(t, 0, `SELECT count(*) FROM curation_work_states WHERE redo_requested_at IS NOT NULL`)
-			if mbMatched {
-				p.wantCalls(t, identFirst+"/by-name")
-				id := programString(t, app, `SELECT id FROM releases WHERE relative_directory=$1`, redoAlbumDirectory(0))
-				p.result(t, id, "musicbrainz", "matched")
-				p.result(t, id, identFirst, "unmatched")
-			}
 		})
 	}
 }

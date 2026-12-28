@@ -30,6 +30,7 @@ const (
 	answerLimited  = "限流"
 	answerMatch    = "有一张对得上"
 	answerConflict = "两张分不出"
+	answerGroup    = "同一组的两版" // 只有 MusicBrainz 用
 )
 
 // lookupAnswers 让 MusicBrainz 和档案插件按来源与专辑名回答，用例据此走出各种识别状态。
@@ -113,11 +114,7 @@ func (a *lookupAnswers) serve(w http.ResponseWriter, r *http.Request) bool {
 	a.requests[key]++
 	hold := a.hold[key]
 	var found []any
-	if source == apicontract.MusicBrainz && (answer == answerMatch || answer == answerConflict) {
-		count := 1
-		if answer == answerConflict {
-			count = 2
-		}
+	if count := map[string]int{answerMatch: 1, answerConflict: 2, answerGroup: 2}[answer]; source == apicontract.MusicBrainz && count > 0 {
 		for _, release := range a.editions {
 			if release["title"] == title && len(found) < count {
 				found = append(found, release)
@@ -125,6 +122,9 @@ func (a *lookupAnswers) serve(w http.ResponseWriter, r *http.Request) bool {
 		}
 		for len(found) < count {
 			release := musicBrainzEdition(title)
+			if answer == answerGroup && len(found) > 0 {
+				release["release-group"] = found[0].(map[string]any)["release-group"]
+			}
 			a.editions[release["id"].(string)] = release
 			found = append(found, release)
 		}

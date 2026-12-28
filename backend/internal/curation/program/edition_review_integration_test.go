@@ -209,6 +209,20 @@ func (f *editionReviewFixture) assertWriteBackedOff(t *testing.T) {
 	}
 }
 
+// assertWaitsForMusicBrainz 核对工作行写明在等 MusicBrainz、为什么，并在它的暂停窗口结束时再试。
+func (f *editionReviewFixture) assertWaitsForMusicBrainz(t *testing.T) (curation.WorkState, *matchRetry) {
+	t.Helper()
+	state := testQueueWorkState(t, f.worker, "release", f.releaseID)
+	review, err := previousReview(state)
+	requirePendingRefreshOK(t, err)
+	pause := f.worker.policy.Pause("musicbrainz")
+	if pause == nil || state.Status != "try_later" || state.RetryCount != 0 || state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(pause.RetryAt) ||
+		review.Retry == nil || review.Retry.Kind != "source" || review.Retry.Source != "musicbrainz" || review.Retry.Reason != "source_unavailable" {
+		t.Fatalf("应等 MusicBrainz 恢复：暂停 %+v，状态 %+v，断点 %+v", pause, state, review.Retry)
+	}
+	return state, review.Retry
+}
+
 func (f *editionReviewFixture) assertReplaced(t *testing.T, by string) {
 	t.Helper()
 	f.assertReplacedWithBasis(t, by, "本地编号精确命中同组版本")
@@ -361,12 +375,10 @@ func TestPostgreSQLProgramEditionReviewPreservesExistingMatch(t *testing.T) {
 				}
 				f.assertWriteBackedOff(t)
 			case "来源失败后重试":
-				var pause *sources.QueuePause
-				if !errors.As(err, &pause) || pause.Source != "musicbrainz" || pause.Reason != "source_unavailable" ||
-					state.Status != "try_later" || state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(pause.RetryAt) ||
-					state.RetrySource != "musicbrainz" || state.Generation != 7 {
-					t.Fatalf("失败后应进入 MusicBrainz 重试：错误 %v，状态 %+v", err, state)
+				if !errors.Is(err, errAlbumWaiting) || state.Generation != 7 {
+					t.Fatalf("失败后应只让这一张等待：错误 %v，状态 %+v", err, state)
 				}
+				f.assertWaitsForMusicBrainz(t)
 				f.query.queryError = nil
 				f.now = state.NextAttemptAt.Add(time.Second)
 				if err = f.worker.processQueueItem(ctx, f.probe(t, "musicbrainz")); !errors.Is(err, errReleaseChanged) {
@@ -655,17 +667,13 @@ func TestPostgreSQLProgramEditionUpgradeRecheck(t *testing.T) {
 			if name == "来源失败后恢复" {
 				f.query.queryError = sources.ErrUnavailable
 				err := f.worker.processQueueItem(ctx, f.queue(t))
-				var pause *sources.QueuePause
-				if !errors.As(err, &pause) || pause.Source != "musicbrainz" {
-					t.Fatalf("应暂停 MusicBrainz 查询：%v", err)
+				if !errors.Is(err, errAlbumWaiting) {
+					t.Fatalf("来源失败后应只让这一张等待：%v", err)
 				}
 				f.assertOldMatch(t)
-				retry := testQueueWorkState(t, f.worker, "release", f.releaseID)
-				review, err := previousReview(retry)
-				requirePendingRefreshOK(t, err)
-				if retry.Status != "try_later" || retry.NextAttemptAt == nil || review.Retry == nil ||
-					!review.Retry.EditionUpgrade || review.Retry.Step != "edition_review" {
-					t.Fatalf("来源失败应保存升级换版断点：%+v / %+v", retry, review.Retry)
+				retry, saved := f.assertWaitsForMusicBrainz(t)
+				if !saved.EditionUpgrade || saved.Step != "edition_review" {
+					t.Fatalf("来源失败应保存升级换版断点：%+v / %+v", retry, saved)
 				}
 				f.query.queryError = nil
 				f.now = retry.NextAttemptAt.Add(time.Second)
