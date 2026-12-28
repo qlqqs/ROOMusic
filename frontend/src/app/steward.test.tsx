@@ -26,6 +26,10 @@ import { fakeZoneServer, type FakeZoneServer } from "../test/fake-zones";
 import { playerTrack } from "../test/player-data";
 import { renderApp } from "../test/render-app";
 import composerStyles from "../features/steward/components/composer.module.css";
+// 本文件用到的按需加载的页面与面板先加载好：机器繁忙时现场加载会超过 findBy 默认等待的 1 秒。
+import "../features/steward/chat";
+import "./routes/inbox-page";
+import "./routes/steward-page";
 
 // 播放区：设了替身的用例走替身（有分区与正在放的曲目），其余用例照旧走假后端（没有播放区接口，也就没有“正在播放”）。
 const zones = vi.hoisted(() => ({ server: undefined as FakeZoneServer | undefined }));
@@ -63,7 +67,6 @@ const sidebarNav = () => within(screen.getAllByRole("navigation", { name: "主�
 
 async function openPanel() {
   await userEvent.click(await screen.findByRole("button", { name: "小蓝" }));
-  await vi.dynamicImportSettled();
   return within(await screen.findByRole("complementary", { name: "小蓝" }));
 }
 
