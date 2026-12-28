@@ -21,6 +21,9 @@ type browseCaches struct {
 	lifecycle context.Context
 	library   *revisioncache.Cache[*browseLibrary]
 	artists   *revisioncache.Cache[[]BrowseArtist]
+	// 两份整库计数也按小曲库写入后立即读取取值；大曲库的重建间隔由“上次耗时的两倍”决定。
+	stats         *revisioncache.Cache[CatalogStats]
+	presentTracks *revisioncache.Cache[int64]
 	// syncUsed 表示上次重建之后有客户端翻过同步曲目，下次重建时一并生成顺序，翻页不必在换代时再等。
 	syncUsed atomic.Bool
 }

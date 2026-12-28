@@ -31,11 +31,9 @@ func (s *Store) ListArtistAlbums(ctx context.Context, id string, page, size int,
 		result := ArtistPage[ArtistAlbum]{ArtistID: canonical, Items: []ArtistAlbum{}, Pagination: ArtistPagination{Page: page, PageSize: size}}
 		prefix, rolesSQL := artistAlbumsSQL(option.Participation)
 		args := []any{[]string{canonical}, searchindex.EscapeLike(option.Query)}
-		if err := snapshot.database.QueryRowContext(ctx, prefix+` SELECT count(*) FROM selected`, args...).Scan(&result.Pagination.Total); err != nil {
-			return result, err
-		}
+		// 总数随页一起取出，大作曲家的参与集每次请求只展开一遍。
 		rows, err := snapshot.database.QueryContext(ctx, prefix+`
- SELECT c.group_id::text,c.credited_release_id::text,`+rolesSQL+` FROM selected c
+ SELECT c.group_id::text,c.credited_release_id::text,`+rolesSQL+`,count(*) OVER () FROM selected c
  ORDER BY catalog_list_sort_key(c.title) COLLATE "C",c.group_id LIMIT $3 OFFSET $4`, append(args, size, (page-1)*size)...)
 		if err != nil {
 			return result, err
@@ -46,7 +44,7 @@ func (s *Store) ListArtistAlbums(ctx context.Context, id string, page, size int,
 			var group string
 			var item ArtistAlbum
 			var roles []byte
-			if err := rows.Scan(&group, &item.CreditedReleaseID, &roles); err != nil {
+			if err := rows.Scan(&group, &item.CreditedReleaseID, &roles, &result.Pagination.Total); err != nil {
 				rows.Close()
 				return result, err
 			}
@@ -60,6 +58,11 @@ func (s *Store) ListArtistAlbums(ctx context.Context, id string, page, size int,
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
+			return result, err
+		}
+		// 越过末页时没有行可以带出总数。
+		if len(ids) == 0 && page > 1 {
+			err := snapshot.database.QueryRowContext(ctx, prefix+` SELECT count(*) FROM selected`, args...).Scan(&result.Pagination.Total)
 			return result, err
 		}
 		summaries, err := snapshot.loadSearchGroups(ctx, ids)
@@ -127,11 +130,25 @@ func (s *Store) ListArtistTracks(ctx context.Context, id, role string, page, siz
 		}
 		result := ArtistPage[TrackSummary]{ArtistID: canonical, Items: []TrackSummary{}, Pagination: ArtistPagination{Page: page, PageSize: size}}
 		prefix := `WITH candidates AS MATERIALIZED (SELECT DISTINCT track_id FROM artist_effective_credits WHERE artist_id=$1::uuid AND role=$2 AND track_id IS NOT NULL)`
-		if err := snapshot.database.QueryRowContext(ctx, prefix+` SELECT count(*) FROM candidates`, canonical, role).Scan(&result.Pagination.Total); err != nil {
+		rows, err := snapshot.database.QueryContext(ctx, prefix+` SELECT c.track_id::text,count(*) OVER () FROM candidates c `+artistTrackOrderingJoins+` ORDER BY `+artistTrackOrder+` LIMIT $3 OFFSET $4`, canonical, role, size, (page-1)*size)
+		if err != nil {
 			return result, err
 		}
-		ids, err := snapshot.artistIDs(ctx, prefix+` SELECT c.track_id::text FROM candidates c `+artistTrackOrderingJoins+` ORDER BY `+artistTrackOrder+` LIMIT $3 OFFSET $4`, canonical, role, size, (page-1)*size)
-		if err != nil {
+		defer rows.Close()
+		ids := []string{}
+		for rows.Next() {
+			var track string
+			if err := rows.Scan(&track, &result.Pagination.Total); err != nil {
+				return result, err
+			}
+			ids = append(ids, track)
+		}
+		if err := rows.Err(); err != nil {
+			return result, err
+		}
+		// 越过末页时没有行可以带出总数。
+		if len(ids) == 0 && page > 1 {
+			err := snapshot.database.QueryRowContext(ctx, prefix+` SELECT count(*) FROM candidates`, canonical, role).Scan(&result.Pagination.Total)
 			return result, err
 		}
 		result.Items, err = snapshot.completeTrackSummaries(ctx, ids, false)

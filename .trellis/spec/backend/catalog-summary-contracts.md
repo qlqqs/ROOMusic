@@ -62,16 +62,16 @@
 ## 资料库统计接口（2026-11-08）
 
 `GET /api/v1/catalog/stats`，注册在 `catalog/httpapi`，所有登录用户只读：401 `unauthorized` → 503 `database_unavailable` → 200；`Cache-Control: no-store`。
-实现 `catalog.ReadCatalogStats` 在一个只读可重复读事务里读完四个数，口径与各列表页一致：
+接口与诊断都经 `Store.CatalogStats` 读取，按修订号 `catalog+indexes` 缓存，规则见 [Subsonic 接口合同 §4.1.1](./subsonic-endpoints-contracts.md#411-浏览缓存)。重建时 `readCatalogStats` 在一个只读可重复读快照里用一条语句算出四个数，口径与各列表页一致：
 
 | 字段 | 口径 |
 | --- | --- |
-| `albums` | 与 `GET /release-groups` 不带筛选的 `pagination.total` 相同：`WITH releaseGroupRankedCTE(false) SELECT COUNT(*) FROM ranked WHERE member_rank = 1` |
-| `tracks` | `count(*) FROM tracks WHERE source_status = 'present'`：跨版本不去重，CUE 虚拟轨也算（present 曲目所在发行必然可见） |
-| `artists` | 与 `GET /artists` 不带筛选的 `total` 相同：`ListArtists` 与本接口共用 `Store.artistListCount(ctx, query, initial, role)`，此处传空参数 |
-| `composers` | 同上，`role = 'composer'`，等于 `/artists?role=composer` 的总数 |
+| `albums` | 有 present 曲目的发行所在的组数，与 `GET /release-groups` 不带筛选的 `pagination.total` 相同 |
+| `tracks` | present 曲目数：跨版本不去重，CUE 虚拟轨也算（present 曲目所在发行必然可见） |
+| `artists` | 有 present 参与（曲目署名，或可见发行的发行级署名）且未重定向的艺人数，与 `GET /artists` 不带筛选的 `total` 相同 |
+| `composers` | 同上，只计 `role='composer'` 的署名，等于 `/artists?role=composer` 的总数 |
 
-艺人数据未就绪（`ErrArtistCatalogPreparing`）时 `artists`、`composers` 为 null，不报错。样本 `internal/app/testdata/api-samples/catalog/stats.json` 与 `stats-artists-preparing.json`；
+艺人数据未就绪（`artistgraph.Ready` 为假）时 `artists`、`composers` 为 null，不报错。样本 `internal/app/testdata/api-samples/catalog/stats.json` 与 `stats-artists-preparing.json`；
 测试 `go test ./internal/app/ -run 'TestPostgreSQL(CatalogStats|APIResponseSamples)' -count=1`（四个数与对应列表总数相等、艺人未就绪为 null）。
 
 ## 曲库计数接口（2026-12-09）

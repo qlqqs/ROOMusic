@@ -55,6 +55,7 @@ func (h *Handlers) scanStatus(r *http.Request, running bool, err error) protocol
 	}
 	load := func() (int64, error) { return h.browse.Catalog.PresentTrackCount(r.Context()) }
 	var count int64
+	// 扫描时目录修订号一直变，按修订号的缓存几乎每次轮询都要重算，再合并成每 5 秒至多一次。
 	if running {
 		count, err = h.presentTrackCount.Get("present", load)
 	} else {
