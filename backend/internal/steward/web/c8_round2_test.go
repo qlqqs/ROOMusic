@@ -36,7 +36,7 @@ func TestC8PerUserToolRateLimits(t *testing.T) {
 			t.Cleanup(func() { globalUserLimiter = old })
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				io.WriteString(w, `{"results":[],"artists":[],"id":"synthetic-id"}`)
+				io.WriteString(w, `{"results":[],"artists":[],"id":"11111111-1111-4111-8111-111111111111"}`)
 			}))
 			defer server.Close()
 			settings := &c8Settings{value: runtime.UserSettings{SearchSource: "searxng", SearXNGURL: server.URL}}
