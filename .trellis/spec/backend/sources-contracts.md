@@ -35,7 +35,7 @@ M7 子任务 B1（2026-11）把向外部音乐数据源发请求这件事从管�
 `sources` 及其子包**不依赖** `curation`、`steward`、`catalog` 与数据库：它们只管怎样向外部问。“现在能不能问”由 `curation.Sources`
 （闸门）决定。新增一个源就是在 `sources/` 下加一个子包并在 `app` 里注册，不改调用方。
 
-程序整理通过 `curation.Sources.Order(ctx, capability)` 获取封面、歌词和艺人资料的取用先后。`identification` 是整理侧的先后分组，MusicBrainz 固定首位，插件由 `album_search` 或 `track_search` 声明加入。先后列表独立于闸门状态，适配器在使用时仍核对来源许可。存储、管理接口和识别字段的取值规则见[自动整理合同](./curation-artist-contracts.md#63-外部来源先后)。
+程序整理通过 `curation.Sources.Order(ctx, capability)` 获取封面、歌词和艺人资料的取用先后。`identification` 是整理侧的先后分组，MusicBrainz 默认首位、可与插件一样移动，它的位置只影响外部字段的显示先后；插件由 `album_search`、`track_search` 或 `file_id_lookup` 声明加入。先后列表独立于闸门状态，适配器在使用时仍核对来源许可。存储、管理接口和识别字段的取值规则见[自动整理合同](./curation-artist-contracts.md#63-外部来源先后)。
 
 艺人资料的五个子包及其请求见[第 8b 节](./sources-adapters-contracts.md#8b-艺人资料的来源)。它们依赖 `sources`，其中按 MBID 请求的 Wikidata、Fanart.tv 与 TheAudioDB 还依赖 `platform/uuid`。
 
