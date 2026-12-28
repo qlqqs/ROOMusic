@@ -62,6 +62,8 @@ type Reader struct {
 	rule       int16
 	lifecycle  context.Context
 	limit      int
+	// gap 是两次重建索引的最小间隔。
+	gap time.Duration
 
 	mu sync.Mutex
 	// cache 里的索引按 switches 这组来源开关算出，开关一变就换一份新缓存。
@@ -71,11 +73,11 @@ type Reader struct {
 
 // NewReader 返回读取 db 的 Reader。store 是读取同一连接池的治理 Store，认领项取自它的待认领集合；rule 是当前识别规则版本。
 func NewReader(db *sql.DB, store *governance.Store, rule int16) *Reader {
-	return &Reader{db: db, governance: store, rule: rule, lifecycle: context.Background(), limit: indexLimit, cache: newCache()}
+	return &Reader{db: db, governance: store, rule: rule, lifecycle: context.Background(), limit: indexLimit, gap: indexRefreshGap}
 }
 
-func newCache() *revisioncache.Cache[*index] {
-	return &revisioncache.Cache[*index]{Wait: indexRefreshWait, Gap: indexRefreshGap, RebuildFailed: func(err error) {
+func newCache(gap time.Duration) *revisioncache.Cache[*index] {
+	return &revisioncache.Cache[*index]{Wait: indexRefreshWait, Gap: gap, RebuildFailed: func(err error) {
 		slog.Warn("待处理索引重建失败，继续使用旧索引", "event", "inbox_index_rebuild_failed", "module", "inbox", "error", err)
 	}}
 }
@@ -84,8 +86,8 @@ func newCache() *revisioncache.Cache[*index] {
 func (r *Reader) cacheFor(switches string) *revisioncache.Cache[*index] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.switches != switches {
-		r.cache, r.switches = newCache(), switches
+	if r.cache == nil || r.switches != switches {
+		r.cache, r.switches = newCache(r.gap), switches
 	}
 	return r.cache
 }
@@ -93,6 +95,12 @@ func (r *Reader) cacheFor(switches string) *revisioncache.Cache[*index] {
 // WithLifecycle 让索引的后台重建随应用停机取消，在开始读取之前调用。
 func (r *Reader) WithLifecycle(ctx context.Context) *Reader {
 	r.lifecycle = ctx
+	return r
+}
+
+// WithRefreshGap 设置两次重建索引的最小间隔，在开始读取之前调用。
+func (r *Reader) WithRefreshGap(gap time.Duration) *Reader {
+	r.gap = gap
 	return r
 }
 

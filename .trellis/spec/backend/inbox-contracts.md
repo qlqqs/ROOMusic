@@ -38,7 +38,7 @@
 
 `inbox.Reader` 把两个视图全部对象的键、时间与类别存成有序索引，过滤、分页与计数都在内存里做，翻页与切换类别不执行整库查询。
 
-- **缓存**：由 `platform/revisioncache` 保存，修订号是 `catalog_read_versions` 的 `catalog+indexes+merge_inputs+inbox`。等待上限 1 秒，重建间隔下限 30 秒。来源开关（`curation_source_settings`）不推进修订号，开关变化时换一份新缓存，本次请求等首次构建完成。
+- **缓存**：由 `platform/revisioncache` 保存，修订号是 `catalog_read_versions` 的 `catalog+indexes+merge_inputs+inbox`。等待上限 1 秒，重建间隔下限 30 秒。来源开关（`curation_source_settings`）不推进修订号，开关变化时换一份新缓存，本次请求等首次构建完成。应用级测试用 `app.WithIndexRefreshGap` 缩短间隔，它同时作用于待认领集合。
 - **认领项**：不进索引，每次请求取 `governance.Store` 的[待认领集合](./claim-contracts.md)，按同样的次序并入。
 - **复核**：一页的键确定后，在一个只读可重复读事务里按键现查详情，并重新判断是否仍属于当前视图与类别。各项的内容、类别与时间都取现查结果。
 - **滞后**：已处理的项立即从页内消失，后面的项不往前补，所以一页可能不足 `page_size`。新出现的项、次序、`total` 与摘要最多晚一个重建间隔（重建较慢时为耗时的两倍）。重建失败时继续用旧索引，记录 `inbox_index_rebuild_failed`。
