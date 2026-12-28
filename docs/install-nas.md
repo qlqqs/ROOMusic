@@ -183,5 +183,4 @@ ROOMusic 先在同一文件夹里创建临时副本，在副本上改好标签�
 | 两容器部署：应用反复重启，日志说“无法读取 ROOMUSIC_DB_PASSWORD_FILE”，数据库却正常 | 换过 PUID 后，`secrets/` 还属于旧用户。按上文换成单容器后会自动改回；暂时不换的，在 NAS 终端执行 `sudo chown PUID:PGID 数据文件夹/secrets` 后重启 |
 | 应用日志说数据目录不可写 | 数据文件夹在网络存储上，root 被降权，把它放到 NAS 本机的磁盘上；以普通用户运行时，在 NAS 界面里给这个用户读写权限 |
 | 38988 端口被占用 | `.env` 方式写 `ROOMUSIC_HTTP_PORT=其他端口`；`deploy/nas/compose.yaml` 方式把 `ROOMUSIC_HTTP_ADDR` 里的 `38988` 改为其他端口 |
-| NAS 内存 2 GB 以下，数据库占用偏高 | `.env` 方式写 `ROOMUSIC_PG_SHARED_BUFFERS=256MB`；`deploy/nas/compose.yaml` 方式把 `ROOMUSIC_PG_SHARED_BUFFERS` 改为 `256MB` |
 | 应用启动失败，日志说“数据库目录正被旧的 postgres 容器使用” | 从两容器换成单容器时旧容器还在运行。在 NAS 的 Docker 界面停止并删除名为 `roomusic-postgres` 的容器，再启动 |

@@ -36,6 +36,7 @@ backend/
 │   │   ├── i18n/                   # 请求语言、双语文字与存库格式
 │   │   ├── imagefit/               # 在像素预算内解码并缩放图片
 │   │   ├── shortcache/             # 合并并发读取，短暂保存成功结果
+│   │   ├── sysmem/                 # 探测本进程可用内存（物理内存与 cgroup 上限的较小者），供按内存取默认值的参数共用
 │   │   ├── buildinfo/、pathutil/、weborigin/ # 构建版本；真实路径解析；来源解析与规范化
 │   │   └── uuid/                   # UUID 生成与格式校验
 │   ├── subsonic/                   # Subsonic/OpenSubsonic 兼容接口：包根（目录到协议实体的转换）、protocol（外壳与编码）、auth（客户端鉴权与密码副本）、httpapi（/rest/ 分发、浏览、封面与设置接口），见 subsonic-contracts.md

@@ -22,7 +22,7 @@ type RunOptions struct {
 
 var ErrArtistResolutionRefreshRequired = errors.New("artist resolution refresh callback required")
 
-// Run 在专用连接上选主，先搜索后艺人；调用方拥有 goroutine 与取消生命周期。
+// Run 在专用连接上选主，先搜索后艺人，两者都已发布后清理旧构建；调用方拥有 goroutine 与取消生命周期。
 // 可恢复错误安全记录并退避，已提交进度保留。缺少发布回调属于装配错误，直接返回。
 func Run(ctx context.Context, db *sql.DB, logger *slog.Logger, options ...RunOptions) error {
 	var opts RunOptions
@@ -92,7 +92,10 @@ func runLocked(ctx context.Context, conn *sql.Conn, logger *slog.Logger, options
 	if err := runSearchLocked(ctx, conn, logger); err != nil {
 		return err
 	}
-	return runArtistsLocked(ctx, conn, logger, options)
+	if err := runArtistsLocked(ctx, conn, logger, options); err != nil {
+		return err
+	}
+	return purgeStaleBuilds(ctx, conn, logger)
 }
 
 func runSearchLocked(ctx context.Context, conn *sql.Conn, logger *slog.Logger) (err error) {

@@ -141,6 +141,8 @@ complete and successful.
 
 应用主连接池和管家只读连接池统一通过 pgx 的 `RuntimeParams["jit"]="off"` 关闭 JIT，业务事务继承连接设置。慢查询仍需用实际规模的执行计划和耗时验证查询形状；禁止调整其他优化器参数、在业务事务执行 `ANALYZE` 或缩小性能夹具。
 
+autovacuum 阈值是存储参数，不在上述禁令内，可以在迁移里按表设置。随曲目数增长的大表使用 `autovacuum_vacuum_scale_factor=0.02`、`autovacuum_analyze_scale_factor=0.02`、`autovacuum_vacuum_insert_scale_factor=0.05`，表清单见迁移 0196；新增同量级的表时在建表迁移里一并设置。
+
 ### 扫描保存路径的逐条语句不得带暂存表非索引子查询
 
 扫描保存按曲目或按候选执行的语句，凡引用 `scan_observations`，必须走它的现有索引（主键、`(scan_run_id,root_id,relative_path)`、`(scan_run_id,root_id,organization_scope,relative_path)`、`(scan_run_id,root_id,fingerprint_path)`、`(scan_run_id,root_id,candidate_key)`）。按 `planned_track_id`、`planned_release_id` 等无索引列关联时，暂存表一大，子计划的估算成本就超过 `jit_above_cost`，即使子计划实际不执行，每次执行也要编译 JIT。10 万首曲库再全量扫描时，腾位语句因此平均 5.86 ms × 约 10 万次（合计 586 秒），删空碟语句 10.99 ms × 约 8000 次；首次扫描同一语句约 0.01 ms。写入路径通过以下方式限制扫描范围：
