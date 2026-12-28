@@ -1,7 +1,7 @@
 {
   "id": "review1228-visible",
   "name": "review1228-visible",
-  "title": "查询出错与读不了的文件看得见",
+  "title": "查询出错看得见",
   "description": "查询出错的专辑有列表、能重查、能交给管家，说明是哪张、为什么",
   "status": "planning",
   "dev_type": null,

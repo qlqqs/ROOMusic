@@ -20,6 +20,7 @@ MusicBrainz 数据的正常变化（条目合并、录音换号、带空介质�
 | R17（报告 17） | 中 | 目录号、厂牌写着 none、[none]、n/a、[no label] 时当作没有 | 同上；`program/enrich.go:82`、`sources/musicbrainz/fields.go:33`、`curation/match_release_summary.go:101` |
 | R28（报告 28） | 低 | 版本上百的专辑，按本地年份收窄后没有结果时，仍按发行组继续查 | `program/match_search.go` 的 `queryAlbumPages`、`textSearch` |
 | R29（报告 29） | 低 | 标题或艺人只由符号组成（`!!!`、`★`）时，写法完全相同算相同 | `program/match.go:131-150` |
+| R31（报告 31） | 低 | 名字只有符号的艺人（`!!!`、`†††`），合并核对答“不同”能记下来，不再重问 | `curation/verification.go:50`、`curation/name_difference.go:73`、`curation/artist_negative_pairs.go:66-69` |
 | R30（报告 30） | 低 | 艺人名本身是格式词（APE、Web）时，放宽查询仍带着艺人名 | `program/match_search.go` 的 `textSearch` |
 
 ## 不做
@@ -41,3 +42,4 @@ MusicBrainz 数据的正常变化（条目合并、录音换号、带空介质�
 - [ ] R16、R17、R28–R30 各有单元用例。
 - [ ] 识别规则版本升到 122，未匹配、冲突、查询出错的专辑重新排队一次。
 - [ ] 合同同步：`sources-contracts.md`、`sources-adapters-contracts.md`、`curation-identification-contracts.md`、`curation-match-results-contracts.md`、`curation-contracts.md` 第 4.1 节。
+- [ ] `!!!` 与 `†††` 答“不同”后不再出现在待核对里；标题 `★` 对 `★` 算相同，对 `☆` 不算。

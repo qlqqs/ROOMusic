@@ -21,7 +21,6 @@
 | R21 | `DisabledMusicBrainzPausesModel` | 集成用例 |
 | R22 | `UndoneArtistMatchPausesModel` | 集成用例 |
 | R24 | `OverlappingGroupingPlans` | `internal/catalog/ingest` 集成用例 |
-| R31 | `work-model/` 的 `TestReviewSymbolArtistNames` | 单元用例 |
 | R34、R35、R36 | 没有现成复现，按 prd 验收新写 | 单元或集成用例 |
 
 升级拆分的用例要直接写入旧编号的范围和值（按艺人合并的那种），再跑一轮程序整理，不能只测新库。

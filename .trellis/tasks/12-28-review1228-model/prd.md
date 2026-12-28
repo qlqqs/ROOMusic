@@ -17,7 +17,6 @@
 | R21（报告 21） | 中 | 停用 MusicBrainz 时，名字核对不送模型，也不挡住全库重做；重新启用后继续 | `curation/model_queue.go:20-38`、`curation/redo_stages.go:326-335` |
 | R22（报告 22） | 中 | 撤销过的“同一艺人”不再拿去问；模型的结论写不进去时按拿不准结案，不计入模型失败 | `curation/artist_credit_proposals.go:96-112`、`curation/verification.go:181-246`、`curation/credit_superseded.go:58-89`、`curation/stewardtools/verification.go:100-152` |
 | R24（报告 24） | 中 | 同一批文件有新旧两份归组方案时，扫描只认新的一份 | `catalog/ingest/staging.go:278-320` |
-| R31（报告 31） | 低 | 名字只有符号的艺人（`!!!`、`†††`），合并核对答“不同”能记下来，不再重问 | `curation/verification.go:50`、`curation/name_difference.go:73`、`curation/artist_negative_pairs.go:66-69` |
 | R35（报告 35） | 低 | 成功前失败过两次的修正范围，之后重做再失败时正常记录，不写库出错 | `curation/correction_scopes.go:501` |
 | R36（报告 36） | 低 | 模型答复成功一次，临时错误的等待时间回到起点 | `curation/model/correction.go:93-106`、`curation/model_failures.go:177-186` |
 
@@ -40,7 +39,6 @@
 - [ ] 停用 MusicBrainz 后等待中的名字核对不产生请求，模型不暂停，全库重做的核对阶段能结束；重新启用后这些项照常处理。
 - [ ] 撤销过“同一艺人”后再加这位艺人 10 首歌的专辑：没有新的核对项、没有模型请求；撤销时正在等的同类项下一轮清掉。
 - [ ] 两份方案按两种次序写入，后写入的接管全部重叠文件；撤销后写入的那份后，先前的恢复生效；后写入的因文件变化失效时，先前的不复活。
-- [ ] `!!!` 与 `†††` 答“不同”后不再出现在待核对里。
 - [ ] 第 3 次才成功的范围再失败一次，次数停在 3，同批其他范围照常落库。
 - [ ] 只开修正层时，六次互不相连的临时错误之间各有一次成功，每次都从 5 秒开始等。
 - [ ] 合同与 ADR 0010 同步，见 `design.md` 第 9 节。

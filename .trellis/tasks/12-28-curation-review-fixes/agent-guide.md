@@ -60,13 +60,23 @@
 - 集成测试只跑定向用例，不跑整包或整套：
   `ROOMUSIC_TEST_RUN='^(TestPostgreSQLA|TestPostgreSQLB)$' ./scripts/test-integration.sh`
   脚本自建一次性 PostgreSQL 容器，结束自动清理。用例名用 `go test -list` 或 grep 核对，确保不是空集。
+- 脚本用 `TMPDIR` 下的锁防止同时运行，其他工作目录的代理也会跑。先建 `temp/it`，再以 `TMPDIR="$PWD/temp/it"` 运行，互不影响。
+- 需要 Docker 权限：`TMPDIR="$PWD/temp/it" ROOMUSIC_TEST_RUN='…' sg docker -c 'mise exec -- ./scripts/test-integration.sh'`。
 - 改了接口样本时：
   - 跑对应的 APISamples 用例；
   - 跑 `cd frontend && npx vitest run src/test/api-contract.test.ts`。前端没装依赖就先 `npm ci`。
 - 改了管家路由或工具目录时，跑 `go test ./internal/app -run '^TestStewardAPIRouteCoverage$' -count=1`。
 - 单元测试同实现代理：只跑改动的包，再加门禁。已经通过、代码没再改的不重跑。
 
-## 报告（最后一条消息，简体中文）
+## 命令怎么跑
+
+- 互不依赖的检查放在同一次调用里并行跑，不要一条一条等；机器由三个代理共用，每个代理同时最多跑两组编译或测试。
+- 预计超过一分钟的命令放后台，结果写进 `temp/` 下的日志，结束后读日志判断，不要边跑边反复查看。
+- 已经通过、相关代码没再改的不重跑。
+
+## 报告（简体中文）
+
+完整报告写进自己工作目录的 `temp/report-implement.md` 或 `temp/report-test.md`，最后一条消息给出要点和这个文件的路径。内容：
 
 1. 改动文件清单，每个文件一句话说明。
 2. 每条需求的改法和设计取舍，以及新出现的取舍和你的选择。

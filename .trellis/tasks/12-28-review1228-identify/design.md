@@ -71,7 +71,8 @@
 
 ## 7. 名字比较
 
-- 比较键为空时，退到 `textnorm.MatchText` 后的原文；两边都为空才算无法比较。`sameText`、`artistNameKeys` 共用一个取键函数，任务“模型”里艺人否定对的键（报告 31）也用它，放在 `textnorm`。
+- 比较键为空时，退到 `textnorm.MatchText` 后的原文；两边都为空才算无法比较。`sameText`、`artistNameKeys` 共用一个取键函数，放在 `textnorm`。
+- `curation` 的 `normalizedName` 也用它（R31），艺人否定对因此能记下只有符号的名字。已有的否定对不受影响，名字能取到键时结果不变。`curation/` 里只改这一个函数，其余部分由“模型”任务在改。
 - 放宽查询时，去掉格式词后艺人名为空就用原名。
 - 收窄后没有结果时，把收窄前的那一页留作最后一页，发行组兜底照常判断。
 

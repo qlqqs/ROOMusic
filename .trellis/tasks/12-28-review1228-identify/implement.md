@@ -19,14 +19,15 @@
 | R11 | `OneUndecodableTrack` | 集成用例 |
 | R15 | `SelectedLinkAfterFileChange` | 集成用例 |
 | R14、R16、R17、R28–R30 | `work-id/` 单元用例 | 单元用例 |
+| R31 | `work-model/` 的 `TestReviewSymbolArtistNames` | `internal/curation` 单元用例 |
 
 ## 验证
 
 ```bash
 cd backend
 mise exec -- go build ./...
-mise exec -- go vet ./internal/sources/... ./internal/curation/program ./internal/catalog/... ./internal/playback ./internal/app
-mise exec -- go test ./internal/sources/... ./internal/curation/program ./internal/catalog ./internal/catalog/metadata ./internal/catalog/textnorm ./internal/playback -count=1
+mise exec -- go vet ./internal/sources/... ./internal/curation ./internal/curation/program ./internal/catalog/... ./internal/playback ./internal/app
+mise exec -- go test ./internal/sources/... ./internal/curation ./internal/curation/program ./internal/catalog ./internal/catalog/metadata ./internal/catalog/textnorm ./internal/playback -count=1
 mise exec -- go test ./internal/app -run '^TestPackageDependencyDirections$' -count=1
 python3 ../scripts/check-specs.py
 ROOMUSIC_TEST_RUN='<用例名>' ../scripts/test-integration.sh
