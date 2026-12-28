@@ -46,6 +46,10 @@ function PlayingBars({ playing }: { playing: boolean }) {
   return <span className={styles.bars} data-playing={playing ? "" : undefined} aria-hidden="true"><i /><i /><i /></span>;
 }
 
+/** 拖动传感器的选项放在模块里：dnd-kit 按选项引用缓存传感器，渲染里新建会让拖动上下文每次更换，所有行跟着重绘。 */
+const POINTER_OPTIONS = { activationConstraint: { distance: 4 } };
+const KEYBOARD_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates };
+
 type RowProps = {
   entry: QueueEntry;
   /** 是否在完整队列的首、尾：决定“上移”“下移”能否用。不传下标，队首插入时其余行不用重绘。 */
@@ -232,7 +236,7 @@ export function PlayerQueue({ headingId, onClose, renderQueueActions }: PlayerQu
   }, [move]);
   const play = useCallback((entryId: string) => engine.playEntry(entryId), [engine]);
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const sensors = useSensors(useSensor(PointerSensor, POINTER_OPTIONS), useSensor(KeyboardSensor, KEYBOARD_OPTIONS));
   const titleOf = (id: UniqueIdentifier) => byId.get(String(id))?.track.title ?? m.track;
   const positionOf = (id: UniqueIdentifier) => (indexOf.get(String(id)) ?? 0) + 1;
   const announcements: Announcements = {

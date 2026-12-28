@@ -238,6 +238,89 @@ describe("个人音乐的跨窗口与聚焦同步", () => {
     expect(channel.messages).toEqual([]);
   });
 
+  describe("同一次切回只失效一次", () => {
+    /** 时钟停在一个固定时刻、由用例推进；returns 数整个个人数据前缀失效的次数。 */
+    async function openForReturn() {
+      const channel = installBroadcastChannel();
+      const backend = setup();
+      const window = await openWindowSettled(backend);
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      let now = performance.now();
+      vi.spyOn(performance, "now").mockImplementation(() => now);
+      const invalidate = vi.spyOn(window.client, "invalidateQueries");
+      const count = (key: readonly unknown[]) => invalidate.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(key)).length;
+      return {
+        ...backend, channel, window, visibility,
+        advance: (ms: number) => { now += ms; },
+        returns: () => count(personalKeys.all(window.generation)),
+        favorites: () => count(personalKeys.favorites(window.generation)),
+      };
+    }
+    async function openWindowSettled({ openWindow }: ReturnType<typeof setup>) {
+      const window = await openWindow("窗口", true);
+      await settled(window.client);
+      return window;
+    }
+    const focus = () => { globalThis.window.dispatchEvent(new Event("focus")); };
+    const visibilityChange = () => { document.dispatchEvent(new Event("visibilitychange")); };
+
+    it.each([
+      { name: "先可见后聚焦", events: [visibilityChange, focus] },
+      { name: "先聚焦后可见", events: [focus, visibilityChange] },
+    ])("$name", async ({ events }) => {
+      const { api, window, advance, returns } = await openForReturn();
+      await act(async () => {
+        events[0]?.();
+        advance(5);
+        events[1]?.();
+      });
+      expect(returns()).toBe(1);
+      await settled(window.client);
+      expect(api.requestsTo("POST", lookupPath)).toHaveLength(2);
+      expect(api.requestsTo("GET", playlistsPath)).toHaveLength(2);
+    });
+
+    it.each([
+      { gap: 999, expected: 1 },
+      { gap: 1000, expected: 2 },
+    ])("相隔 $gap 毫秒的两次切回共失效 $expected 次", async ({ gap, expected }) => {
+      const { window, advance, returns } = await openForReturn();
+      await act(async () => { visibilityChange(); focus(); });
+      expect(returns()).toBe(1);
+      advance(gap);
+      await act(async () => { visibilityChange(); focus(); });
+      expect(returns()).toBe(expected);
+      await settled(window.client);
+    });
+
+    it("页面变为隐藏不失效，也不占用随后切回的那一次", async () => {
+      const { window, visibility, returns } = await openForReturn();
+      visibility.mockReturnValue("hidden");
+      await act(async () => { visibilityChange(); });
+      expect(returns()).toBe(0);
+      visibility.mockReturnValue("visible");
+      await act(async () => { visibilityChange(); });
+      expect(returns()).toBe(1);
+      await settled(window.client);
+    });
+
+    it("切回后立刻收到其他标签页的收藏通知，仍重新读取收藏", async () => {
+      const { api, channel, window, setServerFavorite, returns, favorites } = await openForReturn();
+      const peer = channel.connect();
+      await act(async () => { visibilityChange(); focus(); });
+      await settled(window.client);
+      expect(api.requestsTo("POST", lookupPath)).toHaveLength(2);
+      setServerFavorite(true);
+      await act(async () => peer.postMessage({ scope: "favorites" }));
+      expect(favorites()).toBe(1);
+      expect(returns()).toBe(1);
+      await waitFor(() => expect(window.button.getAttribute("aria-pressed")).toBe("true"));
+      await settled(window.client);
+      expect(api.requestsTo("POST", lookupPath)).toHaveLength(3);
+      expect(api.requestsTo("GET", playlistsPath)).toHaveLength(2);
+    });
+  });
+
   it("收到收藏或歌单通知只刷新对应范围，旧会话的缓存不失效", async () => {
     const channel = installBroadcastChannel();
     const { api, openWindow, setServerFavorite, setPlaylistSample } = setup();
