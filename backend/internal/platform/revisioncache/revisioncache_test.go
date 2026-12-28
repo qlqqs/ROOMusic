@@ -3,6 +3,7 @@ package revisioncache
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -11,8 +12,10 @@ import (
 
 var errSynthetic = errors.New("合成故障")
 
-// source 用假时钟模拟数据源：重建耗时 cost，得到的值与修订号都是 revision。只在没有重建在跑时改字段。
+// source 用假时钟模拟数据源：重建耗时 cost，得到的值与修订号都是 revision。
+// 字段经 change 修改：失败后再排的重建可能已经起了 goroutine、正等着开始，读写都要经 mu。
 type source struct {
+	mu       sync.Mutex
 	revision int64
 	cost     time.Duration
 	fail     error
@@ -21,13 +24,21 @@ type source struct {
 
 func (s *source) build(ctx context.Context) (int64, int64, error) {
 	s.builds.Add(1)
-	revision, fail := s.revision, s.fail
+	s.mu.Lock()
+	revision, cost, fail := s.revision, s.cost, s.fail
+	s.mu.Unlock()
 	select {
-	case <-time.After(s.cost):
+	case <-time.After(cost):
 		return revision, revision, fail
 	case <-ctx.Done():
 		return 0, 0, ctx.Err()
 	}
+}
+
+func (s *source) change(f func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f()
 }
 
 // read 按 latest 读一次，核对得到的值与等待时长。
@@ -64,7 +75,7 @@ func TestCacheUsesGivenWaitAndGap(t *testing.T) {
 				s.read(t, c, 1, 1, 10*ms)
 				// 超过间隔之后，重建立即开始，但比估计的慢得多：等满上限，返回旧值。
 				time.Sleep(time.Hour)
-				s.revision, s.cost = 2, time.Minute
+				s.change(func() { s.revision, s.cost = 2, time.Minute })
 				s.read(t, c, 2, 1, tc.wait)
 				time.Sleep(time.Minute)
 				s.read(t, c, 2, 2, 0)
@@ -75,7 +86,7 @@ func TestCacheUsesGivenWaitAndGap(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				c, s := &Cache[int64]{Wait: tc.wait, Gap: tc.gap}, &source{revision: 1, cost: 10 * ms}
 				s.read(t, c, 1, 1, 10*ms)
-				s.revision = 2
+				s.change(func() { s.revision = 2 })
 				if tc.gap > tc.wait {
 					// 等不到，立即返回旧值；重建仍已排定。
 					s.read(t, c, 2, 1, 0)
@@ -105,17 +116,17 @@ func TestCacheReportsFailedRebuildAndKeepsValue(t *testing.T) {
 		if _, _, err := c.Get(t.Context(), t.Context(), 1, s.build); !errors.Is(err, errSynthetic) || len(failures) != 0 {
 			t.Fatalf("首次构建失败得到 %v，回调 %v", err, failures)
 		}
-		s.fail = nil
+		s.change(func() { s.fail = nil })
 		s.read(t, c, 1, 1, 10*ms)
 
 		time.Sleep(time.Hour)
-		s.revision, s.cost, s.fail = 2, 900*ms, errSynthetic
+		s.change(func() { s.revision, s.cost, s.fail = 2, 900*ms, errSynthetic })
 		// 失败后又排了一次，预计赶不上，返回旧值。
 		s.read(t, c, 2, 1, 900*ms)
 		if len(failures) != 1 || !errors.Is(failures[0], errSynthetic) {
 			t.Fatalf("重建失败的回调 = %v，期望一次 %v", failures, errSynthetic)
 		}
-		s.cost, s.fail = 10*ms, nil
+		s.change(func() { s.cost, s.fail = 10*ms, nil })
 		time.Sleep(5 * time.Second)
 		s.read(t, c, 2, 2, 0)
 		if len(failures) != 1 {

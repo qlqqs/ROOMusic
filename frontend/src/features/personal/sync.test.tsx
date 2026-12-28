@@ -245,7 +245,8 @@ describe("个人音乐的跨窗口与聚焦同步", () => {
       const backend = setup();
       const window = await openWindowSettled(backend);
       const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-      let now = performance.now();
+      // 从整数起步：真实的 performance.now() 带小数，加 1000 再相减可能得到 999.999…，边界用例会随起点变化。
+      let now = 10_000;
       vi.spyOn(performance, "now").mockImplementation(() => now);
       const invalidate = vi.spyOn(window.client, "invalidateQueries");
       const count = (key: readonly unknown[]) => invalidate.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(key)).length;

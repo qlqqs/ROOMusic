@@ -67,7 +67,7 @@
 - 需要 Docker 权限：`sg docker -c "TMPDIR=$PWD/temp/it ROOMUSIC_TEST_RUN='…' mise exec -- ./scripts/test-integration.sh"`。
 - 加了迁移时，一并跑 `^TestPostgreSQL(DiagnosticsAPISamples|SystemAPIResponseSamples|InboxAPISamples|MigrationRollbackRoundTrip)$`，按失败重录写死迁移号的样本（诊断样本、inbox 四个报告样本、newer-version 样本为当前号加一）；`grep -rn 'migrations.Files.ReadFile' backend/internal --include=*_test.go` 找出重放旧迁移的用例一起跑。
 - 改了接口样本时：跑对应的 APISamples 用例，再跑 `cd frontend && npx vitest run src/test/api-contract.test.ts`。
-- 改了管家路由或工具目录时，跑 `go test ./internal/app -run '^TestStewardAPIRouteCoverage$' -count=1`。
+- 改了管家路由或工具目录、或改了 `internal/app/app.go` 的装配时，跑 `go test ./internal/app -run '^TestStewardAPIRouteCoverage$' -count=1`。清单记着处理函数名，`app.Open` 里多一个闭包，后面的编号就会变；只是编号变化时按失败提示加 `ROOMUSIC_UPDATE_API_ROUTES=1` 重生成 `steward/apitools/routes.json`。
 - 单元测试同实现代理：只跑改动的包，再加门禁。已经通过、代码没再改的不重跑。
 
 ## 命令怎么跑
