@@ -53,22 +53,23 @@ type Worker struct {
 	candidates map[string]*candidateQueue
 	// pendingArtists 是发行投影牵涉、还没刷新的署名艺人。
 	pendingArtists map[string]bool
-	// projectedOperations 是上次投影时已计入、下次读取还会看到的写入。
-	projectedOperations map[string]bool
-	stalledNames        string
-	backfillMu          sync.Mutex
-	backfills           map[string]deferredBackfill
-	backfillClears      int // backfills 整个清空过几次
-	projectionMu        sync.Mutex
-	unstableReleases    map[string]bool
-	nextStabilityCheck  time.Time
-	marker              *curation.ProgramChanges
-	projected           time.Time
-	lastFullProjection  time.Time
-	printMu             sync.Mutex
-	prints              map[string]computedPrint
-	batch               curation.Batch
-	batchStarted        time.Time
+	// projectedOperations、projectedSuppressions 是上次投影时已计入、下次读取还会看到的写入和忽略记录。
+	projectedOperations   map[string]bool
+	projectedSuppressions map[string]bool
+	stalledNames          string
+	backfillMu            sync.Mutex
+	backfills             map[string]deferredBackfill
+	backfillClears        int // backfills 整个清空过几次
+	projectionMu          sync.Mutex
+	unstableReleases      map[string]bool
+	nextStabilityCheck    time.Time
+	marker                *curation.ProgramChanges
+	projected             time.Time
+	lastFullProjection    time.Time
+	printMu               sync.Mutex
+	prints                map[string]computedPrint
+	batch                 curation.Batch
+	batchStarted          time.Time
 }
 
 func NewWorker(db *sql.DB, writer *curation.Writer, sourceGate *curation.Sources, scanRunning func(context.Context) (bool, error), logger *slog.Logger, opts Options) *Worker {

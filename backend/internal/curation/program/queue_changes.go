@@ -10,7 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 )
 
-// 扫描记账保存了曲目改挂时的新旧发行；修正成员来自已提交的范围，用户与管家的写入来自操作目标。
+// 扫描记账保存了曲目改挂时的新旧发行；修正成员来自已提交的范围，用户与管家的写入来自操作和忽略记录的目标。
 func (w *Worker) refreshChangedReleases(ctx context.Context, from, to sql.NullTime, corrected []string) error {
 	opts, err := w.projectionOptions(ctx)
 	if err != nil {
@@ -109,6 +109,31 @@ func (w *Worker) refreshChangedPage(ctx context.Context, ids []string, page []ca
  SELECT artist_id FROM credits UNION SELECT target_id FROM curation_work_states WHERE subject='artist_media' AND queue_release_id=ANY($1::uuid[])`, ids))
 	w.touchArtists(artists)
 	return err
+}
+
+// addedSuppressions 列出还没投影过的忽略记录。条数与新增对不上时 mismatch 写明原因，只能整轮投影：
+// 少了是有记录被删除，多了是有记录的时间早于回看范围（提交太晚，或撤销认领时按原时间写回）。
+func addedSuppressions(window curation.SuppressionWindow, previousTotal int64, projected map[string]bool) (added []string, mismatch string) {
+	added = unprojected(window.IDs, projected)
+	switch expected := previousTotal + int64(len(added)); {
+	case window.Total < expected:
+		mismatch = "suppression_removed"
+	case window.Total > expected:
+		mismatch = "suppression_unseen"
+	}
+	return added, mismatch
+}
+
+func unprojected(ids []string, projected map[string]bool) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return projected[id] })
+}
+
+func idSet(ids []string) map[string]bool {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	return set
 }
 
 func (w *Worker) trackReleaseStability(page []catalog.CurationCursor) {

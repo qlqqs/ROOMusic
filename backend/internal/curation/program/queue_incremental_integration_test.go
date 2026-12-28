@@ -59,6 +59,8 @@ func newIncrementalFixture(t *testing.T) *incrementalFixture {
 	})
 	f.kinds = map[string]operations.Kind{}
 	for _, kind := range append(governance.ArtistOperations(f.gov, f.writer),
+		curation.CorrectionOperations{Writer: f.writer}, curation.LocalGroupingOperations{Writer: f.writer}, curation.ArtistLinkOperations(f.writer),
+		curation.WithFieldArtistLinks(governance.TrackAutoCorrectionOperations(f.writer)),
 		curation.ExternalLinkOperations(f.writer), governance.GroupChangeOperations(f.writer), governance.GroupDefaultOperations(),
 		governance.IssueReviewOperations(), curation.MatchDismissalOperations{}, f.writer.ReleaseCorrectionOperations(),
 		curation.WithFieldArtistLinks(governance.AutoCorrectionOperations(f.writer)),
@@ -218,6 +220,48 @@ func (f *incrementalFixture) requireSameAsFull(t *testing.T) {
 	}
 }
 
+// suppressions 按目标类型列出全部忽略记录的编号。
+func (f *incrementalFixture) suppressions(t *testing.T) map[string][]string {
+	t.Helper()
+	rows, err := f.db.QueryContext(t.Context(), `SELECT target_type,id::text FROM curation_suppressions`)
+	requirePendingRefreshOK(t, err)
+	defer rows.Close()
+	ids := map[string][]string{}
+	for rows.Next() {
+		var kind, id string
+		requirePendingRefreshOK(t, rows.Scan(&kind, &id))
+		ids[kind] = append(ids[kind], id)
+	}
+	requirePendingRefreshOK(t, rows.Err())
+	return ids
+}
+
+// requireSuppressed 核对写入方新增了哪些目标类型的忽略记录，以及只凭这些记录能找到的发行。
+// 撤销操作自己也会带上发行，不单独核对就看不出忽略记录的映射是否正确。
+func (f *incrementalFixture) requireSuppressed(t *testing.T, before map[string][]string, want map[string][]string) {
+	t.Helper()
+	got := map[string][]string{}
+	for kind, ids := range f.suppressions(t) {
+		added := slices.DeleteFunc(ids, func(id string) bool { return slices.Contains(before[kind], id) })
+		if len(added) == 0 {
+			continue
+		}
+		projection, err := curation.LoadOperationProjection(t.Context(), f.db, nil, added)
+		requirePendingRefreshOK(t, err)
+		if projection.Unmapped != "" {
+			t.Errorf("%s 类忽略记录没有映射", projection.Unmapped)
+		}
+		slices.Sort(projection.Releases)
+		got[kind] = slices.Compact(projection.Releases)
+	}
+	for _, releases := range want {
+		slices.Sort(releases)
+	}
+	if !maps.EqualFunc(got, want, slices.Equal[[]string]) {
+		t.Errorf("新增忽略记录找到的发行 %v，期望 %v", got, want)
+	}
+}
+
 // 用户与管家的每种写入只投影牵涉的发行，工作状态与随后整轮投影的逐列相同。
 func TestPostgreSQLQueueIncrementalMatchesFull(t *testing.T) {
 	f := newIncrementalFixture(t)
@@ -226,7 +270,7 @@ func TestPostgreSQLQueueIncrementalMatchesFull(t *testing.T) {
 	a2, _ := f.album(t, "甲的第二张", "合成甲")
 	b1, _ := f.album(t, "乙的专辑", "合成乙")
 	c1, _ := f.album(t, "丙的专辑", "合成丙")
-	d1, _ := f.album(t, "无关专辑", "合成丁")
+	f.album(t, "无关专辑", "合成丁")
 	artistA, artistB := f.artist(t, "合成甲"), f.artist(t, "合成乙")
 	seedQueueTiedCandidates(t, f.pendingRefreshFixture, a1, a2, b1, c1)
 	f.full(t)
@@ -272,26 +316,25 @@ func TestPostgreSQLQueueIncrementalMatchesFull(t *testing.T) {
 	undo := func(kind string) func(*testing.T) {
 		return func(t *testing.T) { f.revert(t, kind, last[kind]) }
 	}
-	// 忽略记录变化照旧整轮投影。要单独核对写入本身牵涉的发行时，把它记成已处理。
-	adoptSuppressions := func(t *testing.T) {
+	forget := func(t *testing.T) {
 		t.Helper()
-		marker, err := f.w.projectionMarker(ctx, f.w.opts.Now())
+		ids, err := queueIDs(f.db.QueryContext(ctx, `SELECT id::text FROM curation_suppressions WHERE subject<>'external_link'`))
 		requirePendingRefreshOK(t, err)
-		if marker.Suppressions == f.w.marker.Suppressions {
-			t.Fatal("忽略记录没有变化")
-		}
-		f.w.marker.Suppression, f.w.marker.Suppressions = marker.Suppression, marker.Suppressions
-	}
-	undoSuppressing := func(kind string) func(*testing.T) {
-		return func(t *testing.T) {
-			undo(kind)(t)
-			adoptSuppressions(t)
+		for _, id := range ids {
+			requirePendingRefreshOK(t, f.writer.ClearSuppression(ctx, id))
 		}
 	}
 	groupOf := func(t *testing.T, release string) string {
 		return f.scan(t, `SELECT group_id::text FROM releases WHERE id=$1`, release)
 	}
 
+	// 各步留下的忽略记录，按目标类型写明只凭记录能找到的发行；没列出的步骤不应写忽略记录。
+	suppressed := map[string]map[string][]string{
+		"撤销外部对应": {"release": {a1}, "track": {a1}, "release_group": {a1, c1}, "artist": {a1, a2}},
+		"撤销自动修正": {"release": {a1}},
+		"撤销对应连带移除署名依据里的艺人": {"release": {a1}},
+		"撤销发行并入": {"release": {min(b1, c1)}},
+	}
 	for _, step := range []struct {
 		name    string
 		write   func(*testing.T)
@@ -344,7 +387,7 @@ func TestPostgreSQLQueueIncrementalMatchesFull(t *testing.T) {
 			link(t, curation.LinkIntent{ObjectType: "release", ObjectID: a1, ExternalID: edition}, curation.LinkIntent{ObjectType: "track", ObjectID: trackA, ExternalID: recording},
 				curation.LinkIntent{ObjectType: "release_group", ObjectID: groupOf(t, a1), ExternalID: uuid.New()}, curation.LinkIntent{ObjectType: "artist", ObjectID: artistA, ExternalID: artistMBID})
 		}, []string{a1, a2, c1}, "release/" + a2},
-		{"撤销外部对应", undoSuppressing(operations.TypeExternalLink), []string{a1, a2, c1}, "release/" + a2},
+		{"撤销外部对应", undo(operations.TypeExternalLink), []string{a1, a2, c1}, "release/" + a2},
 		{"撤销归入另一张专辑", undo(operations.TypeReleaseGroupChange), []string{c1}, ""},
 		{"只对应发行", func(t *testing.T) {
 			// 上一步撤销留下了忽略记录，换一个编号。
@@ -352,27 +395,27 @@ func TestPostgreSQLQueueIncrementalMatchesFull(t *testing.T) {
 			link(t, curation.LinkIntent{ObjectType: "release", ObjectID: a1, ExternalID: edition})
 		}, []string{a1}, "artwork/" + a1},
 		{"自动修正带署名依据", autoCorrect, []string{a1, a2}, "release/" + a2},
-		{"撤销自动修正", undoSuppressing(operations.TypeReleaseAutoCorrection), []string{a1, a2}, "release/" + a2},
-		{"再次自动修正", func(t *testing.T) {
-			f.exec(t, `DELETE FROM curation_suppressions WHERE subject<>'external_link'`)
-			adoptSuppressions(t)
-			autoCorrect(t)
-		}, []string{a1, a2}, "release/" + a2},
-		{"撤销对应连带移除署名依据里的艺人", undoSuppressing(operations.TypeExternalLink), []string{a1, a2}, "release/" + a2},
+		{"撤销自动修正", undo(operations.TypeReleaseAutoCorrection), []string{a1, a2}, "release/" + a2},
+		{"再次自动修正", autoCorrect, []string{a1, a2}, "release/" + a2},
+		{"撤销对应连带移除署名依据里的艺人", undo(operations.TypeExternalLink), []string{a1, a2}, "release/" + a2},
 		{"发行并入另一张发行", func(t *testing.T) {
 			preview, err := governance.NewStore(f.db).PreviewReleaseMerge(ctx, c1, b1)
 			requirePendingRefreshOK(t, err)
 			request := governance.ReleaseMergeRequest{TargetID: c1, SourceID: b1, Token: preview.Token}
 			last[operations.TypeReleaseMerge] = f.run(t, operations.TypeReleaseMerge, request.Fingerprint(), nil, governance.ReleaseMergeExecutor(request)).OperationID
 		}, []string{c1}, "release/" + c1},
-		{"撤销发行并入", undoSuppressing(operations.TypeReleaseMerge), []string{b1, c1}, "release/" + c1},
+		{"撤销发行并入", undo(operations.TypeReleaseMerge), []string{b1, c1}, "release/" + c1},
 	} {
 		if !t.Run(step.name, func(t *testing.T) {
+			if step.name == "再次自动修正" {
+				forget(t) // 上一步撤销留下的忽略记录会挡住同样的值
+			}
 			f.settle(t)
-			before := f.states(t)
+			before, existing := f.states(t), f.suppressions(t)
 			step.write(t)
 			f.refresh(t)
 			requireQueueProjection(t, f.calls, false, step.want...)
+			f.requireSuppressed(t, existing, suppressed[step.name])
 			changed := changedStates(before, f.states(t))
 			if hit := slices.Contains(changed, step.changes); step.changes != "" && !hit {
 				t.Errorf("写入后 %s 应有变化，实际变化 %v", step.changes, changed)
@@ -383,19 +426,19 @@ func TestPostgreSQLQueueIncrementalMatchesFull(t *testing.T) {
 			t.FailNow()
 		}
 	}
-	if strings.Contains(f.logs.String(), "curation.program.full_projection") {
-		t.Errorf("现有写入都能映射到发行，不应改为整轮投影：%s", f.logs.String())
-	}
-
-	t.Run("撤销留下忽略记录时整轮投影", func(t *testing.T) {
+	t.Run("撤销留下忽略记录时只投影牵涉的发行", func(t *testing.T) {
 		edition = uuid.New()
 		link(t, curation.LinkIntent{ObjectType: "release", ObjectID: a1, ExternalID: edition})
 		f.refresh(t)
 		requireQueueProjection(t, f.calls, false, a1, a2) // 甲在这张上有署名依据
 		undo(operations.TypeExternalLink)(t)
 		f.refresh(t)
-		requireQueueProjection(t, f.calls, true, a1, a2, b1, c1, d1)
+		requireQueueProjection(t, f.calls, false, a1, a2)
+		f.requireSameAsFull(t)
 	})
+	if strings.Contains(f.logs.String(), "curation.program.full_projection") {
+		t.Errorf("现有写入都能映射到发行，不应改为整轮投影：%s", f.logs.String())
+	}
 }
 
 // 有意接受的差异（CQ-A3）：改掉署名后，操作记录里没有旧艺人编号，旧艺人还有别的发行、没有外部对应时，
@@ -455,7 +498,7 @@ func TestPostgreSQLQueueUnmappedTargetProjectsAll(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f.logs.Reset()
 			id := insert(tc.kind, tc.target, tc.after)
-			projection, err := curation.LoadOperationProjection(t.Context(), f.db, []string{id})
+			projection, err := curation.LoadOperationProjection(t.Context(), f.db, []string{id}, nil)
 			if err != nil || projection.Unmapped != tc.unmapped {
 				t.Errorf("无法映射的类型应为 %q，实际 %+v，错误 %v", tc.unmapped, projection, err)
 			}

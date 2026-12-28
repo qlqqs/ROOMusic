@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
@@ -23,12 +24,17 @@ import (
 
 func traceQueueDatabase(t *testing.T, db *sql.DB) *sql.DB {
 	t.Helper()
+	return tracedDatabase(t, db, scaleTracer{})
+}
+
+func tracedDatabase(t *testing.T, db *sql.DB, tracer pgx.QueryTracer) *sql.DB {
+	t.Helper()
 	conn, err := db.Conn(t.Context())
 	requirePendingRefreshOK(t, err)
 	var traced *sql.DB
 	err = conn.Raw(func(raw any) error {
 		config := raw.(*stdlib.Conn).Conn().Config().Copy()
-		config.Tracer = scaleTracer{}
+		config.Tracer = tracer
 		traced = stdlib.OpenDB(*config)
 		return nil
 	})

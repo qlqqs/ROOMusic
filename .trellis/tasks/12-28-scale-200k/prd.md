@@ -102,3 +102,4 @@
 | `12-28-scale-inbox-index` | 收件箱完整排序结果按版本缓存，翻页与切类别在内存里切，页上的项按键复核；艺人候选详情按键读取（在 governance-claims 之后） |
 | `12-28-scale-backup-ops` | 备份前先清理过期文件并始终保留最新成功的一份；导出前检查剩余空间；归档支持时恢复并行导入 |
 | `12-28-scale-steward-reads` | 管家分页按首次结果估算页长；问题与艺人候选计数按版本缓存；操作记录无筛选总数缓存；诊断只读分析开关 |
+| `12-28-scale-suppression-incremental` | 新增的忽略记录按目标增量投影，删除与无法映射的仍整轮（在 curation-progress 之后，backlog Q-S1） |
