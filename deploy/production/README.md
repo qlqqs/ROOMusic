@@ -94,6 +94,18 @@ Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`p
 
 运行命令的终端里不要设置同名的 `ROOMUSIC_*` 或 `COMPOSE_*` 环境变量，它们会覆盖 `.env`。
 
+### 大曲库（十万张专辑以上）
+
+- **文件监听名额**：每个音乐子目录占一个 inotify 监听名额。宿主机的 `fs.inotify.max_user_watches` 不够时，ROOMusic 不注册监听，这个音乐根改为按“目录与扫描”里设的间隔定时扫描，日志里有 `library.scan.watch_fallback`（`reason=registration_failed`，带 `directories` 和 `max_user_watches`）。ROOMusic 会给同一用户的其他程序留出约一成名额（上限很小时最多留一半）。要恢复实时监听，在宿主机调大上限：
+
+  ```bash
+  echo fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/90-roomusic.conf
+  sudo sysctl --system
+  ```
+
+  然后在“目录与扫描”里对这个音乐根扫描一次，成功后自动恢复实时监听。每个名额约占 1 KB 内核内存，只按实际目录数占用。
+- **磁盘空间**：声音相似索引放在 `data/cache/similar/`，每首约 1.8 KB（240 万首约 4.4 GB），重写时临时需要两份的空间。停止应用后可以删除这个目录，下次启动时从数据库重建。
+
 ## 2. 日常命令
 
 | 操作 | 命令 |
