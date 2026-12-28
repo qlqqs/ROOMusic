@@ -2,20 +2,31 @@ package app
 
 import (
 	"cmp"
+	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"math"
 	"math/rand/v2"
 	"net/http"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/playback/sonic"
 	"github.com/qlqq/roomusic/backend/internal/similar"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
+	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
 type similarPriorityRecorder struct {
@@ -60,8 +71,12 @@ func TestPostgreSQLSonicStage3Index(t *testing.T) {
 	mustExec(t, f.app, `UPDATE tracks SET source_root_id=$1 WHERE id=$2`, disabled, f.tracks["Cue One"])
 
 	start := similar.Start{Kind: "track", ID: f.tracks["Maple Song"]}
+	// 已有索引时查询不等待刷新，先换上最新索引再核对。
 	check := func(t *testing.T, titles ...string) {
 		t.Helper()
+		if err := service.Refresh(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 		want := make([]string, 0, len(titles))
 		for _, title := range titles {
 			want = append(want, f.tracks[title])
@@ -345,4 +360,144 @@ func TestPostgreSQLSonicStage3APIsUnavailable(t *testing.T) {
 			}
 		})
 	}
+}
+
+// similarVectorTrace 记录从数据库读取向量的语句所要的曲目。
+type similarVectorTrace struct {
+	mu     sync.Mutex
+	tracks []string
+}
+
+func (r *similarVectorTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(q.SQL, "SELECT track_id,embedding") {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, arg := range q.Args {
+			if ids, ok := arg.([]string); ok {
+				r.tracks = append(r.tracks, ids...)
+			}
+		}
+	}
+	return ctx
+}
+func (*similarVectorTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func (r *similarVectorTrace) take() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ids := r.tracks
+	r.tracks = nil
+	slices.Sort(ids)
+	return ids
+}
+
+// 重启后沿用数据目录里的索引文件，只为停机期间变化的曲目读取向量。
+func TestPostgreSQLSimilarRestartReusesIndexFile(t *testing.T) {
+	f := newSubsonicBrowseFixture(t)
+	f.publish(t)
+	writeSimilarSampleVectors(t, f)
+	conn, err := f.app.database.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg *pgx.ConnConfig
+	err = conn.Raw(func(raw any) error {
+		cfg = raw.(*stdlib.Conn).Conn().Config()
+		return nil
+	})
+	_ = conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	trace := &similarVectorTrace{}
+	cfg.Tracer = trace
+	traced := stdlib.OpenDB(*cfg)
+	t.Cleanup(func() { _ = traced.Close() })
+
+	// run 启动一个使用同一数据目录的实例，执行一次相似查询后停机。
+	run := func(want ...string) []string {
+		t.Helper()
+		ctx, stop := context.WithCancel(t.Context())
+		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+		instance := New(ctx, config.Server{DataDirectory: f.app.dataDirectory, InsightsDisabled: true}, f.app.database, testFrontend(), logger,
+			withPausedScanTimers, func(o *options) {
+				o.pauseCatalogMaintenance, o.disableModel, o.disableProgram = true, true, true
+				o.similarService = func(*catalog.Store) *similar.Service {
+					return similar.New(catalog.NewStore(traced), func() bool { return true }, func(...string) {}, func() float64 { return 0 }).
+						WithBackground(ctx, f.app.dataDirectory, logger)
+				}
+			})
+		previous := f.app.handler
+		f.app.handler = instance.Handler()
+		response := f.app.request(t, http.MethodGet, "/api/v1/similar?type=track&id="+f.tracks["Maple Song"], nil, &f.admin, nil)
+		f.app.handler = previous
+		stop()
+		wait, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		for _, join := range []func(context.Context) error{instance.WaitForScanScheduler, instance.WaitForScans, instance.WaitForCurationProgram,
+			instance.WaitForCatalogMaintenance, instance.WaitForZones, instance.ShutdownSteward} {
+			if err := join(wait); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if response.Code != http.StatusOK {
+			t.Fatalf("相似查询 HTTP %d：%s", response.Code, response.Body)
+		}
+		var got []string
+		for _, track := range decodeJSONMap(t, response)["tracks"].([]any) {
+			got = append(got, track.(map[string]any)["title"].(string))
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("相似结果 %v，期望 %v", got, want)
+		}
+		return trace.take()
+	}
+	sampled := []string{f.tracks["Maple Song"], f.tracks["Blue Song"], f.tracks["Overture"]}
+	slices.Sort(sampled)
+	if read := run("Maple Song", "Blue Song", "Overture"); !slices.Equal(read, sampled) {
+		t.Fatalf("首次启动读了 %v 的向量，期望 %v", read, sampled)
+	}
+	if files, err := filepath.Glob(filepath.Join(f.app.dataDirectory, "cache", "similar", "*")); err != nil || len(files) != 1 {
+		t.Fatalf("缓存目录内有 %v，错误 %v", files, err)
+	}
+	if read := run("Maple Song", "Blue Song", "Overture"); len(read) != 0 {
+		t.Fatalf("重启后又读了 %v 的向量", read)
+	}
+	writeSimilarTestVector(t, f, "Cue One", sonic.Model, 0.25)
+	mustExec(t, f.app, `UPDATE tracks SET source_status='missing' WHERE id=$1`, f.tracks["Overture"])
+	if read := run("Maple Song", "Cue One", "Blue Song"); !slices.Equal(read, []string{f.tracks["Cue One"]}) {
+		t.Fatalf("停机期间只新增一首，重启后读了 %v 的向量", read)
+	}
+}
+
+// 索引在后台刷新，自动续播不能把刚移除的曲目交给播放区，否则整批入队失败。
+func TestPostgreSQLZoneAutoplaySkipsRemovedTracks(t *testing.T) {
+	f := newSubsonicBrowseFixture(t)
+	f.publish(t)
+	writeSimilarSampleVectors(t, f)
+	writeSimilarTestVector(t, f, "Cue One", sonic.Model, 0.75)
+	store := catalog.NewStore(f.app.database)
+	service := similar.New(store, func() bool { return true }, func(...string) {}, func() float64 { return 0 })
+	autoplay := zoneAutoplay{service, store}
+	seed := f.tracks["Maple Song"]
+	check := func(titles ...string) {
+		t.Helper()
+		want := make([]string, len(titles))
+		for i, title := range titles {
+			want[i] = f.tracks[title]
+		}
+		got, err := autoplay.tracks(t.Context(), []zones.WeightedTrack{{ID: seed, Weight: 1}}, []string{seed}, 10)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("续播曲目 %v，错误 %v，期望 %v", got, err, titles)
+		}
+	}
+	check("Blue Song", "Cue One", "Overture")
+	mustExec(t, f.app, `UPDATE tracks SET source_status='missing' WHERE id=$1`, f.tracks["Blue Song"])
+	mustExec(t, f.app, `DELETE FROM tracks WHERE id=$1`, f.tracks["Cue One"])
+	// 索引还没有刷新，结果里仍有这两首。
+	stale, err := service.WeightedTracks(t.Context(), []similar.WeightedTrack{{ID: seed, Weight: 1}}, []string{seed}, 10)
+	if err != nil || len(stale) != 3 {
+		t.Fatalf("未刷新的索引给出 %v，错误 %v", stale, err)
+	}
+	check("Overture")
 }

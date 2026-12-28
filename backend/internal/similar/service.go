@@ -3,13 +3,14 @@ package similar
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"math/rand/v2"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/sync/singleflight"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-	"github.com/qlqq/roomusic/backend/internal/playback/sonic"
 )
 
 var (
@@ -23,9 +24,19 @@ type Service struct {
 	store      *catalog.Store
 	prioritize func(...string)
 	random     func() float64
-	refresh    singleflight.Group
-	index      *Index
-	revision   int64
+	snapshot   func(context.Context, func(reader) error) error
+	lifecycle  context.Context
+	logger     *slog.Logger
+
+	index       atomic.Pointer[Index]
+	loading     singleflight.Group
+	wake        chan struct{}
+	nextRefresh atomic.Int64
+
+	// refreshing 使装入与刷新依次执行，并保护以下两项。
+	refreshing sync.Mutex
+	state      refreshState
+	cache      *fileCache
 }
 
 // New 接收运行时可用性判断与优先分析入口。
@@ -41,99 +52,60 @@ func New(store *catalog.Store, available func() bool, prioritize func(...string)
 			return draw()
 		}
 	}
-	return &Service{store: store, available: available, prioritize: prioritize, random: random}
+	return &Service{
+		store: store, available: available, prioritize: prioritize, random: random,
+		snapshot: func(ctx context.Context, read func(reader) error) error {
+			_, err := catalog.ReadSnapshot(ctx, store, func(q catalog.Queryer) (struct{}, error) {
+				return struct{}{}, read(catalog.NewStore(q))
+			})
+			return err
+		},
+		lifecycle: context.Background(), logger: slog.Default(), wake: make(chan struct{}, 1),
+	}
 }
 
-func (s *Service) snapshot(ctx context.Context) (*Index, error) {
+// current 直接返回已发布的索引，并提醒后台核对版本。只有还没有可用索引时才等待装入，
+// 同时到达的请求共用一次装入。
+func (s *Service) current(ctx context.Context) (*Index, error) {
 	if !s.Available() {
 		return nil, ErrUnavailable
 	}
-	value, err, _ := s.refresh.Do("index", func() (any, error) { return s.refreshIndex(ctx) })
-	if err != nil {
-		return nil, err
+	if idx := s.index.Load(); idx.usable() {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+		return idx, nil
 	}
-	return value.(*Index), nil
+	loaded := s.loading.DoChan("index", func() (any, error) {
+		s.refreshing.Lock()
+		defer s.refreshing.Unlock()
+		if s.index.Load().usable() {
+			return nil, nil
+		}
+		return nil, s.refresh(s.lifecycle)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-loaded:
+		return s.index.Load(), result.Err
+	}
 }
 
-// 同时到达的请求共用版本检查与重载。发布后的索引只读，选曲无须持锁。
-func (s *Service) refreshIndex(ctx context.Context) (*Index, error) {
-	if s.index != nil {
-		rev, err := s.store.SimilarRevision(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if rev == s.revision {
-			return s.index, nil
-		}
+// read 用当前索引执行一次查询。索引文件读坏时重建后再查一次。
+func (s *Service) read(ctx context.Context, query func(*Index) error) error {
+	idx, err := s.current(ctx)
+	if err != nil {
+		return err
 	}
-	var revision int64
-	index, err := catalog.ReadSnapshot(ctx, s.store, func(q catalog.Queryer) (*Index, error) {
-		store := catalog.NewStore(q)
-		rev, err := store.SimilarRevision(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if s.index != nil && rev == s.revision {
-			revision = rev
-			return s.index, nil
-		}
-		members, err := store.SimilarTracks(ctx, sonic.Model)
-		if err != nil {
-			return nil, err
-		}
-		next := NewIndex()
-		var changed []string
-		for _, m := range members {
-			var t *track
-			if s.index != nil {
-				t = s.index.byID[m.ID]
-			}
-			key := TitleKey(m.Title)
-			if t == nil || t.analyzedAt != m.AnalyzedAt || t.rowVersion != m.RowVersion {
-				t = &track{id: m.ID, analyzedAt: m.AnalyzedAt, rowVersion: m.RowVersion}
-				changed = append(changed, m.ID)
-			} else if t.album == m.Album && t.artist == m.Artist && t.title == key {
-				next.tracks = append(next.tracks, t)
-				next.byID[m.ID] = t
-				continue
-			} else {
-				copy := *t
-				t = &copy
-			}
-			t.album, t.artist, t.title = m.Album, m.Artist, key
-			next.tracks = append(next.tracks, t)
-			next.byID[m.ID] = t
-		}
-		for len(changed) > 0 {
-			n := min(1000, len(changed))
-			err = store.ReadSimilarVectors(ctx, changed[:n], sonic.TagsVersion, func(id string, data, tags []byte) error {
-				raw, err := sonic.DecodeEmbedding(data)
-				if err != nil {
-					return err
-				}
-				var scores *sonic.Tags
-				if tags != nil {
-					decoded, err := sonic.DecodeTags(tags)
-					if err != nil {
-						return err
-					}
-					scores = &decoded
-				}
-				next.byID[id].setVector(&raw, scores)
-				return nil
-			})
-			if err != nil {
-				return nil, err
-			}
-			changed = changed[n:]
-		}
-		revision = rev
-		return next, nil
-	})
-	if err == nil {
-		s.index, s.revision = index, revision
+	if err = query(idx); !errors.Is(err, errVectorFile) {
+		return err
 	}
-	return index, err
+	if idx, err = s.current(ctx); err != nil {
+		return err
+	}
+	return query(idx)
 }
 
 // Query 返回有序曲目标识。未指定种类的单个 ID 按目录身份解析，供 Subsonic 使用。
@@ -151,12 +123,14 @@ func (s *Service) Query(ctx context.Context, start Start, count int) ([]string, 
 		}
 		start.Kind = kind
 	}
-	idx, err := s.snapshot(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if ids, ok := idx.Select(start, count, s.random); ok {
-		return ids, nil
+	var ids []string
+	var ok bool
+	err := s.read(ctx, func(idx *Index) (err error) {
+		ids, ok, err = idx.Select(ctx, start, count, s.random)
+		return err
+	})
+	if ok || err != nil {
+		return ids, err
 	}
 	if start.ID == "" {
 		return nil, ErrPending
@@ -168,11 +142,11 @@ func (s *Service) Query(ctx context.Context, start Start, count int) ([]string, 
 	if kind != start.Kind {
 		return nil, ErrNotFound
 	}
-	ids, err := s.store.SimilarPriorityTracks(ctx, kind, start.ID)
+	pending, err := s.store.SimilarPriorityTracks(ctx, kind, start.ID)
 	if err != nil {
 		return nil, err
 	}
-	s.prioritize(ids...)
+	s.prioritize(pending...)
 	return nil, ErrPending
 }
 

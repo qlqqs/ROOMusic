@@ -18,11 +18,21 @@ func familiarCandidates(n int) []*candidate {
 	return tracks
 }
 
+// 这些用例的曲目都没有声音向量，使用空索引。
+func generateFamiliar(t *testing.T, tracks []*candidate, user, date string, generation int) ([]string, []string) {
+	t.Helper()
+	ids, fresh, err := generate(t.Context(), new(similar.Index), tracks, user, date, generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ids, fresh
+}
+
 func TestDailyMixSelection(t *testing.T) {
 	const date = "2026-12-09"
 	for _, size := range []int{9, 10, 50, 87} {
 		tracks := familiarCandidates(size)
-		ids, fresh := generate(tracks, "user", date, 1)
+		ids, fresh := generateFamiliar(t, tracks, "user", date, 1)
 		want := min(size, 50)
 		if size < 10 {
 			want = 0
@@ -31,7 +41,7 @@ func TestDailyMixSelection(t *testing.T) {
 			t.Fatalf("%d 首无向量熟歌：%d / %d", size, len(ids), len(fresh))
 		}
 		slices.Reverse(tracks)
-		again, _ := generate(tracks, "user", date, 1)
+		again, _ := generateFamiliar(t, tracks, "user", date, 1)
 		if !slices.Equal(ids, again) {
 			t.Fatal("输入顺序影响固定种子")
 		}
@@ -40,7 +50,7 @@ func TestDailyMixSelection(t *testing.T) {
 				user, date string
 				generation int
 			}{{"other", date, 1}, {"user", "2026-12-10", 1}, {"user", date, 2}} {
-				other, _ := generate(tracks, key.user, key.date, key.generation)
+				other, _ := generateFamiliar(t, tracks, key.user, key.date, key.generation)
 				if slices.Equal(ids, other) {
 					t.Errorf("种子 %v 未改变顺序", key)
 				}
@@ -54,7 +64,7 @@ func TestDailyMixSelection(t *testing.T) {
 	tracks[53].lastMix = date
 	tracks[54].blocked = true
 	for n := 0; n <= 3; n++ {
-		ids, _ := generate(tracks[n:], "user", date, 2)
+		ids, _ := generateFamiliar(t, tracks[n:], "user", date, 2)
 		if len(ids) != 50 {
 			t.Fatalf("放宽后仅 %d 首", len(ids))
 		}
@@ -73,7 +83,7 @@ func TestDailyMixDiversity(t *testing.T) {
 		tracks[i].Album = fmt.Sprint(i % 5)
 	}
 	tracks[1].Title = tracks[0].Title
-	ids, _ := generate(tracks, "u", "2026-12-09", 1)
+	ids, _ := generateFamiliar(t, tracks, "u", "2026-12-09", 1)
 	if len(ids) != 10 {
 		t.Fatalf("专辑配额下应有 10 首，得到 %v", ids)
 	}
@@ -95,15 +105,20 @@ func TestDailyMixDiversity(t *testing.T) {
 
 func TestFreshCenterQuotas(t *testing.T) {
 	tracks := familiarCandidates(100)
-	pools := make([][]weighted, 2)
-	for i, c := range tracks {
-		pools[i/50] = append(pools[i/50], weighted{c, float64(51 - i%50)})
+	ranked := make([][]similar.Ranked, 2)
+	for i := range tracks {
+		ranked[i/50] = append(ranked[i/50], similar.Ranked{At: int32(i), Score: float64(51 - i%50)})
 	}
-	s := selection{artists: map[string]int{}, albums: map[string]int{}, titles: map[[2]string]bool{}}
-	fillFresh(pools, []center{{weight: 3}, {weight: 1}}, 20, &s, rand.New(rand.NewPCG(1, 2)))
+	s := newSelection()
+	pools := make([]*freshPool, len(ranked))
+	for i := range pools {
+		pools[i] = &freshPool{ranking: similar.NewRanking(ranked[i]), track: func(at int32) similar.TrackIdentity { return tracks[at].TrackIdentity }}
+		pools[i].measure(s)
+	}
+	fillFresh(pools, []center{{weight: 3}, {weight: 1}}, 20, s, rand.New(rand.NewPCG(1, 2)))
 	counts := [2]int{}
 	for _, c := range s.fresh {
-		i := slices.Index(tracks, c)
+		i := slices.IndexFunc(tracks, func(t *candidate) bool { return t.ID == c.ID })
 		counts[i/50]++
 		if i < 50 && i >= 45 || i >= 65 {
 			t.Errorf("抽到了名额三倍之外的曲目 %d", i)

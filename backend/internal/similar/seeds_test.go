@@ -12,8 +12,8 @@ func TestAlbumAndArtistSeedDirections(t *testing.T) {
 	addSimilarTrack(idx, "second", "album", "artist", "Second", 0, 10)
 	addSimilarTrack(idx, "other", "other-album", "other-artist", "Other", 0, -1)
 	for _, kind := range []string{"album", "artist"} {
-		v, ok := idx.seed(Start{Kind: kind, ID: kind})
-		if !ok {
+		v, ok, err := idx.seed(t.Context(), Start{Kind: kind, ID: kind})
+		if !ok || err != nil {
 			t.Fatalf("找不到 %s 种子", kind)
 		}
 		for i := range 2 {

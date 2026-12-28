@@ -353,6 +353,9 @@ func TestAnalysisWorkerSonicReanalyzesLegacyTagsAndRefreshesIndex(t *testing.T) 
 	}
 	sonicTestNextCandidate(t, worker, "")
 	assertProgress(1)
+	if err := service.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if scores := sonicTestTagScore(t, service, id); len(scores) != 1 || scores[0] != 128.0/255 {
 		t.Fatalf("同一索引重载后首个标签分数 = %v", scores)
 	}

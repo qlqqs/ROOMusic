@@ -11,10 +11,12 @@ import (
 )
 
 func withSampleSimilarity(o *options) {
-	o.similarService = func(store *catalog.Store) *similar.Service {
-		rng := rand.New(rand.NewPCG(42, 7))
-		return similar.New(store, func() bool { return true }, func(...string) {}, rng.Float64)
-	}
+	o.similarService = newSampleSimilarity
+}
+
+func newSampleSimilarity(store *catalog.Store) *similar.Service {
+	rng := rand.New(rand.NewPCG(42, 7))
+	return similar.New(store, func() bool { return true }, func(...string) {}, rng.Float64)
 }
 
 func writeSimilarSampleVectors(t *testing.T, f *subsonicBrowseFixture) {
@@ -32,7 +34,13 @@ func writeSimilarSampleVectors(t *testing.T, f *subsonicBrowseFixture) {
 }
 
 func recordSimilarSamples(t *testing.T, samples *apiSampleRecorder) {
-	f := newSubsonicBrowseFixture(t, withSampleSimilarity)
+	var service *similar.Service
+	f := newSubsonicBrowseFixture(t, func(o *options) {
+		o.similarService = func(store *catalog.Store) *similar.Service {
+			service = newSampleSimilarity(store)
+			return service
+		}
+	})
 	f.publish(t)
 	path := "/api/v1/similar?type=track&count=2&id=" + f.tracks["Maple Song"]
 	call := func() *httptest.ResponseRecorder {
@@ -42,5 +50,9 @@ func recordSimilarSamples(t *testing.T, samples *apiSampleRecorder) {
 	requireAPIError(t, pending, 409, "sonic_pending")
 	samples.record("similar/pending", pending, 409)
 	writeSimilarSampleVectors(t, f)
+	// 上一次请求已装入空索引，刷新后才能查到新写入的向量。
+	if err := service.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	samples.record("similar/tracks", call(), 200)
 }
