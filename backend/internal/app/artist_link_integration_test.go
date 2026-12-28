@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/sources"
@@ -22,7 +24,11 @@ import (
 
 const (
 	meridianMBID = "10000000-0000-4000-8000-000000000002"
+	soloMBID     = "10000000-0000-4000-8000-000000000003"
+	saltMBID     = "10000000-0000-4000-8000-000000000004"
 	noNameMBID   = "10000000-0000-4000-8000-000000000099"
+	// 只有 Wikidata 条目，没有登记 MusicBrainz 编号。
+	refillQID = "Q900006"
 )
 
 type artistLinkFixture struct {
@@ -31,7 +37,8 @@ type artistLinkFixture struct {
 	hits map[string]int
 }
 
-func newArtistLinkFixture(t *testing.T) *artistLinkFixture {
+// extra 是另外入库的艺人，须在目录发布前加入，各带一张专辑。
+func newArtistLinkFixture(t *testing.T, extra ...string) *artistLinkFixture {
 	t.Helper()
 	mock, err := upstreammock.New(upstreammock.Options{})
 	requireCurationOK(t, err)
@@ -46,6 +53,11 @@ func newArtistLinkFixture(t *testing.T) *artistLinkFixture {
 			fmt.Fprintf(w, `{"id":%q,"name":"","relations":[]}`, noNameMBID)
 			return
 		}
+		if service == "wikidata" && r.URL.Query().Get("ids") == refillQID {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"entities":{%q:{"id":%q,"labels":{"zh":{"language":"zh","value":"后填艺人"}},"claims":{},"sitelinks":{}}}}`, refillQID, refillQID)
+			return
+		}
 		mock.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
@@ -56,6 +68,9 @@ func newArtistLinkFixture(t *testing.T) *artistLinkFixture {
 	f.artistMediaProgram = &artistMediaProgram{programFixture: &programFixture{curationFixture: curationEnv, clock: newProgramClock()}}
 	f.gate = artistMediaSourceGate(f.artistMediaProgram, server, "/musicbrainz/ws/2")
 	mustExec(t, app, `UPDATE releases SET artist='Paper Islet',album_artist='Paper Islet' WHERE id=$1`, f.a)
+	for _, name := range extra {
+		insertGroupedRelease(t, app, f.rootID, groupedRelease{title: name + "的专辑", artist: name, tracks: []string{"present"}})
+	}
 	publishSearch(t, app)
 	f.artist = artistIDByName(t, f.programFixture, "Paper Islet")
 	f.enable(t)
@@ -240,6 +255,306 @@ func TestPostgreSQLArtistLinkChangeAndUndoMedia(t *testing.T) {
 			f.artist, op, artistMediaMBID, lang)
 	}
 	f.assertCount(t, 0, "SELECT count(*) FROM curation_suppressions WHERE target_id=$1", f.artist)
+}
+
+// artistLinkRows 按来源、资料项保存当前行的完整内容，撤销后可逐字段比较。
+type artistLinkRows struct {
+	links, media map[string]string
+	basis        map[string][2]string
+}
+
+func (f *artistLinkFixture) rows(t *testing.T) artistLinkRows {
+	t.Helper()
+	got := artistLinkRows{links: map[string]string{}, media: map[string]string{}, basis: map[string][2]string{}}
+	rows, err := f.application.database.Query(`SELECT 'link',source,'','',to_jsonb(l)::text FROM external_links l WHERE object_type='artist' AND object_id=$1
+		UNION ALL SELECT 'media','image',basis_source,basis_id,to_jsonb(m)::text FROM artist_external_artworks m WHERE artist_id=$1
+		UNION ALL SELECT 'media','bio:'||lang,basis_source,basis_id,to_jsonb(m)::text FROM artist_external_bios m WHERE artist_id=$1`, f.artist)
+	requireCurationOK(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var kind, key, source, id, row string
+		requireCurationOK(t, rows.Scan(&kind, &key, &source, &id, &row))
+		if kind == "link" {
+			got.links[key] = row
+			continue
+		}
+		got.media[key], got.basis[key] = row, [2]string{source, id}
+	}
+	requireCurationOK(t, rows.Err())
+	return got
+}
+
+func (f *artistLinkFixture) linkIDs(t *testing.T) map[string]string {
+	t.Helper()
+	links, err := curation.LinksOf(t.Context(), f.application.database, "artist", []string{f.artist})
+	requireCurationOK(t, err)
+	ids := make(map[string]string)
+	for _, l := range links {
+		ids[l.Source] = l.ExternalID
+	}
+	return ids
+}
+
+func (f *artistLinkFixture) applyImage(t *testing.T, source, id string, size int) {
+	t.Helper()
+	attribution := sources.Attribution{Source: "fanarttv", SourceURL: "https://fanart.tv/artist/synthetic"}
+	if source == "wikidata" {
+		attribution = sources.Attribution{Source: "commons", SourceURL: "https://commons.wikimedia.org/wiki/File:Fixture.png", License: "CC BY 4.0"}
+	}
+	applied, err := f.writer.ApplyArtistImage(t.Context(), curation.ArtistImageRequest{ArtistID: f.artist, Key: uuid.New(),
+		Link:  curation.ArtistMediaLink{Source: source, ExternalID: id},
+		Image: sources.ArtistImage{ID: "Fixture.png", Data: externalFixturePNG(t, size, size), Attribution: attribution}})
+	requireExternalApply(t, applied, err)
+}
+
+func (f *artistLinkFixture) applyBio(t *testing.T, source, id, lang string) {
+	t.Helper()
+	applied, err := f.writer.ApplyArtistBio(t.Context(), curation.ArtistBioRequest{ArtistID: f.artist, Key: uuid.New(),
+		Link: curation.ArtistMediaLink{Source: source, ExternalID: id},
+		Bio: sources.ArtistBio{ID: lang + ":" + id, Text: "合成简介 " + id, Lang: lang,
+			Attribution: sources.Attribution{Source: "wikipedia", SourceURL: "https://" + lang + ".wikipedia.org/wiki/Fixture"}}})
+	requireExternalApply(t, applied, err)
+}
+
+// 图片按指定来源为依据；中文简介依据 Wikidata，英文简介依据 MusicBrainz。没有该来源的对应时不写。
+func (f *artistLinkFixture) seedMediaByBasis(t *testing.T, imageBasis string) {
+	t.Helper()
+	ids := f.linkIDs(t)
+	if id := ids[imageBasis]; id != "" {
+		f.applyImage(t, imageBasis, id, 2)
+	}
+	if id := ids["wikidata"]; id != "" {
+		f.applyBio(t, "wikidata", id, "zh")
+	}
+	f.applyBio(t, "musicbrainz", ids["musicbrainz"], "en")
+}
+
+// 资料应当正好是原来那些、且依据的编号仍在对应里的。
+func (f *artistLinkFixture) requireLinksAndMedia(t *testing.T, stage string, before artistLinkRows, want map[string]string) {
+	t.Helper()
+	if got := f.linkIDs(t); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s的对应=%v，期望 %v", stage, got, want)
+	}
+	media := make(map[string]string)
+	for key, basis := range before.basis {
+		if want[basis[0]] == basis[1] {
+			media[key] = before.media[key]
+		}
+	}
+	if got := f.rows(t).media; !reflect.DeepEqual(got, media) {
+		t.Fatalf("%s的资料=%v，期望 %v", stage, got, media)
+	}
+}
+
+// 预览列出的对应变化和恢复的资料，要与撤销前后的实际差异一致。
+func (f *artistLinkFixture) requireLinkPreview(t *testing.T, op string, before artistLinkRows, want map[string]string) {
+	t.Helper()
+	record, err := operations.Load(t.Context(), f.application.database, op)
+	requireCurationOK(t, err)
+	changes, err := curation.ArtistLinkOperations(f.writer).(operations.RevertPreviewer).PreviewRevert(t.Context(), f.application.database, record)
+	requireCurationOK(t, err)
+	var got, expected []string
+	for _, change := range changes {
+		if change.Field == "image" || change.Field == "bio" {
+			got = append(got, change.Field)
+			continue
+		}
+		got = append(got, fmt.Sprintf("%s:%v→%v", change.Field, change.Before, change.After))
+	}
+	current := f.linkIDs(t)
+	shown := func(ids map[string]string, source string) any {
+		if id := ids[source]; id != "" {
+			return id
+		}
+		return nil
+	}
+	for _, source := range []string{"musicbrainz", "wikidata"} {
+		if current[source] != want[source] {
+			expected = append(expected, fmt.Sprintf("%s:%v→%v", source, shown(current, source), shown(want, source)))
+		}
+	}
+	present := f.rows(t).media
+	for key, basis := range before.basis {
+		if want[basis[0]] == basis[1] && present[key] == "" {
+			expected = append(expected, strings.Split(key, ":")[0])
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(expected)
+	if !slices.Equal(got, expected) {
+		t.Errorf("撤销预览=%v，期望 %v", got, expected)
+	}
+}
+
+func TestPostgreSQLArtistLinkReplacedEntry(t *testing.T) {
+	type entry struct{ source, id string }
+	type ids = map[string]string
+	together, solo := []entry{{"musicbrainz", artistMediaMBID}}, []entry{{"musicbrainz", soloMBID}}
+	separate := append(slices.Clone(solo), entry{"wikidata", "Q900005"})
+	// 按 Wikidata 编号填写时，条目登记的 MusicBrainz 编号一并写入，相当于新条目同时给出两者。
+	without, both := entry{"musicbrainz", meridianMBID}, entry{"wikidata", "Q900004"}
+	type replacedCase struct {
+		name            string
+		seeds           []entry
+		change          entry
+		before, changed ids
+		refilled        ids // 撤销前又填了别的 Wikidata，撤销后的对应；空表示返回冲突
+	}
+	cases := []replacedCase{
+		{"同一操作写入_新条目没有", together, without, ids{"musicbrainz": artistMediaMBID, "wikidata": "Q900001"},
+			ids{"musicbrainz": meridianMBID}, ids{"musicbrainz": artistMediaMBID, "wikidata": refillQID}},
+		{"同一操作写入_新条目给出", together, both, ids{"musicbrainz": artistMediaMBID, "wikidata": "Q900001"},
+			ids{"musicbrainz": saltMBID, "wikidata": "Q900004"}, nil},
+		{"另一次操作写入_新条目没有", separate, without, ids{"musicbrainz": soloMBID, "wikidata": "Q900005"},
+			ids{"musicbrainz": meridianMBID, "wikidata": "Q900005"}, ids{"musicbrainz": soloMBID, "wikidata": refillQID}},
+		{"另一次操作写入_新条目给出", separate, both, ids{"musicbrainz": soloMBID, "wikidata": "Q900005"},
+			ids{"musicbrainz": saltMBID, "wikidata": "Q900004"}, nil},
+		{"原来没有_新条目没有", solo, without, ids{"musicbrainz": soloMBID},
+			ids{"musicbrainz": meridianMBID}, ids{"musicbrainz": soloMBID, "wikidata": refillQID}},
+		{"原来没有_新条目给出", solo, both, ids{"musicbrainz": soloMBID},
+			ids{"musicbrainz": saltMBID, "wikidata": "Q900004"}, nil},
+		{"只换Wikidata", together, entry{"wikidata", "Q900005"}, ids{"musicbrainz": artistMediaMBID, "wikidata": "Q900001"},
+			ids{"musicbrainz": artistMediaMBID, "wikidata": "Q900005"}, nil},
+	}
+	var names []string
+	caseName := func(tc replacedCase, imageBasis string, refill bool) string {
+		name := tc.name + "_图片依据" + imageBasis
+		if refill {
+			name += "_撤销前后填"
+		}
+		return name
+	}
+	for _, tc := range cases {
+		for _, imageBasis := range []string{"wikidata", "musicbrainz"} {
+			names = append(names, caseName(tc, imageBasis, false), caseName(tc, imageBasis, true))
+		}
+	}
+	f := newArtistLinkFixture(t, names...)
+	for _, tc := range cases {
+		for _, imageBasis := range []string{"wikidata", "musicbrainz"} {
+			for _, refill := range []bool{false, true} {
+				name := caseName(tc, imageBasis, refill)
+				t.Run(name, func(t *testing.T) {
+					f.artist = artistIDByName(t, f.programFixture, name)
+					var seeds []string
+					for _, seed := range tc.seeds {
+						seeds = append(seeds, f.setLink(t, seed.source, seed.id))
+					}
+					f.seedMediaByBasis(t, imageBasis)
+					before := f.rows(t)
+					f.requireLinksAndMedia(t, "更正前", before, tc.before)
+
+					change := f.setLink(t, tc.change.source, tc.change.id)
+					f.requireLinksAndMedia(t, "更正后", before, tc.changed)
+					want := tc.before
+					if refill {
+						f.setLink(t, "wikidata", refillQID)
+						want = tc.refilled
+					}
+					f.requireLinkOperation(t, change, want != nil, nil)
+					if want == nil {
+						current := f.rows(t)
+						requireAPIError(t, f.revert(t, &f.admin, change, uuid.New()), 409, "revert_conflict")
+						if got := f.rows(t); !reflect.DeepEqual(got, current) {
+							t.Fatalf("冲突撤销改动了对应或资料：%+v，原为 %+v", got, current)
+						}
+						return
+					}
+					f.requireLinkPreview(t, change, before, want)
+					f.undo(t, change)
+					f.requireLinksAndMedia(t, "撤销后", before, want)
+					if refill {
+						return
+					}
+					if got := f.rows(t); !reflect.DeepEqual(got, before) {
+						t.Fatalf("撤销后的行=%+v，期望与更正前相同 %+v", got, before)
+					}
+					for _, seed := range slices.Backward(seeds) {
+						f.requireLinkOperation(t, seed, true, nil)
+						f.undo(t, seed)
+					}
+					if got := f.rows(t); len(got.links) != 0 || len(got.media) != 0 {
+						t.Fatalf("再撤销最初的对应后仍有 %+v", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+// 后填的 Wikidata 已经带来图片和简介：保留后填的；依据 MusicBrainz 的旧图片位置被占时仍是冲突。
+func TestPostgreSQLArtistLinkRefilledWikidataMedia(t *testing.T) {
+	f := newArtistLinkFixture(t, "旧图片依据Wikidata", "旧图片依据MusicBrainz")
+	for name, imageBasis := range map[string]string{"旧图片依据Wikidata": "wikidata", "旧图片依据MusicBrainz": "musicbrainz"} {
+		t.Run(name, func(t *testing.T) {
+			f.artist = artistIDByName(t, f.programFixture, name)
+			first := f.setLink(t, "musicbrainz", artistMediaMBID)
+			f.seedMediaByBasis(t, imageBasis)
+			before := f.rows(t)
+			change := f.setLink(t, "musicbrainz", meridianMBID)
+			f.setLink(t, "wikidata", refillQID)
+			f.applyImage(t, "wikidata", refillQID, 3)
+			f.applyBio(t, "wikidata", refillQID, "zh")
+			refilled := f.rows(t)
+			if imageBasis == "musicbrainz" {
+				f.requireLinkOperation(t, change, false, nil)
+				requireAPIError(t, f.revert(t, &f.admin, change, uuid.New()), 409, "revert_conflict")
+				if got := f.rows(t); !reflect.DeepEqual(got, refilled) {
+					t.Fatalf("冲突撤销改动了对应或资料：%+v，原为 %+v", got, refilled)
+				}
+				return
+			}
+			f.requireLinkOperation(t, change, true, nil)
+			f.undo(t, change)
+			got := f.rows(t)
+			wantLinks := map[string]string{"musicbrainz": before.links["musicbrainz"], "wikidata": refilled.links["wikidata"]}
+			wantMedia := map[string]string{"image": refilled.media["image"], "bio:zh": refilled.media["bio:zh"], "bio:en": before.media["bio:en"]}
+			if !reflect.DeepEqual(got.links, wantLinks) || !reflect.DeepEqual(got.media, wantMedia) {
+				t.Fatalf("撤销后对应=%v、资料=%v，期望 %v、%v", got.links, got.media, wantLinks, wantMedia)
+			}
+			// 最初那次写入的 Wikidata 已不在，不能再单独撤销。
+			f.requireLinkOperation(t, first, false, nil)
+			requireAPIError(t, f.revert(t, &f.admin, first, uuid.New()), 409, "revert_conflict")
+		})
+	}
+}
+
+func TestPostgreSQLArtistLinkReplacedEntryKeepsMergedAlias(t *testing.T) {
+	f := newArtistLinkFixture(t)
+	primary, alias := f.artist, artistIDByName(t, f.programFixture, "Artist B")
+	aliasRows := func() artistLinkRows {
+		t.Helper()
+		f.artist = alias
+		defer func() { f.artist = primary }()
+		return f.rows(t)
+	}
+	f.artist = alias
+	f.setLink(t, "wikidata", "Q900005")
+	f.artist = primary
+	first := f.setLink(t, "musicbrainz", artistMediaMBID)
+	before, own := f.rows(t), aliasRows()
+	merged := (&artistMergeFixture{programFixture: f.programFixture}).manualMerge(t, primary, alias)
+
+	change := f.setLink(t, "musicbrainz", meridianMBID)
+	if got := f.linkIDs(t); !reflect.DeepEqual(got, map[string]string{"musicbrainz": meridianMBID}) {
+		t.Errorf("更正后存活艺人的对应=%v", got)
+	}
+	if got := aliasRows(); !reflect.DeepEqual(got, own) {
+		t.Errorf("更正改动了并入艺人的对应：%+v，原为 %+v", got, own)
+	}
+	if link := f.media(t).Links.Wikidata; link == nil || *link != "Q900005" {
+		t.Errorf("更正后应沿用并入艺人的 Wikidata，得到 %v", link)
+	}
+	f.undo(t, change)
+	if got := f.rows(t); !reflect.DeepEqual(got, before) {
+		t.Errorf("撤销更正后存活艺人的行=%+v，期望 %+v", got, before)
+	}
+	f.undo(t, merged)
+	if got := aliasRows(); !reflect.DeepEqual(got, own) {
+		t.Errorf("撤销归并后并入艺人的对应=%+v，期望 %+v", got, own)
+	}
+	f.undo(t, first)
+	f.requireLinkRows(t, map[string][2]string{})
 }
 
 func (f *artistLinkFixture) requireLinkOperation(t *testing.T, op string, revertible bool, skipped *int) {

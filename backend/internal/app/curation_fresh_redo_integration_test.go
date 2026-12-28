@@ -263,3 +263,34 @@ func TestPostgreSQLFreshRedoWriteGate(t *testing.T) {
 		})
 	}
 }
+
+// 重做撤销旧对应时，其中一首已被扫描清掉：照常走完，不留下指向它的忽略记录。
+func TestPostgreSQLFreshRedoCleanedTrackLinks(t *testing.T) {
+	f := newCurationFixture(t, withPausedScanTimers, redoTestBackup(t),
+		WithCurationProgram(true, program.Options{PollInterval: 100 * time.Millisecond, ScanInterval: 100 * time.Millisecond}))
+	app := f.application
+	f.enable(t)
+	for _, source := range []string{"musicbrainz", "coverartarchive", "lrclib"} {
+		requireStewardAPIStatus(t, app.request(t, http.MethodPut, curationBase+"/sources/"+source,
+			map[string]bool{"enabled": false}, &f.admin, nil), http.StatusOK)
+	}
+	const title = "重做前清掉一首"
+	writeLinkAlbum(t, app, title, 120, 3)
+	runScan(t, app, &f.admin)
+	album := readLinkAlbum(t, app, title)
+	op := curationCApplyLinks(t, f, curationCLinkRequest(album.release, "", album.allLinks()...)).OperationID
+	album.replaceFirst(t)
+	runScan(t, app, &f.admin)
+	album.requireFirstCleaned(t, app)
+
+	run := startRedoRun(t, f, apicontract.RedoSettled, uuid.New())
+	done := requireRedoDone(t, f, run.ID, "corrections", "query", "judgement")
+	if done.Reset == nil || done.Reset.Reverted < 1 || len(done.Reset.Failed) != 0 {
+		t.Fatalf("撤销结果=%+v，期望旧对应撤销成功", done.Reset)
+	}
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM operations WHERE id=$1 OR reverts_operation_id=$1`, op)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_id=$1 OR object_id=$2 OR object_id=ANY($3::uuid[])`,
+		album.release, album.group, album.tracks)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_suppressions`)
+	b3RequireCount(t, app, 2, `SELECT count(*) FROM tracks WHERE id=ANY($1::uuid[]) AND source_status='present'`, album.tracks)
+}
