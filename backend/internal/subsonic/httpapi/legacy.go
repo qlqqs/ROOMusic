@@ -7,6 +7,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/personal"
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 )
 
@@ -18,15 +20,45 @@ type indexVersion struct {
 type indexVersions struct {
 	mu      sync.Mutex
 	members map[string]indexVersion
+
+	// 不含个人状态的索引摘要，每份艺人索引只算一次，各成员共用。
+	catalogMu       sync.Mutex
+	catalogKnown    bool
+	catalogRevision int64
+	catalogDigest   [32]byte
 }
 
-// 索引也包含本人的收藏与评分，按完整可见内容判断客户端是否需要刷新。
-func (v *indexVersions) modified(user string, revision int64, artists *protocol.Artists) (int64, error) {
-	data, err := json.Marshal(artists)
+func (v *indexVersions) digestCatalog(index catalog.BrowseArtistIndex) ([32]byte, error) {
+	v.catalogMu.Lock()
+	defer v.catalogMu.Unlock()
+	if v.catalogKnown && v.catalogRevision == index.Revision {
+		return v.catalogDigest, nil
+	}
+	data, err := json.Marshal(groupedArtists(index.Artists, nil))
+	if err != nil {
+		return [32]byte{}, err
+	}
+	v.catalogKnown, v.catalogRevision, v.catalogDigest = true, index.Revision, sha256.Sum256(data)
+	return v.catalogDigest, nil
+}
+
+// 索引也包含本人的收藏与评分，按完整可见内容判断客户端是否需要刷新：公共部分的摘要加上本人有状态的艺人。
+func (v *indexVersions) modified(user string, index catalog.BrowseArtistIndex, states map[string]personal.ArtistState) (int64, error) {
+	shared, err := v.digestCatalog(index)
 	if err != nil {
 		return 0, err
 	}
-	digest := sha256.Sum256(data)
+	hash := sha256.New()
+	hash.Write(shared[:])
+	encoder := json.NewEncoder(hash)
+	for _, a := range index.Artists {
+		if _, ok := states[a.ID]; ok {
+			if err := encoder.Encode(ratedArtist(a, states)); err != nil {
+				return 0, err
+			}
+		}
+	}
+	digest, revision := [32]byte(hash.Sum(nil)), index.Revision
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if v.members == nil {
@@ -62,18 +94,19 @@ func (h *Handlers) getIndexes(r *http.Request) protocol.Response {
 	if known && rev == previous.revision && int64(since) >= previous.modified {
 		return protocol.Response{}
 	}
-	response := h.getArtists(r)
-	if response.Error != nil {
-		return response
+	// 索引可能落后于 rev，记下它自己的修订号，缓存追上之后同一客户端仍会重新比对。
+	index, states, err := h.artistIndex(r)
+	if err != nil {
+		return browseFailure(err)
 	}
-	at, err := h.indexVersions.modified(user, rev, response.Artists)
+	at, err := h.indexVersions.modified(user, index, states)
 	if err != nil {
 		return browseFailure(err)
 	}
 	if int64(since) >= at {
 		return protocol.Response{}
 	}
-	return protocol.Response{Indexes: &protocol.Indexes{Artists: *response.Artists, LastModified: at}}
+	return protocol.Response{Indexes: &protocol.Indexes{Artists: *groupedArtists(index.Artists, states), LastModified: at}}
 }
 
 func albumChild(a protocol.Album, parent string) protocol.AlbumChild {

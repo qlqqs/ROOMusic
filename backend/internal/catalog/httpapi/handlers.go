@@ -41,6 +41,11 @@ func WithAnalysisVersion(version int16) Option {
 	return func(handlers *Handlers) { handlers.analysisVersion = version }
 }
 
+// WithStore 让目录接口与其他入口共用同一个 Store，浏览缓存全进程只有一份。
+func WithStore(store *catalog.Store) Option {
+	return func(handlers *Handlers) { handlers.store = store }
+}
+
 // New 返回目录 handler；dataDirectory 是受管封面所在的数据目录，logger 记录写入失败（500 与 503）的细节，可以为 nil。
 func New(database *sql.DB, guard *identity.Guard, dataDirectory string, logger *slog.Logger, options ...Option) *Handlers {
 	if logger == nil {

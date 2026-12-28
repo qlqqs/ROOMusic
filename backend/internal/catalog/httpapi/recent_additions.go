@@ -30,7 +30,7 @@ func (handlers *Handlers) recentlyAddedReleaseGroups(w http.ResponseWriter, r *h
 		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_query", i18n.T("最近新增不接受查询参数。", "The Recently added view doesn't accept query parameters."))
 		return
 	}
-	items, err := catalog.ReadRecentlyAddedReleaseGroups(r.Context(), handlers.database)
+	items, err := handlers.store.ListRecentlyAddedReleaseGroups(r.Context())
 	if err != nil {
 		httpserver.WriteError(w, r, http.StatusServiceUnavailable, "database_unavailable", i18n.T("无法加载最近新增。", "Couldn't load recently added albums."))
 		return

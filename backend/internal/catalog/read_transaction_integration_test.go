@@ -59,9 +59,9 @@ func TestPostgreSQLCatalogReadJIT(t *testing.T) {
 		}
 	}
 	for _, read := range []func() error{
-		func() error { _, err := ReadRecentlyAddedReleaseGroups(ctx, conn); return err },
+		func() error { _, err := NewStore(conn).ListRecentlyAddedReleaseGroups(ctx); return err },
 		func() error {
-			_, err := ReadReleaseGroupsByAddedAt(ctx, conn, ListParams{Page: 1, PageSize: 50})
+			_, err := NewStore(conn).ListReleaseGroups(ctx, ListParams{Sort: ReleaseGroupSortAddedAtDesc, Page: 1, PageSize: 50})
 			return err
 		},
 	} {

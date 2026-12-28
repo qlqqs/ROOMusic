@@ -50,10 +50,18 @@ func (s *Store) ListReleases(ctx context.Context, params ListParams) (ReleasePag
 	})
 }
 
-// ListReleaseGroups 的总数仍精确，代表版本与 attention 保持原合同。
+// ListReleaseGroups 不带筛选时从浏览缓存取顺序与总数，写入期间可能落后；带筛选词或只看待关注时按当前目录精确查询。
 func (s *Store) ListReleaseGroups(ctx context.Context, params ListParams) (ReleaseGroupPage, error) {
 	if params.Search == "" {
-		return s.listReleaseGroupsLegacy(ctx, params)
+		if params.AttentionRequired {
+			return s.listReleaseGroupsLegacy(ctx, params)
+		}
+		library, err := s.browseLibrary(ctx)
+		if err != nil {
+			return ReleaseGroupPage{}, err
+		}
+		items, err := s.releaseGroupsInOrder(ctx, library.webAlbumPage(params.Sort, BrowsePage{Limit: params.PageSize, Offset: (params.Page - 1) * params.PageSize}))
+		return ReleaseGroupPage{Items: items, Total: int64(len(library.releases))}, err
 	}
 	return searchSnapshot(ctx, s, func(snapshot *Store, state CatalogState, generation int64) (ReleaseGroupPage, error) {
 		return snapshot.listReleaseGroupsSearch(ctx, params, state, generation)

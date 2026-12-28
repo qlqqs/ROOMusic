@@ -24,16 +24,20 @@ type RandomTrackParams struct {
 	FromYear, ToYear *int
 }
 
+// SongsByGenre 先用缓存里的曲目数算出这一页落在哪几个发行，只对它们求曲序。
 func (s *Store) SongsByGenre(ctx context.Context, genre string, page BrowsePage) ([]BrowseTrack, error) {
+	library, err := s.browseLibrary(ctx)
+	if err != nil {
+		return nil, err
+	}
+	releases, offset := library.genreTrackWindow(genre, page)
+	if len(releases) == 0 {
+		return []BrowseTrack{}, nil
+	}
 	return browseRead(ctx, s, func(snapshot *Store) ([]BrowseTrack, error) {
-		lib, err := snapshot.browseLibrary(ctx)
-		if err != nil {
-			return nil, err
-		}
-		reps := lib.genreReleases[genre]
 		ids, err := snapshot.artistIDs(ctx, `SELECT t.id::text FROM unnest($1::uuid[]) WITH ORDINALITY AS r(id,ord)
  JOIN media m ON m.release_id=r.id JOIN track_effective t ON t.medium_id=m.id AND t.source_status='present'
- ORDER BY r.ord,m.position,m.id,COALESCE(t.sort_position,t.position),t.id LIMIT $2 OFFSET $3`, reps, page.Limit, page.Offset)
+ ORDER BY r.ord,m.position,m.id,COALESCE(t.sort_position,t.position),t.id LIMIT $2 OFFSET $3`, releases, page.Limit, offset)
 		if err != nil {
 			return nil, err
 		}
@@ -42,13 +46,11 @@ func (s *Store) SongsByGenre(ctx context.Context, genre string, page BrowsePage)
 }
 
 func (s *Store) RandomTracks(ctx context.Context, p RandomTrackParams) ([]BrowseTrack, error) {
-	return browseRead(ctx, s, func(snapshot *Store) ([]BrowseTrack, error) {
-		lib, err := snapshot.browseLibrary(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return snapshot.browseTracks(ctx, lib.randomTracks(p))
-	})
+	library, err := s.browseLibrary(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.LoadBrowseTracks(ctx, library.randomTracks(p))
 }
 
 // LoadBrowseTracks 供曲目、歌单和播放入口复用，按输入顺序保留在场曲目。

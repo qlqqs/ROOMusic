@@ -104,7 +104,7 @@ func (s *Store) listLibraryTracks(ctx context.Context, params LibraryTrackParams
 func (s *Store) libraryTrackIDs(ctx context.Context, plan searchPlan, sort string, page BrowsePage, seed *string) ([]string, error) {
 	if seed == nil && sort != LibraryTrackSortAddedAtDesc && sort != LibraryTrackSortArtist {
 		if plan.kind == "" {
-			return s.trackIDsByTitle(ctx, page, "")
+			return s.trackIDsByTitle(ctx, page)
 		}
 		return s.libraryRankedTrackIDs(ctx, plan, page)
 	}

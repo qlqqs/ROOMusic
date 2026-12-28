@@ -8,10 +8,36 @@ type BrowseArtist struct {
 	SortName, MusicBrainzID string
 }
 
-func (s *Store) BrowseArtists(ctx context.Context) ([]BrowseArtist, error) {
-	return artistSnapshot(ctx, s, func(snapshot *Store) ([]BrowseArtist, error) {
+// BrowseArtistIndex 是全部专辑艺人，按首字母分组顺序排列，不含个人状态。Revision 是这份内容对应的 ArtistIndexRevision。
+// Artists 由缓存共享，调用方只读。
+type BrowseArtistIndex struct {
+	Revision int64
+	Artists  []BrowseArtist
+}
+
+// BrowseArtists 从缓存取专辑艺人索引，写入期间可能落后；艺人投影重建中返回 ErrArtistCatalogPreparing。
+func (s *Store) BrowseArtists(ctx context.Context) (BrowseArtistIndex, error) {
+	if err := s.requireArtistsReady(ctx); err != nil {
+		return BrowseArtistIndex{}, err
+	}
+	latest, err := s.ArtistIndexRevision(ctx)
+	if err != nil {
+		return BrowseArtistIndex{}, err
+	}
+	artists, revision, err := s.browse.artists.get(ctx, s.browse.lifecycle, latest, s.buildArtistIndex)
+	return BrowseArtistIndex{Revision: revision, Artists: artists}, err
+}
+
+func (s *Store) buildArtistIndex(ctx context.Context) ([]BrowseArtist, int64, error) {
+	var revision int64
+	artists, err := artistSnapshot(ctx, s, func(snapshot *Store) ([]BrowseArtist, error) {
+		var err error
+		if revision, err = snapshot.ArtistIndexRevision(ctx); err != nil {
+			return nil, err
+		}
 		return snapshot.browseArtistPage(ctx, "album_artist", nil)
 	})
+	return artists, revision, err
 }
 
 func (s *Store) browseArtistPage(ctx context.Context, role string, page *BrowsePage) ([]BrowseArtist, error) {
