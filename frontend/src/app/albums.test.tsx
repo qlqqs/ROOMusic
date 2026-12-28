@@ -91,7 +91,7 @@ describe("专辑列表：浏览", () => {
     expect(within(first).getByText("需要关注")).toBeTruthy();
     // 封面是装饰：图片的替代文字为空，且整体对读屏隐藏。
     const cover = first.querySelector("img");
-    expect(cover?.getAttribute("src")).toBe("/api/v1/artworks/cover-001.png");
+    expect(cover?.getAttribute("src")).toBe("/api/v1/artworks/cover-001.png?size=512");
     expect(cover?.getAttribute("alt")).toBe("");
 
     expect(second.textContent).toContain("Glenn Gould");
@@ -620,6 +620,6 @@ describe("样本数据", () => {
     await waitFor(() => expect(albumLinks()).toHaveLength(1));
     expect(titles()).toEqual(["Sample Preludes"]);
     expect(albumLinks()[0]?.textContent).toContain("Sample Pianist");
-    expect(albumLinks()[0]?.querySelector("img")?.getAttribute("src")).toBe("/api/v1/artworks/sample-cover.webp");
+    expect(albumLinks()[0]?.querySelector("img")?.getAttribute("src")).toBe("/api/v1/artworks/sample-cover.webp?size=512");
   });
 });

@@ -161,9 +161,12 @@ test.describe("专辑列表", () => {
     // 没有封面：卡片仍有标题，不发图片请求。
     await expect(cards(page).nth(2)).toContainText("Album 003");
     await expect(cards(page).nth(2).locator("img")).toHaveCount(0);
-    expect(mock.callsTo("GET", /\/api\/v1\/artworks\//).map((call) => call.path).sort()).toEqual(
+    const requests = mock.callsTo("GET", /\/api\/v1\/artworks\//);
+    expect(requests.map((call) => call.path).sort()).toEqual(
       ["001", "002", "004", "005", "007", "008", "010", "011"].map((label) => `/api/v1/artworks/cover-${label}.png`),
     );
+    // 卡片取缩略图，不取原图。
+    expect(new Set(requests.map((call) => call.search))).toEqual(new Set(["?size=512"]));
   });
 
   test("封面懒加载：图片都带 loading=lazy，逐一滚入视口后全部加载完成", async ({ page, backend }) => {
@@ -340,15 +343,15 @@ test.describe("专辑详情", () => {
     mock.brokenArtworks.add("cover-001.png");
     await page.goto(`/albums/${group.id}`);
     await expect(page.getByText("封面无法加载")).toBeVisible();
-    const requests = () => mock.callsTo("GET", "/api/v1/artworks/cover-001.png").length;
-    expect(requests()).toBe(1);
+    const requests = () => mock.callsTo("GET", "/api/v1/artworks/cover-001.png").map((call) => call.search);
+    expect(requests()).toEqual(["?size=512"]);
 
     mock.brokenArtworks.delete("cover-001.png");
     await page.getByRole("button", { name: "重新加载封面" }).click();
     await expect(coverImage(page, "Sample Symphonies")).toBeVisible();
     await expect.poll(() => imageLoaded(page, "Sample Symphonies")).toBe(true);
     await expect(page.getByText("封面无法加载")).toHaveCount(0);
-    expect(requests()).toBe(2);
+    expect(requests()).toEqual(["?size=512", "?size=512"]);
   });
 
   test("没有封面的专辑：文字版面，不请求封面", async ({ page, backend }) => {

@@ -21,7 +21,7 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 - `GET /api/v1/release-groups/recently-added`：所有登录成员，固定最近八张，无查询参数，返回 `{items:[组摘要]}`。
 - `GET /api/v1/release-groups/{id}`
 - `GET /api/v1/release-groups/{id}/comparison`：版本对比（M4，所有登录成员），响应与规则见[默认版本与版本对比合同](./default-version-contracts.md)第 6 节。
-- `GET /api/v1/artworks/{resource_id}`：认证后读取受管封面；响应带 `ETag`，支持 `If-None-Match` 的 `304`（见第 3 节）。
+- `GET /api/v1/artworks/{resource_id}?size=64|128|256|512|1024`：认证后读取受管封面，`size` 是缩略图最长边的档位，省略时返回原图；响应带 `ETag`，支持 `If-None-Match` 的 `304`（见第 3 节）。
 - `GET /api/v1/tracks/{id}/lyrics`：认证后读取曲目的内嵌歌词（所有登录成员；非 UUID 400、不存在或非 `present` 404；没有歌词是 200 加 `lyrics: null`）。
   它与发行接口同属 catalog 的只读投影，提取、保存、解析规则与响应形状见[内嵌歌词合同](./lyrics-contracts.md)。
 - `GET /api/v1/tracks?q=<string>&sort=title|added_at_desc|artist&page=<int>&page_size=<int>`：歌曲页（2026-12-17，所有登录成员）。返回 `{items:[TrackSummary], pagination:{page,page_size,total}}`，同一首歌的各版本各占一行，只列 `present` 曲目；`q` 沿用全局搜索的解析与命中规则（含版本说明），有 `q` 且排序为 `title` 时按相关度。`title` 走标题投影索引；`added_at_desc` 取 `COALESCE(t.source_created_at, r.created_at) DESC`（文件建立时间，缺值退回所在发行的 `created_at`），同值按发行与曲序；`artist` 取曲目第一位艺人的归一值，缺投影时退回有效艺人文本，同值再按发行与曲序。这两种排序键跨表，查询拆成两路各取前 offset+limit 行再合并排序取页（2026-12-20，迁移 0193）：加入时间按有无文件建立时间分走 `tracks_present_created_idx` 与 `releases_created_idx`；艺人按有无首位艺人投影分走 `catalog_search_track_artist_order_idx`（归一值前 128 字，C 排序规则下与按全文排序等价）与缺投影曲目的反连接。非法 `q` 400 `invalid_query`，非法排序 400 `invalid_sort`，数据库不可用 503。
@@ -105,11 +105,16 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 
 ### 封面响应与缓存（F3）
 
-- 200 响应：`Content-Type` 为记录的 MIME，`Cache-Control: private, no-cache`，`ETag: "<resource_id>"`。资源 ID 是内容
-  SHA-256 加扩展名，同一个 ID 的字节永不改变，所以它本身就是强校验值。
-- 处理顺序固定：未登录 `401` → `artwork.Lookup` 只查记录并校验存储键（不存在或不安全 `404`）→ `If-None-Match` 命中则 `304`，
-  同一个 `ETag`、没有响应体、**不读文件** → `artwork.Read` 读文件，返回 `200`。所以未登录时即使 `If-None-Match` 匹配也不是 304，
+- 200 响应：`Content-Type` 为所返回图片的 MIME，`Cache-Control: private, no-cache`，`ETag` 不带 `size` 时是 `"<resource_id>"`，
+  带 `size` 时是 `"<resource_id>-<档位>"`。资源 ID 是内容 SHA-256 加扩展名，同一个 ID 的字节永不改变，所以它本身就是强校验值。
+- 处理顺序固定：未登录 `401` → `size` 不是档位本身或重复给出 `400 invalid_size` → `artwork.Lookup` 只查记录并校验存储键（不存在或不安全 `404`）
+  → `If-None-Match` 命中则 `304`，同一个 `ETag`、没有响应体、**不读文件** → 读原图或缩略图，返回 `200`。所以未登录时即使 `If-None-Match` 匹配也不是 304，
   不存在的资源即使带着看似匹配的标签也是 404；删除文件之后，带匹配标签的请求仍是 304，没有标签的请求才发现文件不见了（`404`）。
+- 304 快路径：`artwork.Store` 在进程内有界地记住 `Lookup` 确认过的资源（约 6 万项），标签匹配且记得时不再查库；会话校验照旧。
+  `Discard` 删除封面时删掉对应项，查库期间有删除发生时这次结果不记。
+- 缩略图由 `artwork.Store` 生成并缓存，与 Subsonic 共用（见 [Subsonic 合同](./subsonic-endpoints-contracts.md#43-封面-getcoverart)），原图不大于该档时返回原图。
+  网页经 `Store.Display` 取图：GIF、带透明的 WebP、EXIF 方向不是正向的 JPEG，以及超出解码预算或解码不了的图仍返回原图，
+  因为缩略图不带动画与方向、除 PNG 外不带透明，换成缩略图会与原图看起来不同。
 - `If-None-Match` 按 RFC 9110 的弱比较：忽略 `W/` 前缀，逐个比较逗号分隔的标签，`*` 命中任何存在的资源，无法解析的值视为不命中并按
   正常的 `200` 处理。标签不匹配时返回完整响应。
 - 存储键只接受字母、数字、点、下划线与连字符，非空、不超过 255 字节、不是 `.` 或 `..`（`artwork.safeStorageKey`）：既不会逃出数据目录，

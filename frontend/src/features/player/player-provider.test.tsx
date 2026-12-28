@@ -1,16 +1,29 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { Profiler, StrictMode, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSessionController, SessionProvider, ViewerScopeProvider, type SessionController } from "../auth";
 import { setSessionBoundary } from "../../shared/api";
 import { installFakeApi, installFakeSession } from "../../test/fake-api";
-import { fakeZoneServer, testPlayerController } from "../../test/fake-zones";
+import { FakeAudio } from "../../test/fake-audio";
+import { fakeZoneServer, testPlayerController, type FakeZoneServer } from "../../test/fake-zones";
 import { playerTrack } from "../../test/player-data";
 import { sampleResponse } from "../../test/http";
 import type { PlayerController } from "./zones/controller";
 import { PlayerProvider, usePlayer, usePlayerEngine, usePlayerProgress, usePlayerSelector } from "./player-provider";
 import { usePlaybackCapabilities } from "./hooks/use-playback-capabilities";
+
+const zones = vi.hoisted(() => ({ server: undefined as FakeZoneServer | undefined }));
+vi.mock("./zones/api", async (original) => {
+  const { delegatingZoneApi } = await import("../../test/fake-zones");
+  return {
+    ...(await original<typeof import("./zones/api")>()),
+    browserZoneApi: delegatingZoneApi(() => {
+      if (zones.server === undefined) throw new Error("缺少播放区替身");
+      return zones.server;
+    }),
+  };
+});
 
 const controllers: SessionController[] = [];
 const clients: QueryClient[] = [];
@@ -22,6 +35,7 @@ afterEach(() => {
   for (const client of clients.splice(0)) client.clear();
   setSessionBoundary(null);
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 async function context() {
@@ -76,6 +90,37 @@ describe("播放器provider", () => {
     await act(async () => controller.handleUnauthorized(state.generation));
     // 会话控制器完成串行转换后，清理不依赖新路由渲染/卸载。
     expect(resumed?.src).toBe("");
+  });
+
+  it("系统媒体信息的封面给 512 与 1024 两档绝对地址，带尺寸", async () => {
+    const { state, Wrapper } = await context();
+    const session = { metadata: null as { input: { artwork: unknown } } | null, playbackState: "none", setPositionState: vi.fn(), setActionHandler: vi.fn() };
+    Object.defineProperty(navigator, "mediaSession", { value: session, configurable: true });
+    vi.stubGlobal("MediaMetadata", class { constructor(readonly input: unknown) {} });
+    vi.stubGlobal("Audio", class { constructor() { const audio = new FakeAudio(); audios.push(audio); return audio; } });
+    const audios: FakeAudio[] = [];
+    zones.server = fakeZoneServer({ trackOf: () => playerTrack("a", { artworkId: "cover a.png" }) });
+    function Start() {
+      const engine = usePlayerEngine();
+      return <button onClick={() => engine.playTracks([playerTrack("a", { artworkId: "cover a.png" })])}>播放</button>;
+    }
+    try {
+      render(<Wrapper><PlayerProvider userId={state.viewer.id}><Start /></PlayerProvider></Wrapper>);
+      await waitFor(() => expect(zones.server?.claims.length).toBeGreaterThan(0));
+      act(() => screen.getByRole("button", { name: "播放" }).click());
+      const playing = () => audios.find((audio) => audio.src !== "" && audio.src === zones.server?.zone().stream?.url);
+      await waitFor(() => expect(playing()).toBeDefined());
+      act(() => playing()?.beginPlaying());
+      const address = `${window.location.origin}/api/v1/artworks/cover%20a.png`;
+      await waitFor(() => expect(session.metadata?.input.artwork).toEqual([
+        { src: `${address}?size=512`, sizes: "512x512" },
+        { src: `${address}?size=1024`, sizes: "1024x1024" },
+      ]));
+    } finally {
+      cleanup();
+      Reflect.deleteProperty(navigator, "mediaSession");
+      zones.server = undefined;
+    }
   });
 
   it("按需订阅：usePlayerSelector 只在选出的值变化时重绘，usePlayerEngine 不随状态变化重绘", async () => {

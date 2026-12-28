@@ -28,7 +28,7 @@ export function renderStewardArt(art: StewardReferenceArt): ReactNode {
 function ArtImage({ resourceId }: { resourceId: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
-  return <img src={artworkPath(resourceId)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />;
+  return <img src={artworkPath(resourceId, 128)} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />;
 }
 
 export function renderStewardPlay(play: StewardReferencePlay): ReactNode {

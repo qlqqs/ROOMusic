@@ -175,7 +175,7 @@ test("管理员保存简介并上传图片，刷新后显示人工来源", async
   expect(body?.toString()).toContain(`name="expected_revision"\r\n\r\n${revision + 1}\r\n`);
   expect(body?.toString()).toContain('name="image"; filename="portrait.png"\r\nContent-Type: image/png');
   await expect(page.getByRole("button", { name: "图片来源：管理员提供" })).toBeVisible();
-  await expect(page.locator(`img[src="/api/v1/artworks/${imageResource}"]`)).toBeVisible();
+  await expect(page.locator(`img[src="/api/v1/artworks/${imageResource}?size=512"]`)).toBeVisible();
 });
 
 test("从中文简介切到 English，读取英文正文后只保存所选语言", async ({ page, backend }) => {

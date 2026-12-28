@@ -55,7 +55,7 @@ function tintOf(image: HTMLImageElement): string | null {
 }
 
 /**
- * 封面的主色对应的淡色，用作页头渐变的底色。封面与 Cover 同一地址（同源，命中浏览器缓存）；
+ * 封面的主色对应的淡色，用作页头渐变的底色。取色只需要小图（同源，画布可读），与列表里的小封面同一地址；
  * 没有封面、加载失败或算不出颜色时是 null（调用方用中性淡色），不重试。
  */
 export function useArtworkTint(artwork: ArtworkDTO | null): string | null {
@@ -71,7 +71,7 @@ export function useArtworkTint(artwork: ArtworkDTO | null): string | null {
     };
     image.onload = () => settle(tintOf(image));
     image.onerror = () => settle(null);
-    image.src = artworkPath(id);
+    image.src = artworkPath(id, 128);
     return () => {
       active = false;
     };

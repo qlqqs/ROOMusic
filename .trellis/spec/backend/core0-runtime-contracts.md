@@ -99,7 +99,7 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
 | `assets/` 下缺失的文件、`assets` 目录及其子目录 | 无 | `404 text/plain`，不回落到入口页，不列目录 |
 | 其他目录路径（`/licenses/` 等） | `no-cache` | 回落到入口页，不列目录 |
 | 经 `httpserver.WriteJSON` 写出的 JSON（含错误信封与 `/healthz`） | `no-store` | 随会话与数据变化，浏览器与中间缓存都不保留 |
-| `GET /api/v1/artworks/{resource_id}` 200 | `private, no-cache` | `ETag: "<resource_id>"`；每次显示前带凭据重新验证 |
+| `GET /api/v1/artworks/{resource_id}` 200 | `private, no-cache` | `ETag: "<resource_id>"`，带 `size` 时为 `"<resource_id>-<档位>"`；每次显示前带凭据重新验证 |
 | 曲目原文件音频 200/206/HEAD | `private, no-store` | 已验证媒体类型、强 ETag、`nosniff`，无 `Last-Modified`；先鉴权与核对来源 |
 | 封面带匹配的 `If-None-Match` | `private, no-cache` | `304`，同一个 `ETag`，没有响应体，不读文件 |
 
@@ -107,7 +107,7 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
   `assets/` 就被长期缓存。
 - `immutable` 只能给带哈希的文件。`cmd/roomusic` 的测试断言内嵌 `assets/` 下每个文件名都含哈希段；给名字固定的文件加
   `immutable` 会让浏览器拿不到新版本。
-- 封面的资源 ID 是内容 SHA-256 加扩展名，同一 ID 的字节永不改变，所以 `ETag` 就是资源 ID（强校验值）。处理顺序固定：
+- 封面的资源 ID 是内容 SHA-256 加扩展名，同一 ID 的字节永不改变，所以 `ETag` 就是资源 ID，缩略图再加档位（强校验值）。处理顺序固定：
   未登录 `401`（即使 `If-None-Match` 匹配也不是 304）→ 查记录并校验存储键，不存在或不安全 `404`（即使带着 `If-None-Match`
   也不是 304）→ `If-None-Match` 命中则 `304`（不读文件）→ 读文件返回 `200`。`artwork.Lookup` 只查记录，`artwork.Read` 才读文件。
   `If-None-Match` 按 RFC 9110 的弱比较：忽略 `W/` 前缀，逐个比较逗号分隔的标签，`*` 命中任何存在的资源，无法解析的值视为不命中。
@@ -116,6 +116,12 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
   （见 [ADR 0001](../../../docs/architecture/adr/0001-frontend-foundations.md)）。未来的音频缓存由
   [ADR 0004](../../../docs/architecture/adr/0004-media-delivery.md)另行约束。
 - 浏览器端的缓存行为（重新验证、退出后的封面）由响应头合同与集成测试保证；Playwright 跑在 `vite preview` 上，不经过 Go 服务。
+
+### 图片解码名额
+
+- 完整解码图片一律经 `platform/imagefit.Decode`：封面缩略图、资料库缩略图、封面校验与外部封面预览共用同一份名额，缩放与编码在归还名额之前完成。
+- 总额是 16M 像素（4096×4096），每张按自己的像素数占用，先到先得：1500×1500 的封面可 7 张并行，占满总额的大图独自解码，超过总额的直接拒绝（`ErrUndecodable`）。
+- 占满总额时解码最坏约 320 MiB，缩放缓冲另计（目标宽 × 源高 × 32 字节），核算见该包注释。等待名额时请求取消立即返回，不读输入。
 
 ### 数据库与迁移
 
@@ -186,6 +192,7 @@ Authorization/session token、密码、数据库 URL、完整 NAS 路径或音�
 | 请求体不是合法 JSON | `400 invalid_json`，响应里只有一个错误信封 |
 | 未登录访问需要登录的接口 | `401 unauthorized`，message“需要登录”，与角色无关 |
 | 封面：未登录（即使带匹配的 `If-None-Match`） | `401`，不是 304 |
+| 封面：`size` 不是 64、128、256、512、1024 之一或重复给出 | `400 invalid_size` |
 | 封面：资源不存在、记录或存储键不安全（即使带 `If-None-Match`） | `404 not_found`，不是 304 |
 | 封面：`If-None-Match` 命中当前资源 | `304`，同一个 `ETag`，不读文件（文件被删除后仍是 304） |
 | `assets/` 下缺失的文件、`assets` 及其子目录 | `404 text/plain`，不回落到入口页，没有目录列表 |

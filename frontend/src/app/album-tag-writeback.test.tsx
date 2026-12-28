@@ -22,7 +22,7 @@ const requestKey = expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-
 function setup({ state = "release-state", preview = "preview-changes" } = {}) {
   const api = installFakeApi();
   installFakeSession(api, { current: "curator" });
-  const group = albumGroup(1, { title: "夜航", track_count: 1 });
+  const group = albumGroup(1, { title: "夜航", track_count: 1, artwork: true });
   installCatalogApi(api, { groups: [{ ...group, representative: { ...group.representative, id: releaseId } }] });
   api.on("GET", `${releasePath}/state`, () => sampleResponse(`tag-writeback/${state}`));
   api.on("GET", releasePath, () => sampleResponse(`tag-writeback/${preview}`));
@@ -112,6 +112,16 @@ describe("专辑写入文件标签对话框", () => {
     ]);
     expect(dialog.getByRole("button", { name: "写入 1 个文件" })).toHaveProperty("disabled", false);
     expect(api.requestsTo("POST", tagRunsPath)).toHaveLength(0);
+  });
+
+  it("改后的封面取专辑封面的小缩略图", async () => {
+    const api = setup();
+    api.on("GET", releasePath, () => jsonResponse(200, {
+      ...changes,
+      files: changes.files.map((file) => ({ ...file, album_changes: [{ field: "ARTWORK", before: [], after: ["image/png"] }] })),
+    }));
+    const dialog = await openWriteDialog();
+    expect((await dialog.findByRole("img", { name: "新封面" })).getAttribute("src")).toBe("/api/v1/artworks/cover-001.png?size=128");
   });
 
   it.each([

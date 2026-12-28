@@ -104,6 +104,105 @@ func TestPostgreSQLArtworkCachingUsesETagAndRevalidation(t *testing.T) {
 	requireAPIError(t, get(&user, etag), http.StatusUnauthorized, "unauthorized")
 }
 
+// 网页与 Subsonic 请求同一封面的同一档只生成一次；删除封面后两边的缓存与“未修改”快路径都失效。
+func TestPostgreSQLArtworkThumbnailsAreSharedWithSubsonic(t *testing.T) {
+	f := newSubsonicBrowseFixture(t)
+	f.publish(t)
+	release := f.albums[subsonicZebra]
+	var id string
+	if err := f.app.database.QueryRow(`SELECT storage_key FROM release_artworks WHERE release_id=$1`, release.release).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	web := func(query, ifNoneMatch string) *httptest.ResponseRecorder {
+		headers := map[string]string{}
+		if ifNoneMatch != "" {
+			headers["If-None-Match"] = ifNoneMatch
+		}
+		return f.app.request(t, http.MethodGet, "/api/v1/artworks/"+id+query, nil, &f.admin, headers)
+	}
+	subsonic := func(size string) *httptest.ResponseRecorder {
+		return requestSubsonic(f.app, http.MethodGet, "getCoverArt", f.params("json", "id", "al-"+release.group, "size", size))
+	}
+	source := filepath.Join(f.app.dataDirectory, "artwork", id)
+	original, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 一边生成之后移走原图：另一边还能答复，说明读的是同一份缓存，没有再生成。
+	withoutOriginal := func(read func() *httptest.ResponseRecorder) *httptest.ResponseRecorder {
+		t.Helper()
+		if err := os.Rename(source, source+".test"); err != nil {
+			t.Fatal(err)
+		}
+		response := read()
+		if err := os.Rename(source+".test", source); err != nil {
+			t.Fatal(err)
+		}
+		return response
+	}
+
+	first := web("?size=128", "")
+	if first.Code != http.StatusOK || first.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("网页 128 档：HTTP %d %s", first.Code, first.Header().Get("Content-Type"))
+	}
+	requireArtworkCacheHeaders(t, first, id+"-128")
+	shared := withoutOriginal(func() *httptest.ResponseRecorder { return subsonic("128") })
+	requireSubsonicBrowseImage(t, shared, "png", 128, 64)
+	if !bytes.Equal(shared.Body.Bytes(), first.Body.Bytes()) {
+		t.Error("同一档的字节在网页与 Subsonic 不同")
+	}
+	large := subsonic("500")
+	requireSubsonicBrowseImage(t, large, "png", 512, 256)
+	if response := withoutOriginal(func() *httptest.ResponseRecorder { return web("?size=512", "") }); response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), large.Body.Bytes()) {
+		t.Errorf("网页没有用上 Subsonic 生成的 512 档：HTTP %d", response.Code)
+	}
+	if response := web("", ""); response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), original) {
+		t.Errorf("不带 size 没有返回原图：HTTP %d，%d 字节", response.Code, response.Body.Len())
+	}
+
+	unchanged := web("?size=128", `"`+id+`-128"`)
+	if unchanged.Code != http.StatusNotModified || unchanged.Body.Len() != 0 {
+		t.Fatalf("匹配的标签得到 HTTP %d", unchanged.Code)
+	}
+	requireArtworkCacheHeaders(t, unchanged, id+"-128")
+
+	mustExec(t, f.app, `DELETE FROM release_artworks WHERE storage_key=$1`, id)
+	if err := artwork.NewStore(f.app.dataDirectory).Discard(t.Context(), f.app.database, id); err != nil {
+		t.Fatal(err)
+	}
+	requireAPIError(t, web("?size=128", `"`+id+`-128"`), http.StatusNotFound, "not_found")
+	if left, _ := filepath.Glob(filepath.Join(f.app.dataDirectory, "cache", "subsonic-art", "*", id+"-*")); len(left) != 0 {
+		t.Errorf("删除封面后留下了缩略图 %v", left)
+	}
+}
+
+// 退出登录后，浏览器手里的缩略图重新验证得到 401，近期确认过存在的封面也一样。
+func TestPostgreSQLArtworkThumbnailRevalidationNeedsASession(t *testing.T) {
+	application := newIntegrationTestApplication(t)
+	user := application.createUser(t, "user")
+	resourceID, data := seedArtwork(t, application)
+	get := func(ifNoneMatch string) *httptest.ResponseRecorder {
+		headers := map[string]string{}
+		if ifNoneMatch != "" {
+			headers["If-None-Match"] = ifNoneMatch
+		}
+		return application.request(t, http.MethodGet, "/api/v1/artworks/"+resourceID+"?size=512", nil, &user, headers)
+	}
+	etag := `"` + resourceID + `-512"`
+	// 原图小于这一档：返回原图的字节，校验值仍区分档位。
+	if response := get(""); response.Code != http.StatusOK || !bytes.Equal(response.Body.Bytes(), data) {
+		t.Fatalf("HTTP %d，%d 字节", response.Code, response.Body.Len())
+	}
+	if response := get(etag); response.Code != http.StatusNotModified {
+		t.Fatalf("登录时 HTTP %d", response.Code)
+	}
+	logout := application.request(t, http.MethodPost, "/api/v1/auth/logout", nil, &user, nil)
+	if logout.Code != http.StatusOK {
+		t.Fatalf("退出登录：HTTP %d %s", logout.Code, logout.Body)
+	}
+	requireAPIError(t, get(etag), http.StatusUnauthorized, "unauthorized")
+}
+
 func TestPostgreSQLArtworkServesFreshBytesWhenTheTagDiffers(t *testing.T) {
 	application := newIntegrationTestApplication(t)
 	user := application.createUser(t, "user")

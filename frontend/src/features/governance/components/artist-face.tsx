@@ -10,7 +10,7 @@ export function ArtistFace({ name, image, size = 44 }: { name: string; image: st
   const initial = [...name.trim()][0]?.toUpperCase() ?? "?";
   return (
     <span className={styles.face} style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }} aria-hidden="true">
-      {image === null || failed ? initial : <img src={artworkPath(image)} alt="" className={styles.image} loading="lazy" decoding="async" onError={() => setFailed(true)} />}
+      {image === null || failed ? initial : <img src={artworkPath(image, 128)} alt="" className={styles.image} loading="lazy" decoding="async" onError={() => setFailed(true)} />}
     </span>
   );
 }

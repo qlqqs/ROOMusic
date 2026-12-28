@@ -76,8 +76,10 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 - `id` 按前缀找资源：`al-` 专辑封面；`ar-` 艺人图，没有时回退到该艺人一张专辑的封面；`pl-` 本人歌单第一张有封面的组。找不到 → 70，客户端显示自己的占位图。
 - `size` 归到五档：0（原图，不缩放）、64、128、256、512、1024（大于 512 一律 1024）。
 - 缩放用 `golang.org/x/image/draw` 的 CatmullRom。输出 JPEG（质量 85），原图是带透明的 PNG 时输出 PNG。能读 JPEG、PNG、GIF、WebP。
-- 解码与缩放走 `platform/imagefit.Decode`：原图像素总数超过 4096×4096 时直接失败，不解码；全进程同一时刻只解码一张（名额 1，与资料库缩略图、封面校验与外部封面预览共用），等待名额时请求取消立即返回。单次峰值按最坏格式约 450 MiB，见该包注释的核算。
-- 缓存在 `<数据目录>/cache/subsonic-art/<资源ID>-<档位>.jpg|png`，先写临时文件再改名；同一键并发只缩放一次（singleflight）。资源 ID 由内容寻址，内容变了键就变，缓存不需要失效。
+- 解码与缩放走 `platform/imagefit.Decode`：原图像素总数超过 4096×4096 时直接失败，不解码；全进程按像素数分配名额，规则见[运行合同](./core0-runtime-contracts.md#图片解码名额)，等待名额时请求取消立即返回。
+- 分档、生成与缓存在 `catalog/artwork`（`Store.Thumbnail`），与网页封面接口共用：同一数据目录在进程内只有一个 `Store`，同一键并发只缩放一次（singleflight），发起的请求中途取消时其余等待者重新生成。
+- 缓存在 `<数据目录>/cache/subsonic-art/<资源 ID 前两位>/<资源 ID>-<档位>.jpg|png`，先写临时文件再改名。资源 ID 由内容寻址，内容变了键就变，缓存不需要失效。
+- 清理：`Store.Discard` 删原图时一并删掉各档缩略图。`Store.RunThumbnailSweep` 随目录后台维护运行，每天检查、每周清扫一次（上次完成时间是缓存目录里 `.swept` 的修改时间），删除原图已不存在的缩略图、崩溃留下的临时文件和根下旧的平铺文件；只看文件系统，不查库，停机时中断、下次重来。
 - 响应头：`ETag` 是 `<资源ID>-<档位>`，命中 `If-None-Match` 返回 304；`Cache-Control: private, max-age=31536000, immutable`。
 
 ### 4.4 点唱机 `jukeboxControl`
