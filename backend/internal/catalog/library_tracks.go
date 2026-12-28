@@ -14,6 +14,8 @@ const (
 type LibraryTrackParams struct {
 	Query, Sort    string
 	Page, PageSize int
+	// total 是不带筛选词时在打开快照之前从缓存取得的总数；为空时在快照内现算。
+	total *int64
 }
 
 type LibraryTrackPage struct {
@@ -37,7 +39,15 @@ type LibraryQueue struct {
 }
 
 // ListLibraryTracks 列出所有版本的在场曲目，搜索和分页共用同一份目录快照。
+// 不带筛选词时总数取自缓存，写入期间可能落后；播放队列按总数判断是否截断，仍在快照内现算。
 func (s *Store) ListLibraryTracks(ctx context.Context, params LibraryTrackParams) (LibraryTrackPage, error) {
+	if params.Query == "" {
+		total, err := s.PresentTrackCount(ctx)
+		if err != nil {
+			return LibraryTrackPage{}, err
+		}
+		params.total = &total
+	}
 	return s.libraryTrackPage(ctx, params, nil)
 }
 
@@ -75,7 +85,9 @@ func (s *Store) listLibraryTracks(ctx context.Context, params LibraryTrackParams
 	result := LibraryTrackPage{Items: []TrackSummary{}}
 	var plan searchPlan
 	var err error
-	if params.Query == "" {
+	if params.total != nil {
+		result.Total = *params.total
+	} else if params.Query == "" {
 		err = s.database.QueryRowContext(ctx, `SELECT count(*) FROM tracks WHERE source_status='present'`).Scan(&result.Total)
 	} else {
 		plan = newSearchPlan(params.Query, "tracks", state.SearchMode, generation)

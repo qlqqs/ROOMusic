@@ -65,6 +65,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
   重建失败记 Warn `event=catalog_browse_cache_rebuild_failed`，保留旧缓存，间隔后由仍在等待或之后到达的请求重试；停机时取消。首次构建由同时到达的请求共用，失败返回给这些请求。
 - **滞后**：目录写入期间列表的成员、顺序和总数最多滞后一个重建周期；条目摘要、评分和收藏始终现读，缓存之后已不可见的专辑和曲目略去。小曲库的测试写入后可以直接读取。
 - **连接**：先取缓存、再打开请求自己的只读快照。占着连接等重建，会在并发请求占满连接池时让重建拿不到连接。
+- **整库计数**：概览统计（`Store.CatalogStats`，按 `catalog+indexes`）与在场曲目数（`Store.PresentTrackCount`，按 `catalog`，扫描状态和网页歌曲页不带筛选词的总数共用）各占一份缓存，等待上限、重建间隔与失败处理同上。大曲库写入期间返回的数字最多滞后一个重建周期。
 - **同步曲目顺序**：`search3` 空查询的歌曲先列有搜索投影的（`search_title` 的 C 顺序、曲目 ID），再列没有投影的（曲目 ID）。每代缓存首次用到时生成；上一代用过的，重建时一并生成。同一代内各页一致，换代后接着翻的页可能与之前重叠或遗漏，由客户端下次同步补齐。
 
 ### 4.2 本人评分
@@ -115,7 +116,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `updatePlaylist` | `Execute` | `name` 改名，`songIndexToRemove`（按原顺序的零基下标）删除后再追加 `songIdToAdd`；改名与曲目变化合为一次 revision。`public`、`comment` 接受但忽略，歌单始终私有 |
 | `deletePlaylist` | `Execute` | 读取 `id`，缺失或为空返回 10，UUID 非法、别人的或不存在返回 70，系统歌单返回 50 |
 | `getLyricsBySongId` | `catalog.LoadTrackLyrics` | 返回 `lyricsList.structuredLyrics[]`：`lang`（`[lang:]`/`[la:]` 标签，没有时 `und`）、`synced`、`line[{start?, value}]`；纯文本行省略 `start`，同步首行的 0 毫秒保留；没有歌词时空列表 |
-| `getLyrics` | `catalog.MatchTrackForLyrics` | 按现有曲目搜索的顺序取标题与艺人规范化后完全一致的第一首，返回可显示行用换行连接的纯文本；匹配不上返回空 `lyrics` |
+| `getLyrics` | `catalog.MatchTrackForLyrics` | 按现有曲目搜索的顺序取标题与艺人规范化后完全一致的第一首，返回可显示行用换行连接的纯文本；匹配不上返回空 `lyrics`。先只查搜索的原值相同、去标点相同两层（`searchPlan.exactTiers`，走 md5 索引，匹配全部字段，等级与次序同完整搜索），没有结果再查完整的包含匹配；标题的搜索键不含标点时，同名曲目必在前两层，不再退回。给了标题时，SQL 先按去掉空格的 `search_title` 筛掉不可能同名的曲目 |
 
 歌单写入一律“读当前歌单 → 在内存里算出新曲目列表 → 带 revision 的命令”，修改类请求的幂等键由用户 ID 加命令内容（含 revision）算出。`revision_conflict` 时重读、重算一次，仍冲突返回 0，不留部分写入。
 
@@ -149,6 +150,6 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `getStarred`、`getAlbumList`、`search2` | 复用 ID3 版的查询与分页，外层换成 `starred`、`albumList`、`searchResult2`，专辑按目录子项输出。`star`/`unstar` 的 `id` 可以是曲目、专辑组或艺人的 UUID。 |
 | `getArtistInfo`、`getAlbumInfo` | 外层 `artistInfo`、`albumInfo`。前者接受艺人、专辑、曲目 ID，后者接受专辑或曲目 ID，换算到对应实体后与 ID3 版一致。 |
 | `getSongsByGenre` | 必填 `genre`；`count` 默认 10、上限 500，`offset` 默认 0，`musicFolderId` 只认 1。按代表发行的流派选在场曲目，顺序稳定；先用浏览缓存的曲目数算出这一页落在哪几个发行，只查这几个发行的曲序。返回 `songsByGenre.song`。 |
-| `getScanStatus`、`startScan` | `scanStatus.scanning` 表示是否在扫描，`count` 是在场曲目数。所有成员可读；只有管理员能触发，与网页端“扫描”是同一个手动增量扫描，正在扫描时返回当前状态；普通成员 50。 |
+| `getScanStatus`、`startScan` | `scanStatus.scanning` 表示是否在扫描，`count` 是在场曲目数，取自[浏览缓存](#411-浏览缓存)的计数；正在扫描时修订号一直变，另经 `shortcache` 合并成每 5 秒至多取一次。所有成员可读；只有管理员能触发，与网页端“扫描”是同一个手动增量扫描，正在扫描时返回当前状态；普通成员 50。 |
 
 协议依据：[indexBasedQueue](https://opensubsonic.netlify.app/docs/extensions/indexbasedqueue/)、[savePlayQueueByIndex](https://opensubsonic.netlify.app/docs/endpoints/saveplayqueuebyindex/)。

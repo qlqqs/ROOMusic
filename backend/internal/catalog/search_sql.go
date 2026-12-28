@@ -102,6 +102,14 @@ func (p searchPlan) countSQL(bounded bool, attention bool) string {
 	return `WITH ` + prefix + ` SELECT COUNT(*) FROM (` + candidates + `) counted`
 }
 
+// exactTiers 只保留原值相同与去标点相同两层。实体、等级和次序都与完整命中集合里的这两层一致，走 md5 索引定位。
+func (p searchPlan) exactTiers() searchPlan {
+	match := "(" + p.normalizedMatch(0) + " OR " + p.normalizedMatch(1) + ")"
+	p.hits = strings.ReplaceAll(p.hits, p.matchPredicate, match)
+	p.matchPredicate = match
+	return p
+}
+
 func (s *Store) countSearch(ctx context.Context, plan searchPlan, bounded bool) (int64, error) {
 	var total int64
 	err := s.database.QueryRowContext(ctx, plan.countSQL(bounded, false), plan.args...).Scan(&total)
