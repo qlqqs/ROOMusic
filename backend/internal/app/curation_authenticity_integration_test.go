@@ -84,8 +84,7 @@ func TestPostgreSQLCurationLocalRuleUpgradeQuiet(t *testing.T) {
 			got.Generation != before.Generation || got.Attempts != before.Attempts {
 			t.Errorf("第 %d 轮只应升级本地版本，之前 %+v，之后 %+v", round, before, got)
 		}
-		var progress metricProgress
-		getJSON(t, app, &admin, curationBase+"/progress", &progress)
+		progress := readMetricProgress(t, app)
 		if progress.Model.State != "idle" || progress.Model.Items.WaitingModel != 0 || progress.Model.Items.InProgress != 0 ||
 			!reflect.DeepEqual(metricCounters(t, mock), sourceCalls) || !reflect.DeepEqual(endpoint.usage(), modelCalls) {
 			t.Errorf("第 %d 轮产生外部工作，来源 %v -> %v，模型 %v -> %v，进度 %+v",

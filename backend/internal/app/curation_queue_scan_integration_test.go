@@ -137,6 +137,7 @@ func TestPostgreSQL整理安静窗口只发一次确认扫描(t *testing.T) {
 	requirePending := func(requests int) {
 		t.Helper()
 		var p curation.Progress
+		expireProgressCache(t, app, &admin)
 		getJSON(t, app, &admin, curationBase+"/progress", &p)
 		q := p.Queues[0]
 		if q.ID != "release" || q.Remaining != 1 || q.Ready != 0 ||

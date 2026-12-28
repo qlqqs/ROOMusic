@@ -257,6 +257,14 @@ type metricProgress struct {
 	Model curation.ModelProgress `json:"model"`
 }
 
+// readMetricProgress 直接读整理进度，不经过接口的缓存，轮询用。
+func readMetricProgress(t *testing.T, app *integrationTestApplication) metricProgress {
+	t.Helper()
+	snapshot, err := app.app.curation.ReadProgress(t.Context())
+	requireCurationOK(t, err)
+	return metricProgress{snapshot.Progress, snapshot.Model}
+}
+
 func metricDrain(t *testing.T, app *integrationTestApplication, admin *integrationTestUser, clock *programClock, endpoint *metricsModel, entry metricEntry) {
 	t.Helper()
 	if issue := metricDrainResult(t, app, admin, clock, endpoint, entry, false); issue != "" {
@@ -286,9 +294,7 @@ func metricDrainResult(t *testing.T, app *integrationTestApplication, admin *int
 		end := time.Now().Add(45 * time.Second)
 		var idleSince time.Time
 		for {
-			snapshot, err := app.app.curation.ReadProgress(t.Context())
-			requireCurationOK(t, err)
-			p = metricProgress{snapshot.Progress, snapshot.Model}
+			p = readMetricProgress(t, app)
 			if p.Model.State == "idle" && p.Model.Items.InProgress == 0 && p.Correction.InProgress == 0 {
 				// 巡检可能唤醒程序识别，等识别结果的艺人项要到下一轮才可领取。
 				if idleSince.IsZero() {
