@@ -13,13 +13,13 @@ export const DONE_CATEGORIES = ["reviewed", "ignored", "relaxed", "corrected"] a
 export type DoneCategory = (typeof DONE_CATEGORIES)[number];
 export type InboxView = "open" | "done";
 export const INBOX_ITEM_KINDS = ["release", "claim", "artist", "report"] as const;
-export const INBOX_SOURCE_STATES = ["unmatched", "conflict", "unidentified"] as const;
+export const INBOX_SOURCE_STATES = ["unmatched", "conflict", "query_error", "unidentified"] as const;
 export const INBOX_ARTWORK_STATES = ["artwork_unselected", "artwork_missing"] as const;
 
 const MAX_INBOX_PAGE_ITEMS = 100;
 const count = () => d.integer({ min: 0 });
 
-// 外部来源的状况：都没认出（unmatched）、分不出版本（conflict，candidates 是对得上的候选数）、线索不足没法查（unidentified）。
+// 外部来源的状况：都没认出（unmatched）、分不出版本（conflict，candidates 是对得上的候选数）、查询出错（query_error）、线索不足没法查（unidentified）。
 const openMarksDecoder = d.object({
   source: d.nullable(d.object({ state: d.oneOf(INBOX_SOURCE_STATES), candidates: count() })),
   fields: count(),

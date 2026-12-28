@@ -72,13 +72,14 @@ function QueryRow({ releases, block, redo }: { releases: CurationProgressDTO["re
   useMutationToast(retry, { key: "query-row", success: (result) => m.requeryQueued(result.data.count), failure: false });
   const all = useRequeryAllAction(block, retry.reset);
   const count = releases.recheckable ?? releases.unmatched + releases.conflict;
-  const extra = [releases.try_later > 0 ? m.tryLater(releases.try_later) : null, releases.query_error > 0 ? m.queryError(releases.query_error) : null].filter((part) => part !== null);
+  // 有冲突、查询出错都要人处理，点进待处理的外部来源；等待重试的会自己接着查。
+  const toInbox = (text: string) => <Link to="/inbox" search={{ category: "source" }}>{text}</Link>;
   const status =
-    releases.unmatched + releases.conflict + extra.length === 0 ? null : (
+    releases.unmatched + releases.conflict + releases.try_later + releases.query_error === 0 ? null : (
       <span>
-        {m.unmatchedCount(releases.unmatched)} ·{" "}
-        {releases.conflict > 0 ? <Link to="/inbox" search={{ category: "source" }}>{m.conflictCount(releases.conflict)}</Link> : m.conflictCount(0)}
-        {extra.length === 0 ? null : ` · ${extra.join(" · ")}`}
+        {m.unmatchedCount(releases.unmatched)} · {releases.conflict > 0 ? toInbox(m.conflictCount(releases.conflict)) : m.conflictCount(0)}
+        {releases.query_error > 0 ? <> · {toInbox(m.queryError(releases.query_error))}</> : null}
+        {releases.try_later > 0 ? ` · ${m.tryLater(releases.try_later)}` : null}
       </span>
     );
   return (

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -69,6 +70,9 @@ type matchRetry struct {
 	Source string       `json:"source"`
 	Reason string       `json:"reason"`
 	Pages  []SearchPage `json:"pages,omitempty"`
+	// 含义与 itemRetry 相同。
+	FailedAt *time.Time `json:"failed_at,omitempty"`
+	Since    *time.Time `json:"since,omitempty"`
 
 	RequestsUsed   int          `json:"requests_used,omitempty"`
 	Fingerprint    string       `json:"fingerprint,omitempty"`

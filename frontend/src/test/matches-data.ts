@@ -1,7 +1,7 @@
 import type { ReleaseGroupSummaryDTO } from "../features/catalog/api/decoders";
-import type { CorrectionPageDTO, MatchCandidateDTO, RelaxedMatchDTO, ReleaseMatchResultDTO, ReleaseMatchResultsDTO } from "../features/curation/api/decoders";
+import type { CorrectionPageDTO, IdentificationSourceDTO, MatchCandidateDTO, RelaxedMatchDTO, ReleaseMatchResultDTO, ReleaseMatchResultsDTO, UnresolvedDTO } from "../features/curation/api/decoders";
 import { albumGroup, releaseDetailOf, type CatalogData } from "./catalog-data";
-import { enableCuration, unmatchedResult, type CurationData } from "./curation-data";
+import { enableCuration, isOpenResult, unmatchedResult, type CurationData } from "./curation-data";
 
 const id = (index: number) => `00000000-0000-4000-8000-00000000${String(index).padStart(4, "0")}`;
 
@@ -95,7 +95,13 @@ export function seedMatches(curation: CurationData, catalog: CatalogData) {
   return { first, next, matching, corrected };
 }
 
-export const inboxPlugin = { id: "plugin:synthetic", name: "合成唱片档案", enabled: true, active: true, inactive_reason: null };
+/** 一个能识别专辑的来源；默认启用，没有“为什么还没有结论”。 */
+function identificationSource(id: string, name: string, patch: Partial<IdentificationSourceDTO> = {}): IdentificationSourceDTO {
+  return { id, name, enabled: true, active: true, inactive_reason: null, unresolved: null, ...patch };
+}
+
+const musicBrainz = identificationSource("musicbrainz", "MusicBrainz");
+export const inboxPlugin = identificationSource("plugin:synthetic", "合成唱片档案");
 // 与生产上的 iTunes 一致：按名搜索的候选没有碟数，有的连曲数也没有。
 export const inboxPluginCandidate = { external_id: "album:42", title: "档案馆版潮线", artist: "纸屿", source_url: "https://example.test/albums/42", disc_count: null, track_count: 10 };
 export const inboxPluginBareCandidate = { external_id: "album:43", title: "潮线（现场）", artist: "纸屿", source_url: "https://example.test/albums/43", disc_count: null, track_count: null };
@@ -112,15 +118,19 @@ export function matchedMusicBrainz(): ReleaseMatchResultDTO {
   };
 }
 
-/** 一张专辑在各来源的识别结论；来源列表是 MusicBrainz 加结论里出现的插件。 */
-export function matchResultsFixture(results: ReleaseMatchResultDTO[], recheckable = false): ReleaseMatchResultsDTO {
+/** 一次没有成功的查询：默认是 MusicBrainz 返回了无效的内容，第二天再试。 */
+export function failedLookup(patch: Partial<UnresolvedDTO> = {}): UnresolvedDTO {
+  return { state: "query_error", source: "musicbrainz", source_name: "MusicBrainz", reason: "invalid_response", failed_at: "2026-01-05T02:20:00Z", retry_at: "2026-01-06T02:20:00Z", ...patch };
+}
+
+/** 一张专辑在各来源的识别结论；来源列表是 MusicBrainz 加结论里出现的插件。unresolved 写 MusicBrainz 为什么还没有结论。 */
+export function matchResultsFixture(results: ReleaseMatchResultDTO[], recheckable = false, unresolved: UnresolvedDTO | null = null): ReleaseMatchResultsDTO {
   return {
     results, recheckable,
+    dismissible: results.some(isOpenResult) || unresolved?.state === "query_error",
     sources: [
-      { id: "musicbrainz", name: "MusicBrainz", enabled: true, active: true, inactive_reason: null },
-      ...results.filter((item) => item.source.startsWith("plugin:")).map((item) => ({
-        id: item.source, name: item.source_name ?? item.source, enabled: true, active: true, inactive_reason: null,
-      })),
+      { ...musicBrainz, unresolved },
+      ...results.filter((item) => item.source.startsWith("plugin:")).map((item) => identificationSource(item.source, item.source_name ?? item.source)),
     ],
   };
 }
@@ -128,10 +138,11 @@ export function matchResultsFixture(results: ReleaseMatchResultDTO[], recheckabl
 export function seedInboxSources(curation: CurationData, releaseId: string) {
   curation.matchResults.set(releaseId, {
     recheckable: true,
+    dismissible: true,
     sources: [
-      { id: "musicbrainz", name: "MusicBrainz", enabled: true, active: true, inactive_reason: null },
+      musicBrainz,
       inboxPlugin,
-      { id: "plugin:disabled", name: "停用唱片档案", enabled: false, active: false, inactive_reason: "source_disabled" },
+      identificationSource("plugin:disabled", "停用唱片档案", { enabled: false, active: false, inactive_reason: "source_disabled" }),
     ],
     results: [unmatchedResult("musicbrainz"), unmatchedResult(inboxPlugin.id)],
   });
@@ -142,16 +153,14 @@ export function seedInboxSources(curation: CurationData, releaseId: string) {
 }
 
 export function seedRemovedInboxSources(curation: CurationData, releaseId: string) {
-  const matched = { id: "plugin:removed-matched", name: "已删除的唱片档案", enabled: false, active: false, inactive_reason: "removed" };
+  const matched = identificationSource("plugin:removed-matched", "已删除的唱片档案", { enabled: false, active: false, inactive_reason: "removed" });
   const unmatched = { ...matched, id: "plugin:removed-unmatched", name: "已删除的失配来源" };
   const operationId = id(610);
   const remaining = {
-    sources: [
-      { id: "musicbrainz", name: "MusicBrainz", enabled: true, active: true, inactive_reason: null },
-      unmatched,
-    ],
+    sources: [musicBrainz, unmatched],
     results: [unmatchedResult(unmatched.id)],
     recheckable: true,
+    dismissible: true,
   };
   const retained: ReleaseMatchResultDTO = {
     ...unmatchedResult(matched.id),

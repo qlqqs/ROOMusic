@@ -105,7 +105,7 @@ func (w *Writer) ApplyArtistLink(ctx context.Context, gate *Sources, r ArtistLin
 }
 
 func (w *Writer) applyArtistLink(ctx context.Context, r ArtistLinkRequest, spec operations.Spec, p ArtistLinkPreview, item *PendingItem, finish func(context.Context, *sql.Tx, []string) error) (ArtistLinkApplied, error) {
-	res, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
+	res, err := w.runBatchOperation(ctx, spec, func(ctx context.Context, tx *sql.Tx, op string) (operations.Outcome, error) {
 		id, revision, err := lockEffectiveArtist(ctx, tx, r.ArtistID)
 		if err != nil {
 			return operations.Outcome{}, err

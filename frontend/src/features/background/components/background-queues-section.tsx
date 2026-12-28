@@ -1,5 +1,5 @@
 import { type Column, DataTable, QueryContent, SettingsGroup, Skeleton } from "../../../shared/ui";
-import { formatTime } from "../../../shared/lib/time";
+import { formatUpcomingTime } from "../../../shared/lib/time";
 import { messagesFor, useMessages } from "../../../shared/i18n";
 import type { BackgroundQueueDTO, BackgroundQueueId } from "../api/decoders";
 import { useBackgroundQueues } from "../hooks/use-background-queues";
@@ -73,8 +73,8 @@ export function queueStateText(queue: BackgroundQueueDTO): string {
     sonic_paused: m.statePaused,
     model_paused: m.modelPaused,
     daily_limit: m.dailyLimit,
-    rate_limited: m.rateLimited,
-    source_unavailable: m.sourceUnavailable,
+    rate_limited: m.rateLimited(queue.source_name),
+    source_unavailable: m.sourceUnavailable(queue.source_name),
     correction_rejections: m.stateAutoPaused,
     waiting_for_scan: m.waitingForScan,
     waiting_for_identification: m.waitingForIdentification,
@@ -94,7 +94,7 @@ export function queueStateText(queue: BackgroundQueueDTO): string {
   // 音频分析没有外部来源：source_off 表示这台服务器上的分析组件不可用。
   const audio = queue.id === "sonic" || queue.id === "loudness";
   const text = queue.reason === null || queue.reason === "other" ? byState[queue.state] : audio && queue.reason === "source_off" ? m.unavailable : byReason[queue.reason];
-  return queue.retry_at === null ? text : text + m.resumeAt(formatTime(queue.retry_at));
+  return queue.retry_at === null ? text : text + m.resumeAt(formatUpcomingTime(queue.retry_at));
 }
 
 /** 预计时间：不足 1 分钟、按分钟（不足 1 小时）、按小时（不足 48 小时）、按天；没有时留空。 */

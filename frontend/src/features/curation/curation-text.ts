@@ -1,12 +1,13 @@
 import type { FieldJSON } from "../catalog/api/decoders";
 import { displayValue, localGroupingText, sourceName } from "../governance";
-import { formatDateTime } from "../../shared/lib/time";
+import { formatDateTime, formatUpcomingTime } from "../../shared/lib/time";
 import type {
   CorrectionEntryDTO,
   CorrectionField,
   CorrectionSourceDTO,
   CurationQueueDTO,
   CurationSourceDTO,
+  IdentificationSourceDTO,
   MatchResultStatus,
   ModelPauseKind,
   ModelUnavailableReason,
@@ -14,6 +15,7 @@ import type {
   SourceCapability,
   SourceInactiveReason,
   SuppressionDTO,
+  UnresolvedDTO,
 } from "./api/decoders";
 import { messagesFor } from "../../shared/i18n";
 import { curationMessages } from "./messages";
@@ -59,6 +61,36 @@ const capabilityText: Record<SourceCapability, string> = {
 export function capabilitiesText({ capabilities }: Pick<CurationSourceDTO, "capabilities">): string {
   const m = messagesFor(curationMessages);
   return capabilities.length === 0 ? m.noCapabilities : capabilities.map((capability) => capabilityText[capability]).join(m.listJoin);
+}
+
+function unresolvedReasonText({ reason, source, source_name }: UnresolvedDTO, rowSource: string): string | null {
+  const m = messagesFor(curationMessages);
+  const name = source === rowSource ? null : source_name;
+  switch (reason) {
+    case "source_unavailable":
+      return m.reasonUnavailable(name);
+    case "request_failed":
+      return m.reasonRequestFailed(name);
+    case "rate_limited":
+      return m.reasonRateLimited(name);
+    case "invalid_response":
+      return m.reasonInvalidResponse(name);
+    case "invalid_query":
+      return m.reasonInvalidQuery(name);
+    case "fingerprint_failed":
+      return m.reasonFingerprint;
+    case "internal_error":
+      return m.reasonInternal;
+    default:
+      return null;
+  }
+}
+
+/** 一个来源为什么还没有结论，如“无法连接 · 明天 10:20 重试”；出错的是别的来源（识别 MusicBrainz 时的 AcoustID）时写出它的名字。没有原因和时间（线索不足）时是空串。 */
+export function unresolvedText({ id, unresolved }: IdentificationSourceDTO): string {
+  if (unresolved === null) return "";
+  const retry = unresolved.retry_at === null ? null : messagesFor(curationMessages).retryAt(formatUpcomingTime(unresolved.retry_at));
+  return [unresolvedReasonText(unresolved, id), retry].filter((part) => part !== null).join(" · ");
 }
 
 /**

@@ -56,6 +56,9 @@ func TestAdminQueuesExternalMatchRejectionGuidance(t *testing.T) {
 		{"查询超时或来源报错", []string{"核查没能完成", "保留待处理"}},
 		{"已有 MusicBrainz 发行组编号", []string{"get_music_metadata", "next_offset", "fetched_at", "说明还缺哪份资料", "等用户要求重查"}},
 		{"忽略冲突时", []string{"`source`", "`snapshot_id`", "专辑名、艺人、曲序", "理由"}},
+		{"用 `api_list_inbox`", []string{"category=source", "`open.source.state`", "`query_error`", "api_get_match_results", "`unresolved`", "`retry_at`"}},
+		{"先用 `api_recheck_release`", []string{"重新查询", "后台写回"}},
+		{"仍然出错时", []string{"match_release_external", "api_dismiss_match_conflict", "`scope=release`", "整张专辑"}},
 		{"用 `api_list_unmatched`", []string{"查完仍没找到就提议忽略", "file_digest", "snapshot_id", "具体理由"}},
 		{"规则未通过", []string{"直接点名", "本地资料无需修改"}},
 		{"严格区分版本", []string{"锁定具体版本", "分不清具体版本，就提议忽略"}},
@@ -108,6 +111,7 @@ func TestAdminQueuesToolReferences(t *testing.T) {
 		"summary", "same_external", "identity", "resolve_artist_identity", "verify_artist_credit", "verify_artist_merge",
 		"unidentified", "correction_shelved", "inferred_value", "album_artist_track_roster", "pending_item_id",
 		"artwork_unselected", "artwork_missing", "root_id", "path", "revision", "provider", "coverartarchive", "kind", "release", "release_group", "album",
+		"sources", "unresolved", "query_error", "source_name", "failed_at", "retry_at", "file_digest",
 	}
 	inlineName := regexp.MustCompile("`([a-z][a-z0-9]*(?:_[a-z0-9]+)*)`")
 	for _, match := range inlineName.FindAllStringSubmatch(content, -1) {

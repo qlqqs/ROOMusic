@@ -3,14 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeReleaseDetail, type ReleaseGroupSummaryDTO } from "../features/catalog/api/decoders";
 import type { ReleaseMatchResultDTO } from "../features/curation/api/decoders";
-import { formatDateTime } from "../shared/lib/time";
+import { formatDateTime, formatUpcomingTime } from "../shared/lib/time";
 import { sampleBody } from "../test/api-samples";
 import { albumGroup, albumGroups, catalogDataOf, groupDetailOf, mediaOf, releaseDetailOf, releaseEvidenceOf, releaseVersions, seedEvidenceComparison } from "../test/catalog-data";
 import { curationDataOf, unmatchedResult } from "../test/curation-data";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
 import { jsonResponse, sampleResponse } from "../test/http";
-import { matchedMusicBrainz, matchResultsFixture, seedMatches } from "../test/matches-data";
+import { failedLookup, matchedMusicBrainz, matchResultsFixture, seedMatches } from "../test/matches-data";
 import { renderApp } from "../test/render-app";
 
 /** 双碟三首曲目的专辑：详情按摘要合成，两张介质各 2 首与 1 首，总时长 344 秒（5:44）。 */
@@ -1017,6 +1017,38 @@ describe("专辑详情：外部识别", () => {
 
     await user.click(await screen.findByText("外部识别"));
     expect(screen.getByRole("button", { name: "重新查询" })).toHaveProperty("disabled", false);
+  });
+
+  it("还没有结论的来源写明状态、原因和下次时间，“重新查询”只在它这一行", async () => {
+    const album = symphonies();
+    const { api } = setup({ groups: [album] });
+    const failed = failedLookup({ source: "acoustid", source_name: "AcoustID" });
+    const plugin: ReleaseMatchResultDTO = { ...unmatchedResult("plugin:synthetic"), source_name: "合成唱片档案" };
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([plugin], true, failed)));
+    const user = userEvent.setup();
+    renderApp({ path: `/albums/${album.id}` });
+
+    const title = await screen.findByText("外部识别");
+    expect(screen.getByText("（MusicBrainz 查询出错，合成唱片档案 未匹配）")).toBeTruthy();
+    await user.click(title);
+    const row = (await screen.findByText("查询出错")).closest("li");
+    if (row === null) throw new Error("缺少查询出错的来源行");
+    expect(within(row).getByText("MusicBrainz")).toBeTruthy();
+    expect(within(row).getByText(`AcoustID 返回的内容无效 · ${formatUpcomingTime(failed.retry_at ?? "")} 重试`)).toBeTruthy();
+    expect(within(row).getByText(formatDateTime(failed.failed_at ?? ""))).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "重新查询" })).toEqual([within(row).getByRole("button", { name: "重新查询" })]);
+  });
+
+  it("重新查询出错时，已匹配的来源仍写对应的发行", async () => {
+    const album = symphonies();
+    const { api } = setup({ groups: [album] });
+    api.on("GET", matchPath(album.representative.id), () => jsonResponse(200, matchResultsFixture([matchedMusicBrainz()], true, failedLookup())));
+    const user = userEvent.setup();
+    renderApp({ path: `/albums/${album.id}` });
+
+    await user.click(await screen.findByText("外部识别"));
+    expect(await screen.findByRole("link", { name: /Album A.*MusicBrainz/ })).toBeTruthy();
+    expect(screen.queryByText("查询出错")).toBeNull();
   });
 
   it("采用按钮在曲名对照行里，专辑标题的不可采用写法没有按钮", async () => {

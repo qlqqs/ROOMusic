@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatTime } from "../../../shared/lib/time";
+import { formatUpcomingTime } from "../../../shared/lib/time";
 import type { BackgroundQueueDTO } from "../api/decoders";
 import { queueStateText } from "./background-queues-section";
 
@@ -24,7 +24,7 @@ const cases = [
   ["local", "paused", "model_paused", "模型已暂停"],
   ["correction", "paused", "daily_limit", "已到每日上限"],
   ["lyrics", "paused", "rate_limited", "来源限流"],
-  ["artwork", "paused", "source_unavailable", "来源暂时无法连接"],
+  ["artwork", "paused", "source_unavailable", "无法连接来源"],
   ["lyrics", "paused", "other", "已暂停"],
   ["correction", "auto_paused", "correction_rejections", "已自动暂停"],
   ["release", "waiting", "waiting_for_scan", "等扫描结束"],
@@ -35,12 +35,19 @@ const cases = [
 
 describe("队列状态", () => {
   it.each(cases)("%s 的 %s / %s 显示 %s", (id, state, reason, expected) => {
-    expect(queueStateText({ id, state, reason, remaining: 1, eta_seconds: null, retry_at: null })).toBe(expected);
+    expect(queueStateText({ id, state, reason, source_name: null, remaining: 1, eta_seconds: null, retry_at: null })).toBe(expected);
+  });
+
+  it.each([
+    ["rate_limited", "MusicBrainz", "MusicBrainz 限流"],
+    ["source_unavailable", "合成唱片档案", "无法连接 合成唱片档案"],
+  ] as const)("%s 时写出是哪个来源：%s", (reason, name, expected) => {
+    expect(queueStateText({ id: "release", state: "waiting", reason, source_name: name, remaining: 1, eta_seconds: null, retry_at: null })).toBe(expected);
   });
 
   it("恢复时间附在具体原因后", () => {
     const retryAt = "2026-01-05T08:30:00Z";
-    const text = queueStateText({ id: "lyrics", state: "paused", reason: "rate_limited", remaining: 1, eta_seconds: null, retry_at: retryAt });
-    expect(text).toBe("来源限流 · " + formatTime(retryAt) + " 继续");
+    const text = queueStateText({ id: "lyrics", state: "paused", reason: "rate_limited", source_name: "LRCLIB", remaining: 1, eta_seconds: null, retry_at: retryAt });
+    expect(text).toBe(`LRCLIB 限流 · ${formatUpcomingTime(retryAt)} 继续`);
   });
 });

@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +23,10 @@ var errWaitingForPrints = errors.New("等待抽样曲目的声纹")
 type queueAttempt struct {
 	item   queueItem
 	worker *Worker
+	// ownFault 是资料科目上次已经算到本项头上的来源。
+	ownFault string
+	// sourceDown 记本次已经核对过、确认是来源问题的暂停，同一个窗口不再核对。
+	sourceDown map[string]time.Time
 }
 
 type attemptKey struct{}
@@ -71,6 +77,7 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 			previousScan = previous.Scan
 			if marker.ManualRequest.Time.After(previous.ManualRequest.Time) {
 				clear(w.candidates)
+				w.forgetBackfills()
 			}
 			w.marker.ManualRequest = marker.ManualRequest
 			previous.ManualRequest = marker.ManualRequest
@@ -78,6 +85,9 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 			full = full || previous != marker
 		}
 		scan := previousScan != marker.Scan
+		if scan {
+			w.forgetBackfills()
+		}
 		if !full && scan {
 			err = w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM scan_runs
  WHERE finished_at>coalesce($1,'-infinity'::timestamptz) AND finished_at<=$2 AND (
@@ -114,6 +124,22 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 		}
 		w.marker = &marker
 	}
+}
+
+// refreshLocal 登记变化后马上复核受影响的旧修正，不等识别队列走完；没核对过的修正不能领取，也不显示。
+func (w *Worker) refreshLocal(ctx context.Context) error {
+	if err := w.refreshChangedInRound(ctx); err != nil {
+		return err
+	}
+	if err := retryProjection(ctx, w.writer.ReverifyCorrections); err != nil {
+		return err
+	}
+	changed := w.writer.TakeReleaseProjection()
+	if len(changed) == 0 {
+		return nil
+	}
+	w.writer.QueueReleaseProjection(changed)
+	return w.refreshChangedInRound(ctx)
 }
 
 func (w *Worker) refreshLocalScopeKeys(ctx context.Context) error {
@@ -159,6 +185,7 @@ func (w *Worker) Run(ctx context.Context) {
 			err = w.refreshChanged(ctx)
 		}
 		if err == nil {
+			// 取项前还会复核；这里先做一遍，名字错字复核才能排在修正复核之后。
 			err = w.writer.ReverifyCorrections(ctx)
 		}
 		if err == nil {
@@ -178,8 +205,10 @@ func (w *Worker) Run(ctx context.Context) {
 			err = w.writer.AdvanceReleaseMergeQueues(ctx, resourceRuleVersion)
 		}
 		if err == nil && w.opts.RefreshMatchNames != nil && !w.opts.Now().Before(nextNamePass) {
-			nameCursor, err = w.backfillMatchNames(ctx, nameCursor)
-			if err == nil && nameCursor == "" {
+			var finished bool
+			nameCursor, finished, err = w.backfillMatchNames(ctx, nameCursor)
+			if finished {
+				nameCursor = ""
 				nextNamePass = w.opts.Now().Add(w.opts.FullPassInterval)
 			}
 		}
@@ -217,8 +246,9 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 	results := make(chan queueResult, len(kinds))
 	busy := make(map[string]bool)
 	parked := make(map[string]bool)
-	// 发行回填保留已有匹配结论，同一来源恢复前先处理其他发行。
-	deferredReleases := make(map[string][]string)
+	// 每个未恢复的来源同一时刻只由一个科目试探。
+	probing := make(map[string]string)
+	var lastUnrecovered, lastExpired []string
 	nextPoll := time.Now().Add(w.opts.PollInterval)
 	poll := time.NewTimer(w.opts.PollInterval)
 	defer poll.Stop()
@@ -228,39 +258,48 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 		if err != nil {
 			return err
 		}
-		if err := w.refreshChangedInRound(round); err != nil {
+		if err := w.refreshLocal(round); err != nil {
+			return err
+		}
+		paused, err := w.pausedQueues(ctx)
+		if err != nil {
 			return err
 		}
 		if ids := w.policy.RecoveredSources(); len(ids) > 0 {
-			delete(w.candidates, "release")
-			delete(w.candidates, "plugin_release")
-			for _, id := range ids {
-				delete(deferredReleases, id)
-			}
-			if _, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE subject IN ('release','plugin_release') AND status='try_later'
-                AND result->'retry'->>'kind'='source' AND result->'retry'->>'source'=ANY($2::text[]) AND next_attempt_at>$1`, w.opts.Now(), ids); err != nil {
+			clear(w.candidates)
+			if err := w.wakeSourceWaits(ctx, ids); err != nil {
 				return err
 			}
+		}
+		unrecovered, expired := w.policy.Unrecovered()
+		if !slices.Equal(unrecovered, lastUnrecovered) || !slices.Equal(expired, lastExpired) {
+			// 来源断开、恢复或窗口到期会改变各科目能取的项，例如 MusicBrainz 断开时先放行插件识别。
+			w.forgetEmptyQueues(subjects...)
+			lastUnrecovered, lastExpired = unrecovered, expired
 		}
 		for _, subject := range kinds {
 			cached, checked := w.candidates[subject]
 			if busy[subject] || parked[subject] || checked && cached == nil {
 				continue
 			}
-			if subject != "release" && subject != "fingerprint" && w.cooling(subject) {
-				continue
+			var item queueItem
+			var found bool
+			var err error
+			// 识别有不联网也能完成的工作，来源全部暂停时仍照常领取。
+			if subject == "release" || paused[subject] == nil {
+				item, found, err = w.nextQueueItem(ctx, subject)
 			}
-			var excluded []string
-			if subject == "release" {
-				for source, ids := range deferredReleases {
-					if w.policy.Pause(source) == nil {
-						delete(deferredReleases, source)
-					} else {
-						excluded = append(excluded, ids...)
-					}
+			for _, source := range expired {
+				if err != nil || found {
+					break
+				}
+				if probing[source] != "" {
+					continue
+				}
+				if item, found, err = w.probeItem(ctx, subject, source); found {
+					probing[source] = subject
 				}
 			}
-			item, found, err := w.nextQueueItem(ctx, subject, excluded...)
 			if err != nil {
 				return err
 			}
@@ -269,7 +308,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 				continue
 			}
 			busy[subject] = true
-			w.setQueueState(subject, "running", "", nil)
+			w.setQueueState(subject, "running", "")
 			workers.Add(1)
 			go func() {
 				defer workers.Done()
@@ -306,6 +345,13 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 		case result := <-results:
 			item, err := result.item, result.err
 			delete(busy, item.Subject)
+			for source, subject := range probing {
+				if subject == item.Subject {
+					// 试探可能没有真正访问来源，让其他科目也能接着试。
+					delete(probing, source)
+					w.forgetEmptyQueues(subjects...)
+				}
+			}
 			// 新生成的依赖可以唤醒先前为空的科目，已有候选页继续按序消费。
 			switch item.Subject {
 			case "release", "plugin_release":
@@ -318,25 +364,31 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 			var pause *sources.QueuePause
 			switch {
 			case errors.As(err, &pause):
-				if item.Subject == "release" {
-					deferredReleases[pause.Source] = append(deferredReleases[pause.Source], item.TargetID)
-				}
-				w.setQueueState(item.Subject, "paused", pause.Reason, pause)
+				w.setQueueState(item.Subject, "paused", pause.Reason)
 			case failureCode(err) == "source_disabled" || failureCode(err) == "not_found":
 				parked[item.Subject] = true
-				w.setQueueState(item.Subject, "paused", "source_disabled", nil)
+				w.setQueueState(item.Subject, "paused", "source_disabled")
 			case errors.Is(err, errAlbumWaiting):
 				// 等重试的原因与时刻由 QueueProgress 从库里读。
-				w.setQueueState(item.Subject, "idle", "", nil)
+				w.setQueueState(item.Subject, "idle", "")
 			case errors.Is(err, errWaitingForPrints):
-				w.setQueueState(item.Subject, "idle", "waiting_for_fingerprint", nil)
+				w.setQueueState(item.Subject, "idle", "waiting_for_fingerprint")
 			case errors.Is(err, errQueueUnchanged):
 				if err = w.acknowledgeQueueItem(ctx, item); err != nil {
 					return err
 				}
-				w.setQueueState(item.Subject, "idle", "", nil)
+				dropped, err := w.dropIdleRetry(ctx, item)
+				if err != nil {
+					return err
+				}
+				if dropped {
+					if err = w.refreshItem(round, item); err != nil {
+						return err
+					}
+				}
+				w.setQueueState(item.Subject, "idle", "")
 			case errors.Is(err, errReleaseChanged) || retrySnapshot(err):
-				w.setQueueState(item.Subject, "idle", "", nil)
+				w.setQueueState(item.Subject, "idle", "")
 				if err = w.refreshItem(round, item); err != nil {
 					return err
 				}
@@ -350,7 +402,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 					return err
 				}
 				w.recordQueueEvent(item.Subject, false)
-				w.setQueueState(item.Subject, "idle", "", nil)
+				w.setQueueState(item.Subject, "idle", "")
 			}
 		}
 	}
@@ -418,6 +470,7 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 			return err
 		}
 		state := states[item.TargetID]
+		a.ownFault = savedOwnFault(state)
 		if err := w.processArtistMedia(ctx, rows[0], providers, state); err != nil {
 			return err
 		}
@@ -468,6 +521,7 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 			return err
 		}
 		previous = m[item.TargetID].UpdatedAt
+		a.ownFault = savedOwnFault(m[item.TargetID])
 		if item.Subject == "lyrics" {
 			states.lyrics = m
 		} else if item.Subject == "album_description" {
@@ -498,17 +552,32 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 	return w.checkItemCompletion(ctx, item, previous)
 }
 
-// 保留真正失败的上游，媒体回退成功时不阻塞其它项。
+// wakeSourceWaits 让等这些来源的行全部到期，包括到期重试时碰上来源断开、仍停在查询出错的。
+func (w *Worker) wakeSourceWaits(ctx context.Context, ids []string) error {
+	now := w.opts.Now()
+	if _, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE status='try_later'
+ AND result->'retry'->>'kind'='source' AND result->'retry'->>'source'=ANY($2::text[]) AND next_attempt_at>$1`, now, ids); err != nil {
+		return err
+	}
+	_, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE next_attempt_at>$1 AND (
+ subject='release' AND status='query_error' AND result->'retry'->>'kind'='source' AND result->'retry'->>'source'=ANY($2::text[])
+ OR subject='plugin_release' AND status IN ('query_error','conflict') AND EXISTS (SELECT FROM unnest($2::text[]) source(id)
+ WHERE result->'plugins'->source.id->>'status'='query_error' AND result->'plugins'->source.id->'retry'->>'kind'='source'))`, now, ids)
+	return err
+}
+
+// 保留真正失败的上游，媒体回退成功时不阻塞其它项。插件超时可能是上游慢，也可能只是本项的数据，与来源不可用走同一个判断。
 func sourceFailure(ctx context.Context, id string, err error) error {
 	a := currentAttempt(ctx)
-	if a == nil || !curation.IsSourceUnavailable(err) {
+	timeout := strings.HasPrefix(id, "plugin:") && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
+	if a == nil || !timeout && !curation.IsSourceUnavailable(err) {
 		return err
 	}
 	var pause *sources.QueuePause
 	if errors.As(err, &pause) {
 		return pause
 	}
-	return a.worker.policy.Unavailable(id)
+	return a.worker.policy.Unavailable(ctx, id)
 }
 
 // 没有可执行的回填或待定项正被模型占用时，等下一次输入变化再盘点。
@@ -540,7 +609,7 @@ func retrySnapshot(err error) bool {
 
 func (w *Worker) restorePauses(ctx context.Context) error {
 	rows, err := w.db.QueryContext(ctx, `SELECT DISTINCT ON (result->'retry'->>'source') result->'retry'->>'source', result->'retry'->>'reason', next_attempt_at
-       FROM curation_work_states WHERE subject IN ('release','plugin_release') AND status='try_later' AND result->'retry'->>'kind'='source' AND next_attempt_at>$1
+       FROM curation_work_states WHERE status='try_later' AND result->'retry'->>'kind'='source' AND next_attempt_at>$1
        ORDER BY result->'retry'->>'source',next_attempt_at DESC`, w.opts.Now())
 	if err != nil {
 		return err

@@ -169,7 +169,7 @@ func (w *Writer) writeLocalGrouping(ctx context.Context, s localSubmission, a lo
 		return err
 	}
 	spec.Origin.Mode = "local_cleanup"
-	_, err = operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
+	_, err = w.runBatchOperation(ctx, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
 		var out operations.Outcome
 		lock, err := governance.LockAutoRelease(ctx, tx, s.item.TargetID)
 		if err != nil {

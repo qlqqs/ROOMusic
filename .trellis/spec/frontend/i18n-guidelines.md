@@ -30,6 +30,7 @@
 - 数字、字节、相对时间、口语时长都用 `shared/lib`（`formatCount`、`formatBytes`、`formatRelativeTime`、`formatSpokenDuration`），它们按当前语言输出。
 - 需要自己建 Intl 对象时用 `perLocale((locale) => new Intl.X(locale, …))`，排序用 `textCollator()`，地区名用 `regionNames()`。不要写死 `"zh-CN"`。
 - `formatDateTime` / `formatDate` 两种语言都写 `YYYY-MM-DD HH:mm`，不随语言变。
+- 将来的时刻（下次重试、恢复时间）用 `formatUpcomingTime`：当天只写时分，第二天写“明天 10:20”，再往后写日期和时间。
 
 ## 英文写法
 

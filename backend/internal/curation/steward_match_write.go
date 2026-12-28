@@ -125,14 +125,14 @@ func isolatedMatchStep(apply operations.Executor) operations.Executor {
 	}
 }
 
-func (w *Writer) runMatchOperation(ctx context.Context, spec operations.Spec, execute operations.Executor) (operations.Result, error) {
+func (w *Writer) runMatchOperation(ctx context.Context, spec operations.Spec, execute operations.Executor, artists ...string) (operations.Result, error) {
 	if w.artistReleaseTx != nil {
 		result, _, err := operations.RunInTx(ctx, w.artistReleaseTx, spec, execute)
 		return result, err
 	}
 	scope := w.matchTransaction
 	if scope == nil {
-		return operations.Run(ctx, w.db, spec, execute)
+		return w.runBatchOperation(ctx, spec, execute, artists...)
 	}
 	entry := scope.origin
 	if spec.Origin != nil {

@@ -71,20 +71,38 @@ func artistMediaReject() Endpoint {
 	label := i18n.T("拒绝艺人素材", "Reject artist content")
 	e := endpoint("POST artists/{id}/media/reject", "reject_artist_media", label, artistsPage, write, revision,
 		required("field", stringEnum(apicontract.ArtistMediaFields()...)), optional("lang", string(descriptionLang.schema)))
+	return e.anyOf(fmt.Sprintf(`[
+ {"properties":{"field":%s},"required":["lang"]},
+ {"properties":{"field":%s,"id":{},"expected_revision":{}},"additionalProperties":false}
+ ]`, stringEnum(apicontract.ArtistMediaBio), stringEnum(apicontract.ArtistMediaImage))).action(label, "reject").on("artist", "id")
+}
+
+// 整张发行的忽略只带理由；针对单个来源时要写明来源，并带上所依据结论的快照编号或文件摘要。
+func matchDismissal() Endpoint {
+	e := endpoint("POST admin/curation/releases/{id}/match-dismissal", "dismiss_match_conflict",
+		i18n.T("确认发行不对应外部来源并记录理由。scope=release 对整张发行的全部来源生效，含查询出错的来源，只传理由；省略 scope 时传 source，冲突传快照编号，未匹配传文件摘要和已有快照编号",
+			"Record why a release has no external match. Use scope=release with only a reason to cover every source, including failed lookups; without scope, pass source plus the snapshot ID for a conflict, or the file digest and any snapshot ID for an unmatched release"),
+		inboxPage, reversible, optional("scope", stringEnum(apicontract.DismissRelease)), optional("source", stringEnum(apicontract.MusicBrainz)),
+		optional("snapshot_id", text), optional("file_digest", text), required("reason", `{"type":"string","minLength":1,"maxLength":1000}`))
+	return e.anyOf(`[
+ {"properties":{"id":{},"scope":{},"reason":{}},"required":["scope"],"additionalProperties":false},
+ {"properties":{"id":{},"source":{},"snapshot_id":{},"file_digest":{},"reason":{}},"required":["source"],"additionalProperties":false}
+ ]`).action(i18n.T("不匹配外部源", "Dismiss external match"), "dismiss").on("release", "id")
+}
+
+// anyOf 限定参数只能取给定的几种组合。
+func (e Endpoint) anyOf(branches string) Endpoint {
 	var schema map[string]json.RawMessage
 	if err := json.Unmarshal(e.Input, &schema); err != nil {
 		panic(err)
 	}
-	schema["anyOf"] = json.RawMessage(fmt.Sprintf(`[
- {"properties":{"field":%s},"required":["lang"]},
- {"properties":{"field":%s,"id":{},"expected_revision":{}},"additionalProperties":false}
- ]`, stringEnum(apicontract.ArtistMediaBio), stringEnum(apicontract.ArtistMediaImage)))
+	schema["anyOf"] = json.RawMessage(branches)
 	input, err := json.Marshal(schema)
 	if err != nil {
 		panic(err)
 	}
 	e.Input = input
-	return e.action(label, "reject").on("artist", "id")
+	return e
 }
 
 func stringEnum(values ...string) string {
@@ -121,7 +139,7 @@ var Endpoints = []Endpoint{
 	endpoint("GET admin/curation/conflicts", "list_conflicts", i18n.T("分页列出有冲突的发行、版本线索及候选简表，按快照和候选编号读取曲表", "List conflicting releases, edition clues and match candidates"), inboxPage, read, pageNumber, pageSize, optional("category", stringEnum(apicontract.ConflictCategories()...)), optional("state", stringEnum(apicontract.ConflictStates()...))).redact("items.*.directory", "items.*.dismissal.by.user"),
 	endpoint("GET admin/curation/releases/{id}/plugin-candidates", "plugin_candidates", i18n.T("按专辑名和艺人查询启用插件的候选，与本地碟数、曲数对照", "Find plugin candidates by album and artist and compare disc and track counts"), inboxPage, read, required("source", `{"type":"string","minLength":10,"maxLength":47}`), optional("title", text), optional("artist", text)),
 	endpoint("GET admin/curation/unmatched", "list_unmatched", i18n.T("列出未匹配的发行、本地版本信息及查询经过", "List unmatched releases, edition details and previous searches"), inboxPage, read, pageNumber, pageSize, optional("state", stringEnum(apicontract.ConflictStates()...))).redact("items.*.directory", "items.*.dismissal.by.user"),
-	endpoint("POST admin/curation/releases/{id}/match-dismissal", "dismiss_match_conflict", i18n.T("确认发行不对应外部来源并记录理由，冲突传快照编号，未匹配传文件摘要和已有快照编号", "Record why a release has no external match"), inboxPage, reversible, required("source", stringEnum(apicontract.MusicBrainz)), optional("snapshot_id", text), optional("file_digest", text), required("reason", `{"type":"string","minLength":1,"maxLength":1000}`)).action(i18n.T("不匹配外部源", "Dismiss external match"), "dismiss").on("release", "id"),
+	matchDismissal(),
 	endpoint("POST admin/curation/releases/{id}/match-selection", "select_match", i18n.T("选择外部匹配冲突的候选版本", "Select a candidate edition to resolve a match conflict"), inboxPage, write, required("source", stringEnum(apicontract.MusicBrainz)), required("snapshot_id", text), required("external_id", text)).redact("selection.by.user", "dismissal.by.user").action(i18n.T("选定匹配版本", "Select matching release"), "select").on("release", "id"),
 	endpoint("GET admin/curation/relaxed-matches/counts", "count_relaxed_matches", i18n.T("统计放宽匹配的发行", "Count releases matched using relaxed criteria"), inboxPage, read),
 	endpoint("GET admin/curation/relaxed-matches", "list_relaxed_matches", i18n.T("列出放宽匹配的发行", "List releases matched using relaxed criteria"), inboxPage, read, pageNumber, pageSize, optional("release_id", text), optional("scope", stringEnum(append(apicontract.RelaxedMatchScopes(), "")...))),

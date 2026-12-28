@@ -15,6 +15,26 @@ const (
 
 func ConflictStates() []string { return []string{ConflictOpen, ConflictDismissed} }
 
+// 来源还没有识别结论时的状态：查询出错（已停下，每天再试一次）、等待重试、本地线索不足。
+const (
+	UnresolvedQueryError   = "query_error"
+	UnresolvedTryLater     = "try_later"
+	UnresolvedUnidentified = "unidentified"
+)
+
+func UnresolvedStates() []string {
+	return []string{UnresolvedQueryError, UnresolvedTryLater, UnresolvedUnidentified}
+}
+
+// UnresolvedReasons 是查询失败的原因，由识别队列写入 retry.reason。source_unavailable 表示来源本身连不上，
+// request_failed 表示来源对别的请求正常，只有这张发行的请求一直失败。
+func UnresolvedReasons() []string {
+	return []string{"source_unavailable", "request_failed", "rate_limited", "invalid_response", "invalid_query", "fingerprint_failed", "internal_error"}
+}
+
+// DismissRelease 是忽略范围：确认整张发行与所有外部来源都不匹配。省略范围时只针对一个来源的当前结论。
+const DismissRelease = "release"
+
 const (
 	RequeryAll       = "all"
 	RequeryUnsettled = "unsettled"

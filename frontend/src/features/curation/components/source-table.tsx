@@ -1,11 +1,12 @@
-import { Check, CircleAlert, CircleCheck, EyeOff, Globe, Link2, Search, SearchX, Undo2 } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, CloudAlert, EyeOff, Globe, Hourglass, Link2, type LucideIcon, Search, SearchX, Undo2 } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { isUuid } from "../../../shared/lib/ids";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, FailureNotice, Skeleton, TextField, ToastButton, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import { type IdentificationSourceDTO, type MatchCandidateDTO, type ReleaseMatchResultDTO, type ReleaseMatchResultsDTO, SOURCE_INACTIVE_REASONS } from "../api/decoders";
-import { matchConflictText, sourceInactiveText } from "../curation-text";
+import { matchConflictText, sourceInactiveText, unresolvedText } from "../curation-text";
 import { useDismissReleaseSources, useExternalMatch, usePluginCandidates, useSelectMatchCandidate, useUndoDismissal } from "../hooks/use-match-decisions";
+import { type IdentificationState, identificationStateOf, identificationStateText, resultOf, sourcesVerdict, type SourcesVerdict } from "../identification-state";
 import { UndoOperationButton } from "../../governance";
 import { DismissForm } from "./dismiss-form";
 import styles from "./source-table.module.css";
@@ -17,44 +18,39 @@ const TOAST_KEY = "release-sources";
 type SourceTableProps = {
   releaseId: string;
   data: ReleaseMatchResultsDTO;
-  /** MusicBrainz 线索不足、没法查（问题里的“无法识别”）：MB 那一行写成这个状态。 */
-  unidentified: boolean;
   refresh: () => void;
   /** 成功提示里“撤销”之后的“下一项”。 */
   next?: ReactNode;
 };
 
-type RowState = "matched" | "unmatched" | "conflict" | "dismissed" | "unidentified" | "pending" | "off";
+const stateIcons: Record<Exclude<IdentificationState, "off">, LucideIcon> = {
+  matched: CircleCheck,
+  conflict: CircleAlert,
+  dismissed: EyeOff,
+  query_error: CloudAlert,
+  try_later: Hourglass,
+  unidentified: SearchX,
+  unmatched: SearchX,
+  pending: Hourglass,
+};
 
-function rowStateOf(source: IdentificationSourceDTO, result: ReleaseMatchResultDTO | undefined, unidentified: boolean): RowState {
-  if (!source.enabled || !source.active) return result?.status === "matched" ? "matched" : "off";
-  if (result === undefined) return source.id === "musicbrainz" && unidentified ? "unidentified" : "pending";
-  if (result.dismissal != null) return "dismissed";
-  return result.status;
-}
+/** 还没有对应、可以由你指定的状态：MusicBrainz 粘贴编号，插件找候选。 */
+const assignable: ReadonlySet<IdentificationState> = new Set(["query_error", "try_later", "unidentified", "unmatched", "pending"]);
 
-/** 整张专辑的来源结论：有任一来源认出就算认出（ADR 0012 D5）。 */
-export function sourcesVerdict(data: ReleaseMatchResultsDTO, unidentified: boolean): "matched" | "conflict" | "unmatched" {
-  const states = data.sources.map((source) => rowStateOf(source, data.results.find((result) => result.source === source.id), unidentified));
-  if (states.includes("matched")) return "matched";
-  if (states.includes("conflict")) return "conflict";
-  return "unmatched";
-}
-
-/** 来源状态小标签（专辑头部）：认出、分不出、没认出各一个图标；停用的来源不列。 */
-export function SourcePills({ data, unidentified }: { data: ReleaseMatchResultsDTO; unidentified: boolean }) {
+/** 来源状态小标签（专辑头部）：一个来源一个，图标与对照表相同；停用的来源不列。 */
+export function SourcePills({ data }: { data: ReleaseMatchResultsDTO }) {
   const m = useMessages(curationMessages);
   return (
     <>
       {data.sources.map((source) => {
-        const state = rowStateOf(source, data.results.find((result) => result.source === source.id), unidentified);
+        const state = identificationStateOf(source, resultOf(data, source));
         if (state === "off") return null;
-        const text = state === "matched" ? m.stateMatched : state === "conflict" ? m.stateConflict : state === "pending" ? m.statePending : state === "dismissed" ? m.confirmedNoMatch : m.stateUnmatched;
+        const Icon = stateIcons[state];
         return (
           <span key={source.id} className={styles.pill} data-state={state}>
-            {state === "matched" ? <CircleCheck size={13} aria-hidden="true" /> : state === "conflict" ? <CircleAlert size={13} aria-hidden="true" /> : <SearchX size={13} aria-hidden="true" />}
+            <Icon size={13} aria-hidden="true" />
             {source.name}
-            <VisuallyHidden>{m.colonText(text)}</VisuallyHidden>
+            <VisuallyHidden>{m.colonText(identificationStateText[state])}</VisuallyHidden>
           </span>
         );
       })}
@@ -78,8 +74,8 @@ function isRemoved(source: IdentificationSourceDTO): boolean {
   return source.inactive_reason === "removed";
 }
 
-/** 行首第二行：怎么查的（不认识的查法不写）、什么时候查的；停用的来源写原因。 */
-function howText(source: IdentificationSourceDTO, result: ReleaseMatchResultDTO | undefined, state: RowState): string {
+/** 行首第二行：怎么查的（不认识的查法不写）、什么时候查的；出错的来源写上次查询的时间，停用的来源写原因。 */
+function howText(source: IdentificationSourceDTO, result: ReleaseMatchResultDTO | undefined, state: IdentificationState): string {
   const m = messagesFor(curationMessages);
   if (isRemoved(source)) return m.pluginRemoved;
   if (state === "off") {
@@ -87,6 +83,7 @@ function howText(source: IdentificationSourceDTO, result: ReleaseMatchResultDTO 
     return (reason === undefined ? null : sourceInactiveText(reason)) ?? m.disabled;
   }
   if (state === "unidentified") return m.localCluesInsufficient;
+  if ((state === "query_error" || state === "try_later") && source.unresolved?.failed_at != null) return m.lastQueried(formatDateTime(source.unresolved.failed_at));
   if (result === undefined) return m.notQueried;
   if (result.selection !== null) return m.pickedAt(result.selection.by.kind === "steward", formatDateTime(result.selection.selected_at));
   const how = result.route === undefined ? m.byName : result.route === "file_id" ? m.byFileId : null;
@@ -264,59 +261,54 @@ function PluginCandidates({ releaseId, source, refresh, next }: { releaseId: str
   );
 }
 
-function StateCell({ state, result }: { state: RowState; result: ReleaseMatchResultDTO | undefined }) {
-  const m = useMessages(curationMessages);
+/** 标题里的一句结论：还有来源没查完时不说“都没认出”。 */
+function verdictText(verdict: SourcesVerdict): string {
+  const m = messagesFor(curationMessages);
+  if (verdict === "unmatched") return m.allUnmatched;
+  return verdict === null || verdict === "pending" ? m.noConclusion : identificationStateText[verdict];
+}
+
+/** 结论一栏的两行字：状态或对应到的专辑；曲数与年份，或者出错的原因与下次重试的时间。 */
+function conclusionOf(state: Exclude<IdentificationState, "off">, source: IdentificationSourceDTO, result: ReleaseMatchResultDTO | undefined): { text: string; note: string } {
+  const m = messagesFor(curationMessages);
   switch (state) {
     case "matched": {
       const summary = result?.release_summary;
-      const facts = summary === undefined ? "" : [summary.track_count === null ? "" : m.trackCount(summary.track_count), summary.date?.slice(0, 4) ?? ""].filter((part) => part !== "").join(" · ");
-      return (
-        <span className={styles.state} data-state="matched">
-          <CircleCheck size={15} aria-hidden="true" />
-          <span>
-            {summary?.title ?? m.stateMatched}
-            {facts === "" ? null : <small>{facts}</small>}
-          </span>
-        </span>
-      );
+      const facts = summary === undefined ? [] : [summary.track_count === null ? "" : m.trackCount(summary.track_count), summary.date?.slice(0, 4) ?? ""];
+      return { text: summary?.title ?? m.stateMatched, note: facts.filter((part) => part !== "").join(" · ") };
     }
     case "conflict":
-      return (
-        <span className={styles.state} data-state="conflict">
-          <CircleAlert size={15} aria-hidden="true" />
-          {m.versionsAllFit(result?.candidates.length ?? 0)}
-        </span>
-      );
-    case "dismissed":
-      return (
-        <span className={styles.state} data-state="dismissed">
-          <EyeOff size={15} aria-hidden="true" />
-          {m.confirmedNoMatch}
-        </span>
-      );
+      return { text: m.versionsAllFit(result?.candidates.length ?? 0), note: "" };
+    case "query_error":
+    case "try_later":
+      return { text: identificationStateText[state], note: unresolvedText(source) };
     case "unidentified":
-      return (
-        <span className={styles.state} data-state="unmatched">
-          <SearchX size={15} aria-hidden="true" />
-          {m.tooFewCluesShort}
-        </span>
-      );
-    case "pending":
-      return <span className={styles.state}>{m.statePending}</span>;
-    case "off":
-      return <span className={styles.state} data-state="off">—</span>;
+      return { text: m.tooFewCluesShort, note: "" };
     case "unmatched":
-      return (
-        <span className={styles.state} data-state="unmatched">
-          <SearchX size={15} aria-hidden="true" />
-          {m.notFound}
-        </span>
-      );
+      return { text: m.notFound, note: "" };
+    case "dismissed":
+    case "pending":
+      return { text: identificationStateText[state], note: "" };
   }
 }
 
+function StateCell({ state, source, result }: { state: IdentificationState; source: IdentificationSourceDTO; result: ReleaseMatchResultDTO | undefined }) {
+  if (state === "off") return <span className={styles.state} data-state="off">—</span>;
+  const Icon = stateIcons[state];
+  const { text, note } = conclusionOf(state, source, result);
+  return (
+    <span className={styles.state} data-state={state}>
+      <Icon size={15} aria-hidden="true" />
+      <span>
+        {text}
+        {note === "" ? null : <small>{note}</small>}
+      </span>
+    </span>
+  );
+}
+
 /** 一个来源一行：名称与查询经过、结论、操作；候选、预览占整行。 */
-function SourceRow({ releaseId, source, result, state, refresh, next, locked }: { releaseId: string; source: IdentificationSourceDTO; result: ReleaseMatchResultDTO | undefined; state: RowState; refresh: () => void; next: ReactNode; locked: boolean }) {
+function SourceRow({ releaseId, source, result, state, refresh, next, locked }: { releaseId: string; source: IdentificationSourceDTO; result: ReleaseMatchResultDTO | undefined; state: IdentificationState; refresh: () => void; next: ReactNode; locked: boolean }) {
   const m = useMessages(curationMessages);
   const plugin = source.id !== "musicbrainz";
   const [searching, setSearching] = useState(false);
@@ -332,7 +324,7 @@ function SourceRow({ releaseId, source, result, state, refresh, next, locked }: 
     action = (
       <Button variant="icon" icon={<Undo2 size={16} />} label={m.undoNoMatchNamed(source.name)} tooltip={m.undoNoMatchTip(dismissal.reason)} busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)} />
     );
-  } else if (!locked && (state === "unmatched" || state === "unidentified" || state === "pending")) {
+  } else if (!locked && assignable.has(state)) {
     action = plugin ? (
       <Button icon={<Search size={16} />} aria-expanded={searching} onClick={() => setSearching((open) => !open)}>
         {m.findCandidates}
@@ -342,9 +334,9 @@ function SourceRow({ releaseId, source, result, state, refresh, next, locked }: 
   const full =
     locked || state === "off" ? null : state === "conflict" && result !== undefined ? (
       <ConflictCandidates releaseId={releaseId} result={result} refresh={refresh} next={next} />
-    ) : !plugin && (state === "unmatched" || state === "unidentified" || state === "pending") ? (
+    ) : !plugin && assignable.has(state) ? (
       <MusicBrainzPaste releaseId={releaseId} refresh={refresh} next={next} />
-    ) : plugin && searching && (state === "unmatched" || state === "unidentified" || state === "pending") ? (
+    ) : plugin && searching && assignable.has(state) ? (
       <PluginCandidates releaseId={releaseId} source={source} refresh={refresh} next={next} />
     ) : null;
   return (
@@ -356,7 +348,7 @@ function SourceRow({ releaseId, source, result, state, refresh, next, locked }: 
         </b>
         <small>{howText(source, result, state)}</small>
       </span>
-      <StateCell state={state} result={result} />
+      <StateCell state={state} source={source} result={result} />
       <span className={styles.action}>{action}</span>
       {full === null ? null : <div className={styles.full}>{full}</div>}
     </li>
@@ -367,7 +359,7 @@ function SourceRow({ releaseId, source, result, state, refresh, next, locked }: 
  * 外部来源对照：所有能识别专辑的来源按识别顺序并排，停用的灰显。MusicBrainz 可以粘贴编号或在候选里选，插件可以按名字找候选、选“就是这张”；
  * 人工或管家选定的可以撤销对应。都没认出时标题右侧“确认都不匹配…”：一次忽略所有来源，本地文件变了才重新识别，可以撤销。
  */
-export function SourceTable({ releaseId, data, unidentified, refresh, next }: SourceTableProps) {
+export function SourceTable({ releaseId, data, refresh, next }: SourceTableProps) {
   const m = useMessages(curationMessages);
   const dismiss = useDismissReleaseSources(releaseId, refresh);
   const undoDismiss = useUndoDismissal(releaseId, refresh);
@@ -387,20 +379,18 @@ export function SourceTable({ releaseId, data, unidentified, refresh, next }: So
     failure: { messages: { item_stale: m.localChanged } },
   });
   useMutationToast(undoDismiss, { key: TOAST_KEY, success: m.undoDismissDone, failure: { messages: { revert_conflict: m.revertConflictLater } } });
-  const verdict = sourcesVerdict(data, unidentified);
-  // 没有任何来源给出“没认出”（都停用或还没查）时，不说“都没认出”，也没有可以确认不匹配的结论。
-  const states = data.sources.map((source) => rowStateOf(source, data.results.find((result) => result.source === source.id), unidentified));
-  const concluded = states.some((state) => state === "unmatched" || state === "conflict" || state === "unidentified");
-  const locked = (dismiss.isSuccess && !undoDismiss.isSuccess) || (!concluded && states.includes("dismissed"));
+  const verdict = sourcesVerdict(data);
+  const ignored = data.sources.some((source) => identificationStateOf(source, resultOf(data, source)) === "dismissed");
+  const locked = (dismiss.isSuccess && !undoDismiss.isSuccess) || (!data.dismissible && ignored);
   return (
     <section className={styles.block} aria-labelledby={`sources-${releaseId}`}>
       <div className={styles.head}>
         <h3 id={`sources-${releaseId}`} className={styles.title}>
           <Globe size={16} aria-hidden="true" />
           {m.externalSources}
-          <em>{locked ? m.allNoMatch : verdict === "matched" ? m.stateMatched : verdict === "conflict" ? m.stateConflict : concluded ? m.allUnmatched : m.noConclusion}</em>
+          <em>{locked ? m.allNoMatch : verdictText(verdict)}</em>
         </h3>
-        {verdict === "matched" || !concluded || locked || confirming ? null : (
+        {verdict === "matched" || !data.dismissible || locked || confirming ? null : (
           <Button icon={<EyeOff size={16} />} onClick={() => setConfirming(true)}>
             {m.confirmNoneMatchEllipsis}
           </Button>
@@ -415,14 +405,14 @@ export function SourceTable({ releaseId, data, unidentified, refresh, next }: So
       ) : null}
       <ul className={styles.table}>
         {data.sources.map((source) => {
-          const result = data.results.find((candidate) => candidate.source === source.id);
+          const result = resultOf(data, source);
           return (
             <SourceRow
               key={source.id}
               releaseId={releaseId}
               source={source}
               result={result}
-              state={rowStateOf(source, result, unidentified)}
+              state={identificationStateOf(source, result)}
               refresh={refresh}
               next={next}
               locked={locked}

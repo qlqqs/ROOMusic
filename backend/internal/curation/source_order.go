@@ -118,6 +118,8 @@ type MatchSource struct {
 	Enabled        bool    `json:"enabled"`
 	Active         bool    `json:"active"`
 	InactiveReason *string `json:"inactive_reason"`
+	// Unresolved 说明这个来源为什么还没有结论，已有结论、停用或还没查过时为空。
+	Unresolved *MatchUnresolved `json:"unresolved"`
 }
 
 func (s *Sources) matchSources(ctx context.Context, tx *sql.Tx) ([]MatchSource, error) {

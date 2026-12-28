@@ -82,7 +82,7 @@ func (w *Writer) MergeReleases(ctx context.Context, r ReleaseAutoMerge) (Release
 		}
 		return nil
 	}
-	result, err := operations.Run(ctx, w.db, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
+	result, err := w.runBatchOperation(ctx, spec, func(ctx context.Context, tx *sql.Tx, id string) (operations.Outcome, error) {
 		out, err := governance.CurationReleaseMergeExecutor(request, check)(ctx, tx, id)
 		if err != nil {
 			return out, err

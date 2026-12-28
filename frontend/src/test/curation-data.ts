@@ -18,6 +18,7 @@ import {
   type ReleaseMatchResultDTO,
   type RelaxedMatchDTO,
   type SuppressionDTO,
+  type UnresolvedDTO,
 } from "../features/curation/api/decoders";
 import { sampleBody } from "./api-samples";
 import { failure, releaseDetailFor, type ApiResult } from "./catalog-data";
@@ -628,22 +629,21 @@ export function respondToExternalMatch(data: CurationData, releaseId: string, bo
   return { status: 200, body: { ...identity, release_id: releaseId, entity: "release", operation_id: operationId, operation_ids: [operationId], level: "release", message: "已对应" } };
 }
 
-/** 确认整张专辑的所有来源都不匹配：没有待处理的结论时回 409 item_stale；否则记下理由，专辑移到已忽略。 */
+/** 确认整张专辑的所有来源都不匹配：没有可以确认的来源时回 409 item_stale；否则记下理由，专辑移到已忽略。查询出错的来源记成没认出再忽略。 */
 export function respondToMatchDismissal(data: CurationData, releaseId: string, body: unknown): ApiResult {
   const input = body as { scope?: string; reason?: string } | null;
   if (input?.scope !== "release") return failure(400, "invalid_input", "请求体无效");
   if (typeof input.reason !== "string" || input.reason.trim() === "") return failure(400, "invalid_input", "请填写不对应理由");
   const operationId = matchOperation(data);
   const dismissal = { operation_id: operationId, reason: input.reason, created_at: "2026-01-05T09:00:00Z", by: ADMIN_BY };
-  const { results } = matchResultsOf(data, releaseId);
+  const { dismissible, results, sources } = matchResultsOf(data, releaseId);
+  if (!dismissible) return failure(409, "item_stale", "识别结论已变化");
   const state = data.governance?.issues.get(releaseId);
   const unidentified = state?.seed.unidentified;
-  if (!results.some((entry) => (entry.status === "unmatched" || entry.status === "conflict") && entry.dismissal == null) && unidentified?.status !== "open") {
-    return failure(409, "item_stale", "识别结论已变化");
+  const updated = results.map((entry) => (isOpenResult(entry) ? { ...entry, dismissal } : entry));
+  for (const source of sources) {
+    if (source.unresolved?.state === "query_error" && !updated.some((entry) => entry.source === source.id)) updated.push({ ...unmatchedResult(source.id), reason: "query_error", dismissal });
   }
-  const updated = results.map((entry) =>
-    (entry.status === "unmatched" || entry.status === "conflict") && entry.dismissal == null ? { ...entry, dismissal } : entry,
-  );
   let restoreIssue: (() => void) | undefined;
   if (state !== undefined && unidentified?.status === "open") {
     const previous = state.seed;
@@ -676,11 +676,31 @@ export function respondToCurationOperationRevert(data: CurationData, operationId
 
 /** 汇总与详情共用同一份识别结论；没有登记过的发行没有结论，也不能重新查询。 */
 export function matchResultsOf(data: CurationData, releaseId: string): ReturnType<typeof decodeReleaseMatchResults> {
-  const registered = data.matchResults.get(releaseId);
-  if (registered !== undefined) return registered;
-  const sources = data.sources.filter((source) => source.id === "musicbrainz" || (source.id.startsWith("plugin:") && source.capabilities.includes("track_search")))
-    .map(({ id, name, enabled, active, inactive_reason }) => ({ id, name, enabled, active, inactive_reason }));
-  return { recheckable: false, results: [], sources };
+  const registered = data.matchResults.get(releaseId) ?? {
+    recheckable: false,
+    dismissible: false,
+    results: [],
+    sources: data.sources.filter((source) => source.id === "musicbrainz" || (source.id.startsWith("plugin:") && source.capabilities.includes("track_search")))
+      .map(({ id, name, enabled, active, inactive_reason }) => ({ id, name, enabled, active, inactive_reason, unresolved: null })),
+  };
+  const { results } = registered;
+  const unidentified = data.governance?.issues.get(releaseId)?.seed.unidentified?.status === "open";
+  // 已匹配、已忽略和有冲突的来源不再写“为什么还没有结论”；线索不足由问题列表推出。
+  const sources = registered.sources.map((source) => {
+    const result = results.find((entry) => entry.source === source.id);
+    if (result !== undefined && (result.status !== "unmatched" || result.dismissal != null)) return { ...source, unresolved: null };
+    return unidentified && source.id === "musicbrainz" && result === undefined ? { ...source, unresolved: noClues } : source;
+  });
+  const dismissible = unidentified || results.some(isOpenResult) || sources.some((source) => source.unresolved?.state === "query_error");
+  return { ...registered, dismissible, sources };
+}
+
+/** 本地线索不足、没法查：没有原因，也没有时间。 */
+const noClues: UnresolvedDTO = { state: "unidentified", source: "musicbrainz", source_name: "MusicBrainz", reason: null, failed_at: null, retry_at: null };
+
+/** 还没忽略的没认出或有冲突。 */
+export function isOpenResult(result: ReleaseMatchResultDTO): boolean {
+  return result.status !== "matched" && result.dismissal == null;
 }
 
 export function respondToMatchResults(data: CurationData, releaseId: string): ApiResult {

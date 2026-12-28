@@ -537,10 +537,12 @@
   "program_queue_pause_reason": [
     "disabled",
     "fingerprint_failed",
+    "internal_error",
     "invalid_query",
     "invalid_response",
     "paused",
     "rate_limited",
+    "request_failed",
     "source_disabled",
     "source_unavailable",
     "waiting_for_fingerprint",

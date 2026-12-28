@@ -1,4 +1,4 @@
-import { ImageOff, ArrowLeftRight, BadgeCheck, Bot, Bug, CircleAlert, CirclePause, Cpu, EqualApproximately, EyeOff, FileX, Globe, PencilLine, Plug, SearchX, Sparkles, Split, Tag, UserRound, Users } from "lucide-react";
+import { ImageOff, ArrowLeftRight, BadgeCheck, Bot, Bug, CircleAlert, CirclePause, CloudAlert, Cpu, EqualApproximately, EyeOff, FileX, Globe, PencilLine, Plug, SearchX, Sparkles, Split, Tag, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatCount } from "../../../shared/lib/number";
 import { QueueMark } from "../../../shared/ui";
@@ -71,7 +71,7 @@ export function HandlerIcon({ by }: { by: HandledByDTO }) {
   return <>{handlerIcons[by.kind]}</>;
 }
 
-/** 待处理行尾的标记与读屏说明：外部来源（没认出、分不出版本带候选数、线索不足）、字段、插件资料、归组、缺失、搁置、待认领（带修改数）、艺人、报告复查未通过。 */
+/** 待处理行尾的标记与读屏说明：外部来源（没认出、分不出版本带候选数、查询出错、线索不足）、字段、插件资料、归组、缺失、搁置、待认领（带修改数）、艺人、报告复查未通过。 */
 export function openMarksOf(item: InboxItemDTO): { marks: ReactNode; text: string } {
   const m = messagesFor(inboxMessages);
   const parts: { key: string; icon: ReactNode; count?: string; tone?: "warning" | "accent"; text: string }[] = [];
@@ -92,6 +92,7 @@ export function openMarksOf(item: InboxItemDTO): { marks: ReactNode; text: strin
       const source = open.source;
       if (source !== null) {
         if (source.state === "conflict") parts.push({ key: "source", icon: <CircleAlert size={14} />, count: formatCount(source.candidates), tone: "accent", text: m.versionsTied(source.candidates) });
+        else if (source.state === "query_error") parts.push({ key: "source", icon: <CloudAlert size={14} />, tone: "warning", text: m.sourceQueryFailed });
         else parts.push({ key: "source", icon: <SearchX size={14} />, tone: "warning", text: source.state === "unidentified" ? m.tooFewClues : m.noSourceMatched });
       }
       const fields = open.fields - open.plugin;

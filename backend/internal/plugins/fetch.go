@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/plugins/runtime"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 	"golang.org/x/net/http/httpguts"
 )
@@ -28,7 +30,7 @@ func (p *Source) initEndpoints() {
 		}
 		interval := time.Duration(up.MinIntervalMS) * time.Millisecond
 		d := sources.Declaration{ID: "plugin:" + p.Manifest.ID + "." + up.ID + "." + p.SHA256, MinInterval: interval}
-		opts := sources.Options{DataDirectory: filepath.Dir(p.store.dir), Logger: p.store.logger, Limiter: sources.NewLimiter(interval, nil, nil), MockHost: sources.NewMockHost(p.store.mock)}
+		opts := sources.Options{DataDirectory: filepath.Dir(p.store.dir), Logger: p.store.logger, Limiter: sources.NewLimiter(interval, nil, nil), MockHost: sources.NewMockHost(p.store.mock), QueueSource: "plugin:" + p.Manifest.ID}
 		p.upstreams[up.ID] = &endpoint{up, address, sources.NewRequester(d, opts)}
 	}
 }
@@ -59,6 +61,8 @@ func (p *Source) fetch(ctx context.Context, b []byte) []byte {
 	if f.Accept == "" {
 		f.Accept = "application/json"
 	}
+	// 来源的限速间隔不占插件的执行时限。
+	ctx = sources.WithLimiterWait(ctx, func() func() { return runtime.PauseClock(ctx) })
 	res, err := p.get(ctx, ep, f.Path, f.Query, f.Accept)
 	if err != nil {
 		return []byte(`{"error":"upstream_unavailable"}`)
@@ -143,7 +147,8 @@ func (p *Source) DownloadImage(ctx context.Context, raw string) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	res, err := p.get(ctx, selected, path, query, "image/*")
+	tracked, outbound := sources.TrackOutbound(ctx)
+	res, err := p.get(tracked, selected, path, query, "image/*")
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +157,13 @@ func (p *Source) DownloadImage(ctx context.Context, raw string) ([]byte, error) 
 	}
 	if res.Status != 200 {
 		return nil, sources.ErrTryLater
+	}
+	if !strings.HasPrefix(http.DetectContentType(res.Body), "image/") {
+		outbound.Discard()
+	}
+	if outbound.Answered() {
+		// 图片下载不经过插件函数，本身就是一次完整的成功；与内置来源一样不留作核对用的请求。
+		sources.QueueRecovered(ctx, "plugin:"+p.Manifest.ID, nil)
 	}
 	return res.Body, nil
 }

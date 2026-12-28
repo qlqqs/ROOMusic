@@ -169,6 +169,8 @@ type MatchDetails struct {
 	Sources     []MatchSource        `json:"sources"`
 	Results     []ReleaseMatchResult `json:"results"`
 	Recheckable bool                 `json:"recheckable"`
+	// Dismissible 表示现在能不能确认与所有外部来源都不匹配。
+	Dismissible bool `json:"dismissible"`
 }
 
 func (s *Sources) ReleaseMatchDetails(ctx context.Context, id string) (MatchDetails, error) {
@@ -194,6 +196,14 @@ func (s *Sources) ReleaseMatchDetails(ctx context.Context, id string) (MatchDeta
 	}
 	details.Results = slices.DeleteFunc(details.Results, func(row ReleaseMatchResult) bool { return !visible[row.Source] })
 	details.Sources = append(installed, details.Sources...)
+	if err := s.markUnresolved(ctx, tx, id, &details); err != nil {
+		return MatchDetails{}, err
+	}
+	open, err := loadOpenMatches(ctx, tx, id)
+	if err != nil {
+		return MatchDetails{}, err
+	}
+	details.Dismissible = open.any()
 	return details, tx.Commit()
 }
 

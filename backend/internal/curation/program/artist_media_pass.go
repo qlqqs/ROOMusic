@@ -334,28 +334,26 @@ func (w *Worker) processArtistMedia(ctx context.Context, e artistEvidence, provi
 	}
 	input := digest([]any{e, providers.digest})
 	// 模型写入一项资料后结束原项，程序用当前缺口和摘要建立下一项。
-	if !needsWork(subject, state, input, w.opts.Now(), false) {
+	if state.Status != "try_later" && !needsWork(subject, state, input, w.opts.Now(), false) {
 		return nil
 	}
 	if err := w.ready(ctx); err != nil {
 		return err
 	}
 	u := unit{w: w, ruleVersion: resourceRuleVersion, subject: subject, id: e.ID, generation: state.Generation + 1}
-	if e.needsPrimaryName(providers) {
-		if err := w.fillArtistPrimaryName(ctx, e.ID, *e.MissingPrimaryName); err != nil {
+	state.Subject, state.TargetID, state.RuleVersion = subject, e.ID, resourceRuleVersion
+	if err := w.enrichArtist(ctx, &u, &e, providers); err != nil {
+		if queueHandles(ctx, err) {
 			return err
 		}
-	}
-	if err := w.enrichArtist(ctx, &u, &e, providers); err != nil {
-		return err
+		return w.deferArtist(ctx, e.ID, providers, state, err)
 	}
 	if err := w.ready(ctx); err != nil {
 		return err
 	}
-	state.Subject, state.TargetID, state.RuleVersion = subject, e.ID, resourceRuleVersion
 	state.InputDigest = digest([]any{e, providers.digest})
 	state.Generation = u.generation
-	state.Status, state.RetryCount, state.NextAttemptAt = "done", 0, nil
+	state.Status, state.RetryCount, state.NextAttemptAt, state.Result = "done", 0, nil, nil
 	state.Attempts++
 	if e.ImageRank == 0 && e.BioRank.highest() == 0 {
 		state.Status = "no_match"
