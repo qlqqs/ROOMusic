@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 153
-- **Last Active**: 2026-12-24
+- **Total Sessions**: 154
+- **Last Active**: 2026-12-28
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~1138 | Active |
+| `journal-3.md` | ~1178 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 154 | 2026-12-28 | 整理链路审查：39 条全部修复并合入 | `af2239d3` | `main` |
 | 153 | 2026-12-24 | 重新设计 Agent 设置页，准备 v0.8.39 | `b3920c5a`, `74dea9e2`, `9e41a392` | `main` |
 | 152 | 2026-12-23 | 落实 12-22 代码与架构审查 | `2103b2ea`, `20c556d8`, `860e0f05`, `4c5b02d6`, `9d8439aa`, `b5cf81a2`, `561ce345`, `017fe4d6`, `68a13393`, `ca36d059`, `b9211b01`, `bb8117a8`, `12ade4e3`, `e6a1cb25`, `40173a58`, `1717951e`, `7f00adc9`, `708fac24`, `149bc476`, `4eec6080`, `be63ecf5`, `0c0dd461` | `qlqqs/review-1222` |
 | 151 | 2026-12-22 | WAV/AIFF/DFF 无编码文本按旧编码处理 | `6a02be55` | `qlqqs/riff-legacy-text` |
