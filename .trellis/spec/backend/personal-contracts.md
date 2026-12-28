@@ -103,7 +103,7 @@ PUT/DELETE 不需幂等键。READ COMMITTED 事务先确保本人 state，再锁
 
 0175 增加可空的 `system_kind`，普通歌单返回 `null`，系统歌单取 `"daily_mix"` 且每账号至多一份。系统歌单在列表置顶，Web 按请求语言显示“每日推荐”或“Daily Mix”。详情、条目、队列与导出沿用所属用户校验。`ContainingTrack` 只列可写歌单。生成与清理见[每日推荐与 AI 歌单合同](./recommendation-contracts.md)。
 
-`PlaylistSummary` 在 State 上加 `duration_seconds,unknown_duration_count,missing_count,cover_groups:[{group_id,artwork}]`。统计包含 missing 上次的正有限时长；未知单独计数。封面是当前顺序前四个不同组，含无封面组，不跳过以凑四张。每页最多 20 张，最多 80 组一次补封面。扫描或归组后读当前事实，用户 revision 保持原值。单张卡片按 10,000 条轻量引用分批，调用 `LoadTrackCollectionStats`，核对匹配数，按 32 项起的倍增窗口取封面组。多张卡片在同一只读快照内将本人所选歌单成员联接到目录发布的 `TrackFactRowsSQL`，一次聚合计数和时长，每张与权威 `track_count` 对账。封面按排序键从上一项续读，最多取四个不同组；missing、无封面、不可用组均保留顺位。超限歌单也统计全部成员。
+`PlaylistSummary` 在 State 上加 `duration_seconds,unknown_duration_count,missing_count,cover_groups:[{group_id,artwork}]`。统计包含 missing 上次的正有限时长；未知单独计数。封面按当前顺序只看文件还在（`TrackFact.Present`）的曲目，取前四个不同组；文件还在但无封面的组保留、`artwork` 为 null，不跳过以凑四张；全部缺失时 `cover_groups` 为空数组。每页最多 20 张，最多 80 组一次补封面。扫描或归组后读当前事实，用户 revision 保持原值。单张卡片按 10,000 条轻量引用分批，调用 `LoadTrackCollectionStats`，核对匹配数，按 32 项起的倍增窗口取封面组，跳过文件不在的曲目。多张卡片在同一只读快照内将本人所选歌单成员联接到目录发布的 `TrackFactRowsSQL`，一次聚合计数和时长，每张与权威 `track_count` 对账。封面按排序键从上一项续读下一首 `present` 且组未出现的曲目，最多取四个不同组；无封面、不可用组保留顺位，只出现在 missing 曲目里的组不进封面。两条路径结果一致。超限歌单也统计全部成员。
 
 ### 3.4 稳定重试、配额和排序
 

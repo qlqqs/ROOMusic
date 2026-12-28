@@ -13,7 +13,7 @@ type PlaylistCoverProps = {
 
 /**
  * 歌单的封面：前四张不同专辑的封面拼成方格；不足四张时用第一张，没有时是标题文字版面（thumb 是歌单图标）。装饰性的（名称在旁边的链接里）。
- * 第一张专辑没有封面时显示文字版面（thumb 是图标），不跳过它去找后面有封面的专辑。
+ * 第一张专辑没有封面时显示文字版面（thumb 是图标），不跳过它去找后面有封面的专辑；文件没了的专辑后端已跳过。
  */
 export function PlaylistCover({ playlist, size = "card", overlay }: PlaylistCoverProps) {
   const groups = playlist.cover_groups;

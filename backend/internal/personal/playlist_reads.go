@@ -341,7 +341,7 @@ func projectSinglePlaylist(ctx context.Context, tx *sql.Tx, source Catalog, user
 	return nil
 }
 
-// 直接聚合所选歌单。封面按排序键查下一个尚未出现的组，找到四组即停止。
+// 直接聚合所选歌单。封面按排序键查下一首文件还在、组尚未出现的曲目，找到四组即停止。
 const playlistPageStatsSQL = `WITH RECURSIVE facts AS NOT MATERIALIZED (` + catalog.TrackFactRowsSQL + `),
  totals AS (
  SELECT i.playlist_id,count(*) AS matched,count(*) FILTER (WHERE NOT f.present) AS missing,
@@ -356,7 +356,7 @@ const playlistPageStatsSQL = `WITH RECURSIVE facts AS NOT MATERIALIZED (` + cata
  CROSS JOIN LATERAL (
   SELECT i.order_key,f.group_id FROM personal_playlist_items i JOIN facts f ON f.track_id=i.track_id
   WHERE i.user_id=$1 AND i.playlist_id=c.playlist_id AND (c.last_key IS NULL OR i.order_key>c.last_key)
-    AND f.group_id<>ALL(c.groups)
+    AND f.present AND f.group_id<>ALL(c.groups)
   ORDER BY i.order_key LIMIT 1
  ) n WHERE cardinality(c.groups)<4
  ), last_cover AS (

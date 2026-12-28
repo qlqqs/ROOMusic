@@ -3,15 +3,19 @@ package personal
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -38,13 +42,11 @@ func TestPostgreSQLPlaylistReadsStatisticsPaginationAndIsolation(t *testing.T) {
 	if err != nil || detail.Playlist.DurationSeconds != 15 || detail.Playlist.UnknownDurationCount != 1 || detail.Playlist.MissingCount != 2 || len(detail.Playlist.CoverGroups) != 4 || detail.Playlist.TrackCount != 6 || detail.Playlist.TrackLimit != 10000 || detail.Playlist.OverLimitCount != 0 {
 		t.Fatalf("detail: %+v %v", detail, err)
 	}
+	// 第 1、3 首文件缺失，封面跳过它们的专辑，用后面还在的专辑补足四组。
 	for i, cover := range detail.Playlist.CoverGroups {
-		if cover.GroupID != groups[i] {
+		if want := []string{groups[1], groups[3], groups[4], groups[5]}[i]; cover.GroupID != want || cover.Artwork != nil {
 			t.Fatalf("cover groups: %+v", detail.Playlist.CoverGroups)
 		}
-	}
-	if detail.Playlist.CoverGroups[0].Artwork != nil {
-		t.Fatal("missing album acquired artwork")
 	}
 	first, err := f.service.PlaylistItems(ctx, user, playlist, Page{Number: 1, Size: 2})
 	if err != nil || first.PageAfterItemID == nil || len(first.Items) != 2 || first.Items[0].Position != 1 || first.Items[0].Track.Present || first.Pagination.Total != 6 {
@@ -292,5 +294,90 @@ func TestPostgreSQLPlaylistReadProjectionFailures(t *testing.T) {
 	good, err := f.service.Playlist(ctx, user, id)
 	if err != nil || !reflect.DeepEqual(good.Playlist.CoverGroups, []CoverGroup{{GroupID: good.Playlist.CoverGroups[0].GroupID}}) {
 		t.Fatalf("read after rollback: %+v %v", good, err)
+	}
+}
+
+func (fixture *personalFixture) artwork(t *testing.T, release fixtureRelease) string {
+	t.Helper()
+	fixture.counter++
+	key := fmt.Sprintf("playlist-cover-%d.jpg", fixture.counter)
+	fixture.exec(t, `INSERT INTO release_artworks(release_id,content_hash,mime_type,width,height,storage_key,source_type)
+		VALUES($1::uuid,$2,'image/jpeg',600,600,$3,'folder')`, release.releaseID, fmt.Sprintf("%064x", fixture.counter), key)
+	testsupport.RefreshFieldLayers(t, fixture.database, release.releaseID)
+	return key
+}
+
+func TestPostgreSQLPlaylistCoverSkipsMissingAlbums(t *testing.T) {
+	f := newPersonalFixture(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	user := f.user(t)
+	// 最前四张专辑文件全缺失且都有封面；缺失专辑的封面不能占位。
+	missing := make([]fixtureRelease, 4)
+	missingTracks := make([]string, 4)
+	for i := range missing {
+		missing[i] = f.release(t, "缺失专辑")
+		f.artwork(t, missing[i])
+		missingTracks[i] = f.track(t, missing[i], "缺失曲目", 10)
+		f.setStatus(t, missingTracks[i], "missing")
+	}
+	withArt, noArt, third, fifth := f.release(t, "在场有封面"), f.release(t, "在场无封面"), f.release(t, "第三张在场"), f.release(t, "第五张在场")
+	withArtKey, thirdKey := f.artwork(t, withArt), f.artwork(t, third)
+	f.artwork(t, fifth)
+	// 第一张缺失专辑后面还有一首在场曲目：它按这首的位置入选。
+	revived := f.track(t, missing[0], "在场曲目", 4)
+	ids := append(append([]string{}, missingTracks...),
+		f.track(t, withArt, "曲目", 3), f.track(t, noArt, "曲目", 0), revived, f.track(t, third, "曲目", 5), f.track(t, fifth, "曲目", 6))
+	mixed := readFixturePlaylist(t, f, user, ids)
+	allMissing := readFixturePlaylist(t, f, user, missingTracks[1:])
+
+	detail, err := f.service.Playlist(ctx, user, mixed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := detail.Playlist
+	if got.TrackCount != 9 || got.MissingCount != 4 || got.UnknownDurationCount != 1 || got.DurationSeconds != 58 {
+		t.Fatalf("封面改动影响了统计: %+v", got)
+	}
+	wantGroups := []string{withArt.groupID, noArt.groupID, missing[0].groupID, third.groupID}
+	if len(got.CoverGroups) != len(wantGroups) {
+		t.Fatalf("封面组数量: %+v", got.CoverGroups)
+	}
+	for i, cover := range got.CoverGroups {
+		if cover.GroupID != wantGroups[i] {
+			t.Fatalf("封面组应跳过缺失专辑并按在场曲目顺序: %+v", got.CoverGroups)
+		}
+	}
+	if got.CoverGroups[0].Artwork == nil || got.CoverGroups[0].Artwork.ResourceID != withArtKey ||
+		got.CoverGroups[1].Artwork != nil || got.CoverGroups[3].Artwork == nil || got.CoverGroups[3].Artwork.ResourceID != thirdKey {
+		t.Fatalf("在场有封面的组应带封面、在场无封面的组应保留且封面为空: %+v", got.CoverGroups)
+	}
+
+	empty, err := f.service.Playlist(ctx, user, allMissing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty.Playlist.CoverGroups == nil || len(empty.Playlist.CoverGroups) != 0 ||
+		empty.Playlist.TrackCount != 3 || empty.Playlist.MissingCount != 3 || empty.Playlist.DurationSeconds != 30 || empty.Playlist.UnknownDurationCount != 0 {
+		t.Fatalf("全部缺失的歌单: %+v", empty.Playlist)
+	}
+	body, err := json.Marshal(empty.Playlist)
+	if err != nil || !strings.Contains(string(body), `"cover_groups":[]`) {
+		t.Fatalf("全部缺失时 cover_groups 应序列化为空数组: %s %v", body, err)
+	}
+
+	// 两个及以上歌单走聚合 SQL，结果必须与单个读取一致。
+	list, err := f.service.Playlists(ctx, user, Page{Number: 1, Size: 20})
+	if err != nil || len(list.Items) != 2 {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	for _, card := range list.Items {
+		want := detail.Playlist
+		if card.ID == allMissing {
+			want = empty.Playlist
+		}
+		if !reflect.DeepEqual(card, want) {
+			t.Fatalf("列表卡片与单个读取不一致：%+v，期望 %+v", card, want)
+		}
 	}
 }

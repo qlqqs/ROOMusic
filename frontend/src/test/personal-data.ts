@@ -194,7 +194,8 @@ function summaryOf(data: PersonalData, playlist: PersonalPlaylist, tracks: Map<s
     if (track.duration_seconds === null || !Number.isFinite(track.duration_seconds) || track.duration_seconds <= 0) unknown += 1;
     else duration += track.duration_seconds;
     if (!track.present) missing += 1;
-    if (covers.size < 4 && !covers.has(track.group_id)) {
+    // 与后端一致：封面只看文件还在的曲目，文件还在但没有封面的组照旧保留。
+    if (track.present && covers.size < 4 && !covers.has(track.group_id)) {
       const album = albumFor(data, track.group_id);
       covers.set(track.group_id, { group_id: track.group_id, artwork: album === undefined ? track.release.artwork : album.representative?.artwork ?? null });
     }

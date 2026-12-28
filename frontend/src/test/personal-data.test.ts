@@ -297,7 +297,7 @@ describe("共享歌单状态与幂等命令", () => {
     expect(decoded(call("GET", `${playlists}/containing-track/${tracks[0]?.track_id}`), d.decodeContainingTrack).items).toEqual([]);
   });
 
-  it("摘要完整统计未知时长/missing，封面为前四不同组且保留无封面组", () => {
+  it("摘要完整统计未知时长/missing，封面跳过文件缺失的组，取前四个在场的不同组且保留无封面组", () => {
     const { data, call } = setup(0);
     const groups = albumGroups(5, (index) => ({ artwork: index !== 1 }));
     const tracks = groups.map((group, index) => personalTrack(index + 1, { group_id: group.id, release: group.representative, duration_seconds: index === 1 ? null : 120, present: index !== 2 }));
@@ -308,8 +308,11 @@ describe("共享歌单状态与幂等命令", () => {
     const p = seedPlaylist(data, userId, { name: "统计", trackIds: [tracks[0]?.track_id ?? "", extra.track_id, ...tracks.slice(1).map((track) => track.track_id)] });
     const summary = decoded(call("GET", `${playlists}/${p.state.id}`), d.decodePlaylistDetail).playlist;
     expect(summary).toMatchObject({ duration_seconds: 480, unknown_duration_count: 2, missing_count: 1, track_count: 6 });
-    expect(summary.cover_groups.map((cover) => cover.group_id)).toEqual(groups.slice(0, 4).map((group) => group.id));
+    expect(summary.cover_groups.map((cover) => cover.group_id)).toEqual([groups[0], groups[1], groups[3], groups[4]].map((group) => group?.id));
     expect(summary.cover_groups[0]?.artwork).toBeNull();
+    expect(summary.cover_groups[1]?.artwork).not.toBeNull();
+    const missingOnly = seedPlaylist(data, userId, { name: "全部缺失", trackIds: [tracks[2]?.track_id ?? ""] });
+    expect(decoded(call("GET", `${playlists}/${missingOnly.state.id}`), d.decodePlaylistDetail).playlist).toMatchObject({ cover_groups: [], missing_count: 1, track_count: 1 });
     expect(decoded(call("GET", `${playlists}/${p.state.id}/queue`), d.decodePlaylistQueue)).toMatchObject({ total: 6, missing_count: 1, returned_count: 5, omitted_count: 0 });
   });
 

@@ -103,14 +103,14 @@ func (c playlistStatisticsFactsCatalog) LoadTrackFacts(ctx context.Context, ids 
 	return c.facts(ctx, ids)
 }
 
-// 生成唯一曲目身份；事实全部 missing，不附带封面，防止只选择可播放或有封面的组。
-func playlistStatisticsCoverFixture(t *testing.T, count int, groupAt func(int) string) ([]string, Catalog, *[]int) {
+// 生成唯一曲目身份；事实都不附带封面，防止只选择有封面的组。presentAt 为 nil 时全部在场。
+func playlistStatisticsCoverFixture(t *testing.T, count int, groupAt func(int) string, presentAt func(int) bool) ([]string, Catalog, *[]int) {
 	t.Helper()
 	ids := make([]string, count)
 	facts := make(map[string]catalog.TrackFact, count)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("10000000-0000-4000-8000-%012d", i+1)
-		facts[ids[i]] = catalog.TrackFact{TrackID: ids[i], GroupID: groupAt(i), Present: false}
+		facts[ids[i]] = catalog.TrackFact{TrackID: ids[i], GroupID: groupAt(i), Present: presentAt == nil || presentAt(i)}
 	}
 	var sizes []int
 	visited := 0
@@ -164,7 +164,7 @@ func TestCollectPlaylistCoverGroupsExponentialWindows(t *testing.T) {
 		default:
 			return "不得替换首四组的后续组"
 		}
-	})
+	}, nil)
 	summary := PlaylistSummary{MissingCount: 300, UnknownDurationCount: 7, DurationSeconds: 12.5}
 	if err := collectPlaylistCoverGroups(context.Background(), source, &summary, ids); err != nil {
 		t.Fatal(err)
@@ -184,7 +184,7 @@ func TestCollectPlaylistCoverGroupsAcrossReferenceBatches(t *testing.T) {
 			return "D"
 		}
 		return []string{"A", "B", "C"}[i%3]
-	})
+	}, nil)
 	var summary PlaylistSummary
 	if err := collectPlaylistCoverGroups(context.Background(), source, &summary, ids[:TrackLimit]); err != nil {
 		t.Fatal(err)
@@ -213,13 +213,15 @@ func TestCollectPlaylistCoverGroupsRejectsIncompleteFacts(t *testing.T) {
 		{"缺少事实", map[string]catalog.TrackFact{}, nil},
 		{"身份不匹配", map[string]catalog.TrackFact{"track": {TrackID: "other", GroupID: "A"}}, nil},
 		{"读取失败", nil, fault},
+		{"缺失曲目后缺少事实", map[string]catalog.TrackFact{"missing": {TrackID: "missing", GroupID: "A", Present: false}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := playlistStatisticsFactsCatalog{facts: func(context.Context, []string) (map[string]catalog.TrackFact, error) {
 				return tc.facts, tc.err
 			}}
 			var summary PlaylistSummary
-			err := collectPlaylistCoverGroups(context.Background(), source, &summary, []string{"track"})
+			// 文件缺失的曲目被跳过，但事实缺口不能因此被当作缺失曲目静默放过。
+			err := collectPlaylistCoverGroups(context.Background(), source, &summary, []string{"missing", "track"})
 			if err == nil || (tc.err != nil && !errors.Is(err, tc.err)) {
 				t.Fatalf("不完整事实未安全失败或丢失原因: %v", err)
 			}
@@ -242,4 +244,65 @@ func TestMergePlaylistStatisticsMissingIdentityAfterFourCoverGroups(t *testing.T
 		t.Fatal("已有四组后，缺失的曲目身份被当作零时长或 missing 静默跳过")
 	}
 	assertPlaylistStatisticsCoverGroups(t, summary, []string{"A", "B", "C", "D"})
+}
+
+func TestCollectPlaylistCoverGroupsSkipsMissingTracks(t *testing.T) {
+	groups := []string{"缺失A", "B", "缺失C", "D", "E", "F", "G"}
+	present := []bool{false, true, false, true, true, true, true}
+	ids, source, _ := playlistStatisticsCoverFixture(t, len(groups), func(i int) string { return groups[i] }, func(i int) bool { return present[i] })
+	summary := PlaylistSummary{CoverGroups: []CoverGroup{}, MissingCount: 2}
+	if err := collectPlaylistCoverGroups(context.Background(), source, &summary, ids); err != nil {
+		t.Fatal(err)
+	}
+	assertPlaylistStatisticsCoverGroups(t, summary, []string{"B", "D", "E", "F"})
+	if summary.MissingCount != 2 {
+		t.Fatalf("补封面改动了缺失数: %+v", summary)
+	}
+}
+
+func TestCollectPlaylistCoverGroupsKeepsGroupWithLaterPresentTrack(t *testing.T) {
+	// A 组第一首缺失、后面一首在场：A 按它第一首在场曲目的位置入选，不因先出现缺失而被排除或提前。
+	groups := []string{"A", "B", "A", "C", "D", "E"}
+	present := []bool{false, true, true, true, true, true}
+	ids, source, _ := playlistStatisticsCoverFixture(t, len(groups), func(i int) string { return groups[i] }, func(i int) bool { return present[i] })
+	var summary PlaylistSummary
+	if err := collectPlaylistCoverGroups(context.Background(), source, &summary, ids); err != nil {
+		t.Fatal(err)
+	}
+	assertPlaylistStatisticsCoverGroups(t, summary, []string{"B", "A", "C", "D"})
+}
+
+func TestCollectPlaylistCoverGroupsFindsPresentAfterMissingWindows(t *testing.T) {
+	// 前 250 首各属不同组且全部缺失，跨过 32、64、128 三个窗口；之后的在场组仍要找到。
+	ids, source, sizes := playlistStatisticsCoverFixture(t, 300, func(i int) string {
+		if i < 250 {
+			return fmt.Sprintf("缺失-%d", i)
+		}
+		if i < 254 {
+			return []string{"A", "B", "C", "D"}[i-250]
+		}
+		return "不得替换首四组的后续组"
+	}, func(i int) bool { return i >= 250 })
+	var summary PlaylistSummary
+	if err := collectPlaylistCoverGroups(context.Background(), source, &summary, ids); err != nil {
+		t.Fatal(err)
+	}
+	assertPlaylistStatisticsCoverGroups(t, summary, []string{"A", "B", "C", "D"})
+	if !reflect.DeepEqual(*sizes, []int{32, 64, 128, 76}) {
+		t.Fatalf("缺失曲目窗口未按指数扩窗或重读: %v", *sizes)
+	}
+}
+
+func TestCollectPlaylistCoverGroupsAllMissingIsEmpty(t *testing.T) {
+	ids, source, sizes := playlistStatisticsCoverFixture(t, 100, func(i int) string { return []string{"A", "B", "C", "D", "E"}[i%5] }, func(int) bool { return false })
+	summary := PlaylistSummary{CoverGroups: []CoverGroup{}}
+	if err := collectPlaylistCoverGroups(context.Background(), source, &summary, ids); err != nil {
+		t.Fatal(err)
+	}
+	if summary.CoverGroups == nil || len(summary.CoverGroups) != 0 {
+		t.Fatalf("全部缺失时封面组应为空数组: %#v", summary.CoverGroups)
+	}
+	if !reflect.DeepEqual(*sizes, []int{32, 64, 4}) {
+		t.Fatalf("全部缺失时未读完全部曲目: %v", *sizes)
+	}
 }
