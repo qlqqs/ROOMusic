@@ -62,7 +62,7 @@ ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每
 
 ## 4. 治理与错误矩阵
 
-艺人身份操作包括 artist_merge、artist_split、artist_rename、artist_candidate_ignore、artist_alias_add 和 artist_alias_remove；全部接 operations.Run，target_type=artist。双方revision、幂等指纹与scope basis须在CATP后重检；100000轨预算与预览计数均取发行级署名展开全部轨、轨级署名的去重并集（含missing），不能只数非空track_id；重放已有成功回执先于准备态判断。按专辑拆分保存发行快照+既有track覆盖，未来同发行新轨跟随，新入组版本不跟随；restore只恢复当前redirect到本人的旧ID。
+艺人身份操作包括 artist_merge、artist_split、artist_rename、artist_candidate_ignore、artist_alias_add 和 artist_alias_remove；全部接 operations.Run，target_type=artist。双方revision、幂等指纹与scope basis须在CATP后重检；100000轨预算与预览计数均取发行级署名展开全部轨、轨级署名的去重并集（含missing），不能只数非空track_id，改名及其撤销不受此预算限制；重放已有成功回执先于准备态判断。按专辑拆分保存发行快照+既有track覆盖，未来同发行新轨跟随，新入组版本不跟随；restore只恢复当前redirect到本人的旧ID。
 
 - 管理员以 `Idempotency-Key` 请求 `POST /api/v1/artists/{id}/aliases`，正文为 `{expected_revision,name}`。先按 `NormalizeArtistName` 规范输入，与本人或合并来源已有写法相同返回 409 `alias_exists`。其他身份可以有同名别名。
 - `DELETE /api/v1/artists/{id}/aliases/{alias_id}` 的正文为 `{expected_revision}`。请求的别名与当前有效主名相同返回 409 `alias_in_use`，别名不属于此身份或 ID 指向文件写法返回 404 `alias_not_found`。
@@ -79,7 +79,7 @@ ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每
 | 新显示名空/控制字符/超限 | 400 invalid_artist_name |
 | 同ID合并/重定向ID提交 | 409 same_artist / artist_redirected |
 | revision / 幂等异义 / scope依据变动 | 409 revision_conflict / idempotency_conflict / artist_scope_changed |
-| 超100000轨、1000名字键、10000显式覆盖 | 409 artist_scope_too_large，整个事务回滚 |
+| 超100000轨（改名及其撤销不受此限）、1000名字键、10000显式覆盖 | 409 artist_scope_too_large，整个事务回滚 |
 | 无变化/撤销拆分或撤销记录 | 400 no_changes / 409 not_revertible |
 | 撤销遇到后续修改或历史状态损坏 / 重复撤销 | 409 revert_conflict / already_reverted |
 | 候选`ignored`不是true/false或重复 | 400 invalid_filter |
@@ -89,9 +89,9 @@ ReleaseSummary加artist_refs/album_artist_refs，ReleaseTrack/TrackSummary及每
 
 `ArtistOperations(g *ArtistGovernance, s ArtistSuppressionWriter)` 注册上述六种操作。合并、改名、增删别名与忽略候选沿用 `POST /api/v1/operations/{id}/revert`。目录就绪即可处理缺失艺人。拆分保持不可撤销，需要时可以重新合并。
 
-- 合并恢复每条名字绑定的原归属和原操作，原来无行的键回到初始路由。按发行或曲目及名字键恢复作用域覆盖，同时恢复来源艺人和被扁平化身份的原重定向及其操作 ID。来源与目标各递增一次版本，在同一事务内刷新受影响发行的署名、艺人资料、搜索名和按原锚点解析的收藏。
+- 合并恢复每条名字绑定的原归属和原操作，原来无行的键回到初始路由。按发行或曲目及名字键恢复作用域覆盖，同时恢复来源艺人和被扁平化身份的原重定向及其操作 ID。来源与目标各递增一次版本，在同一事务内刷新署名、艺人资料、搜索名和按原锚点解析的收藏，署名的发行范围见[治理操作的刷新范围](./artist-contracts.md#治理操作的刷新范围)。
 - 撤销添加别名时核对写入者与行快照，再删除该行。撤销删除时，原行及同一归属下的同名别名须仍然缺失，恢复其原 ID、归属、写入者与创建时间。两者均受后续生效操作限制。
-- 改名撤销时一并移除该操作补建的别名，并恢复原 `display_name` 和 `name_operation_id`，递增版本并刷新署名和艺人资料。恢复自动名称时显示当前派生名。合并和改名撤销后清除四列意图均空的覆盖行。
+- 改名撤销时一并移除该操作补建的别名，并恢复原 `display_name` 和 `name_operation_id`，递增版本，只刷新艺人资料。恢复自动名称时显示当前派生名。合并和改名撤销后清除四列意图均空的覆盖行。
 - 忽略和恢复提示均可撤销，仅对该操作实际改变的名字键对删除新行或重插带原操作 ID 的忽略行，两位艺人的版本各递增一次。
 - 列表与执行器核对写过的意图及写入者，合并还要求目标仍未重定向。按 `operations_artist_targets` 检查全部涉及的身份，只要有按 `(created_at,id)` 排在其后的生效操作就拒绝。排除撤销和已撤销记录。A→B 后又 B→C 时，先撤 B→C 再撤 A→B，两次撤销各自递增版本。
 - 撤销记录保存写回前和刷新后重读的快照，两边保留原 `changes` 和原操作类型，按全部涉及艺人可查。来源为 `curation` 的合并撤销在同一事务写 `artist_merge` 标记，目标为两个 ID 中较小者，值为另一位的 `{artist_id,name}`。标记写入失败则全部回滚。

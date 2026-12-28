@@ -35,9 +35,9 @@ func (g *ArtistGovernance) MergeExecutor(request ArtistMergeRequest) operations.
 }
 
 type artistMergeScope struct {
-	before                                      artistRecordState
-	redirects, releases                         []string
-	nameCount, sourceReleaseCount, sourceTracks int
+	before                              artistRecordState
+	redirects, releases, sourceReleases []string
+	nameCount, sourceTracks             int
 }
 
 func planArtistMerge(ctx context.Context, tx *sql.Tx, target, source artistIdentity) (artistMergeScope, error) {
@@ -98,13 +98,22 @@ func planArtistMerge(ctx context.Context, tx *sql.Tx, target, source artistIdent
 	if err := boundedArtistState(before); err != nil {
 		return artistMergeScope{}, err
 	}
-	return artistMergeScope{before: before, redirects: redirects, releases: releases, nameCount: len(nameKeys), sourceReleaseCount: len(sourceReleases), sourceTracks: sourceTracks}, nil
+	return artistMergeScope{before: before, redirects: redirects, releases: releases, sourceReleases: sourceReleases, nameCount: len(nameKeys), sourceTracks: sourceTracks}, nil
 }
 
 func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operationID string, target, source artistIdentity) (operations.Outcome, error) {
 	scope, err := planArtistMerge(ctx, tx, target, source)
 	if err != nil {
 		return operations.Outcome{}, err
+	}
+	// 路由只在来源方变化，保留方自己的署名行不变。
+	releases := scope.sourceReleases
+	widen, err := mergeChangesProtectedNames(ctx, tx, target.ID, source.ID)
+	if err != nil {
+		return operations.Outcome{}, err
+	}
+	if widen {
+		releases = scope.releases
 	}
 	before := scope.before
 	keys := make([]string, 0, len(before.Bindings))
@@ -134,7 +143,7 @@ func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operatio
 	for _, id := range oldIDs {
 		mapping[id] = target.ID
 	}
-	if err := g.refresh(ctx, tx, scope.releases, append([]string{target.ID}, oldIDs...), mapping); err != nil {
+	if err := g.refresh(ctx, tx, releases, append([]string{target.ID}, oldIDs...), mapping); err != nil {
 		return operations.Outcome{}, err
 	}
 	after := emptyArtistState()
@@ -155,7 +164,7 @@ func (g *ArtistGovernance) mergeLocked(ctx context.Context, tx *sql.Tx, operatio
 		a.OperationID = &operationID
 		after.Assignments = append(after.Assignments, a)
 	}
-	after.Changes = map[string]any{"kind": operations.TypeArtistMerge, "source": artistNameSnapshot(source), "target": artistNameSnapshot(target), "name_count": scope.nameCount, "release_count": scope.sourceReleaseCount, "track_count": scope.sourceTracks}
+	after.Changes = map[string]any{"kind": operations.TypeArtistMerge, "source": artistNameSnapshot(source), "target": artistNameSnapshot(target), "name_count": scope.nameCount, "release_count": len(scope.sourceReleases), "track_count": scope.sourceTracks}
 	if err := boundedArtistState(after); err != nil {
 		return operations.Outcome{}, err
 	}

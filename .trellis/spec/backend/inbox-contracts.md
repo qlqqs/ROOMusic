@@ -24,6 +24,8 @@
 
 每项含 `key,kind,at,open,done`。发行使用 `release:<id>`，带与问题列表相同的 `release,group_id,edition`；认领使用 `claim:<id>`，带与认领列表项相同的完整 `claim`；艺人使用 `artist:name:<left>:<right>`、`artist:same_external:<外部编号>`、`artist:identity:<exception|pending>:<id>`，带原队列项 `artist`。同一艺人键有多个可操作的名字分块或艺人对时，显示最新的一项；同时间按原队列先后取首项。处理后可继续处理该键下的其余候选。艺人索引正在重建时，只统计其余已可读的对象。
 
+同一外部艺人的 `blocked` 按自动合并的次序取首个原因：外部对应、并列署名与分开决定、范围预算。并列署名与分开决定对当前页一次批量核对，只包含外部对应成立的艺人对，不逐对查询。
+
 问题报告的键为 `report:<id>`，时间取报告创建时间。独立的 `report` 属性是与按编号读取接口相同的完整报告资源，`open` 与 `done` 均为 null。关闭后从列表和计数中移除。字段见[管家问题报告合同](./steward-report-contracts.md)。
 
 待处理发行的 `open` 含 `source,artwork,fields,plugin,grouping,missing_tracks,correction_shelved`。`source` 为空或 `{state,candidates}`，状态按 conflict、query_error、unmatched、unidentified 的优先顺序选取：能立即选版本的在前，结论不全的排在未匹配之前。候选数为尚未忽略来源的候选条数之和。`artwork` 为空、`artwork_missing` 或 `artwork_unselected`。`plugin` 是 `fields` 中 plugin_unverified 的子计数。归组和搁置为布尔值，字段和缺失曲目为条数。其余对象的 `open` 为 null。已处理对象的 `done` 按类别给出 `{category,count,at,by}` 数组；待处理对象的 `done` 为 null。

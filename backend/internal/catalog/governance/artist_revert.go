@@ -420,7 +420,7 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 		return operations.Outcome{}, artistRevertConflict()
 	}
 	var releases []string
-	if r.Type == operations.TypeArtistMerge || r.Type == operations.TypeArtistRename {
+	if r.Type == operations.TypeArtistMerge {
 		releases, _, err = affectedArtistReleases(ctx, tx, p.ids)
 		if err != nil {
 			return operations.Outcome{}, err
@@ -429,7 +429,7 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 	var mapping map[string]string
 	switch r.Type {
 	case operations.TypeArtistMerge:
-		err = restoreArtistMerge(ctx, tx, r)
+		releases, err = restoreArtistMerge(ctx, tx, r, p.ids, releases)
 		mapping = map[string]string{}
 		for _, old := range p.before.Artists[1:] {
 			resolved := old.ID
@@ -504,7 +504,8 @@ func (k artistReverter) Revert(ctx context.Context, tx *sql.Tx, id string, r ope
 		RevertDetails: operations.ForcedRevertDetails{Forced: !ok}, ExpectedRevision: current.Artists[0].Revision, ResultRevision: restored.Artists[0].Revision, Before: current, After: restored}, nil
 }
 
-func restoreArtistMerge(ctx context.Context, tx *sql.Tx, r operations.Record) error {
+// restoreArtistMerge 恢复合并前的意图，返回需要重建署名的发行。targetReleases 是撤销前保留方名下的全部发行。
+func restoreArtistMerge(ctx context.Context, tx *sql.Tx, r operations.Record, ids, targetReleases []string) ([]string, error) {
 	// 所有恢复都定位原操作写下的行；无原绑定时删除覆盖，重新使用该键的初始路由。
 	const bindings = `jsonb_to_recordset($1::jsonb->'bindings') b(key_id uuid,artist_id uuid,operation_id uuid)`
 	queries := []string{
@@ -520,10 +521,15 @@ func restoreArtistMerge(ctx context.Context, tx *sql.Tx, r operations.Record) er
 	}
 	for _, query := range queries {
 		if _, err := tx.ExecContext(ctx, query, r.Before, r.ID); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	widen, err := mergeChangesProtectedNames(ctx, tx, ids[0], ids[1])
+	if err != nil || widen {
+		return targetReleases, err
+	}
+	// 恢复的绑定、覆盖与重定向都指回来源方的身份，其余署名仍归保留方。
+	return routedArtistReleases(ctx, tx, ids[1:])
 }
 
 func restoreArtistIgnores(ctx context.Context, tx *sql.Tx, p *artistRevertPlan) error {
