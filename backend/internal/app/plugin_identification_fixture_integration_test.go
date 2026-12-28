@@ -171,11 +171,16 @@ func newIdentificationFixture(t *testing.T, groups ...string) *identificationFix
 
 func newPluginProgramFixture(t *testing.T, upstream http.Handler, options ...Option) *identificationFixture {
 	t.Helper()
+	return newLoggedPluginProgramFixture(t, slog.New(slog.NewTextHandler(io.Discard, nil)), upstream, options...)
+}
+
+func newLoggedPluginProgramFixture(t *testing.T, logger *slog.Logger, upstream http.Handler, options ...Option) *identificationFixture {
+	t.Helper()
 	server := httptest.NewServer(upstream)
 	t.Cleanup(server.Close)
 	clock := newProgramClock()
 	options = append(options, WithCurationProgram(true, clock.options()))
-	app := newConfiguredIntegrationTestApplication(t, slog.New(slog.NewTextHandler(io.Discard, nil)), config.Server{UpstreamMockURL: server.URL}, options...)
+	app := newConfiguredIntegrationTestApplication(t, logger, config.Server{UpstreamMockURL: server.URL}, options...)
 	clock.wait(t)
 	f := &identificationFixture{pluginTestHost: &pluginTestHost{integrationTestApplication: app, admin: app.createUser(t, "admin")}, clock: clock, root: uuid.New()}
 	mustExec(t, app, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,$2,'active',1)`, f.root, app.allowedRoot)

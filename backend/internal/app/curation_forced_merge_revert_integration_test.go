@@ -74,10 +74,15 @@ func applyModelReleaseMerge(t *testing.T, f *curationFixture) string {
 	preview, err := f.writer.PreviewReleaseMerge(t.Context(), item)
 	requireCurationOK(t, err)
 	ctx := curation.WithModelRun(t.Context(), &curation.ModelRun{ConversationID: conversation, Model: "test-model", ActorID: f.admin.id, PendingItemID: item.ID})
-	result, err := f.writer.MergeReleases(ctx, curation.ReleaseAutoMerge{ItemID: item.ID, Token: preview.Token, BatchID: f.batch(t, "model"),
-		Key: uuid.New(), Source: curation.Source{Kind: "model", Provider: "test-model", Basis: "合成并入依据"}})
-	requireCurationOK(t, err)
-	return result.OperationID
+	merge := curation.ReleaseAutoMerge{ItemID: item.ID, Token: preview.Token, BatchID: f.batch(t, "model"),
+		Key: uuid.New(), Source: curation.Source{Kind: "model", Provider: "test-model", Basis: "合成并入依据"}}
+	var operation string
+	requireLocalModelWrite(t, f.application, f.writer, func() {
+		result, err := f.writer.MergeReleases(ctx, merge)
+		requireCurationOK(t, err)
+		operation = result.OperationID
+	}, f.a, f.b)
+	return operation
 }
 
 func testForcedReleaseMerge(t *testing.T) {

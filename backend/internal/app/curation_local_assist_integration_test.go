@@ -322,7 +322,10 @@ func TestPostgreSQLLocalAssistGroupingRevert(t *testing.T) {
 			grouping.Albums = append(grouping.Albums, struct {
 				Files []curation.LocalGroupFile `json:"files"`
 			}{Files: files})
-			requireCurationOK(t, writer.SubmitLocal(ctx, curation.LocalInput{ItemID: item.ID, Decision: "apply", Grouping: grouping}))
+			// 其余成员到重新扫描时才并入，那次扫描自己会触发更新。
+			requireLocalModelWrite(t, app, writer, func() {
+				requireCurationOK(t, writer.SubmitLocal(ctx, curation.LocalInput{ItemID: item.ID, Decision: "apply", Grouping: grouping}))
+			}, item.TargetID)
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM local_model_groupings WHERE jsonb_array_length(assignments)=2`)
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM library_directory_states WHERE directory IN ('Box/First','Box/Second')`)
 			if got := assistSnapshot(t, app); got != before {

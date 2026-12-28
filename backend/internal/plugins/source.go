@@ -33,8 +33,9 @@ func (p *Source) current() bool {
 	return i >= 0 && p.store.installed[i] == p && p.Reason() == ""
 }
 
-func (p *Source) call(ctx context.Context, name string, input any, out any) error {
-	return p.callDecoded(ctx, name, input, func(b []byte) bool { return strict(b, out) })
+// call 把结果解码到 out，再由 valid 核对各字段；核对不过与返回值无效同样处理。
+func (p *Source) call(ctx context.Context, name string, input any, out any, valid func() bool) error {
+	return p.callDecoded(ctx, name, input, func(b []byte) bool { return strict(b, out) && valid() })
 }
 
 // callDecoded 调用插件函数。来源恢复与否看整次调用：有结果或明确没有匹配，并且真的向上游请求成功过才算。
@@ -113,6 +114,11 @@ func (p *Source) invalid(ctx context.Context, name string) error {
 	return sources.ErrInvalidResponse
 }
 
+func (p *Source) validImageURL(raw string) bool {
+	_, _, _, err := p.imageEndpoint(raw)
+	return err == nil
+}
+
 func (p *Source) Covers(ctx context.Context, t sources.CoverTarget) ([]sources.CoverImage, error) {
 	var r struct {
 		URL     string          `json:"url"`
@@ -125,20 +131,21 @@ func (p *Source) Covers(ctx context.Context, t sources.CoverTarget) ([]sources.C
 	if t.AlbumID != "" {
 		query["album_id"] = t.AlbumID
 	}
-	err := p.call(ctx, "cover_art", query, &r)
-	if err != nil {
-		return nil, err
-	}
-	if _, _, _, err := p.imageEndpoint(r.URL); err != nil || len(r.MIME) > 128 {
-		return nil, p.invalid(ctx, "cover_art")
-	}
-	image := sources.CoverImage{PluginVersion: p.Manifest.Version, ID: sources.ImageURLID(r.URL), URL: r.URL, Front: true}
-	if r.Title != nil || r.Artist != nil || r.AlbumID != nil {
+	image := sources.CoverImage{PluginVersion: p.Manifest.Version, Front: true}
+	err := p.call(ctx, "cover_art", query, &r, func() bool {
+		if !p.validImageURL(r.URL) || len(r.MIME) > 128 {
+			return false
+		}
+		image.ID, image.URL = sources.ImageURLID(r.URL), r.URL
+		if r.Title == nil && r.Artist == nil && r.AlbumID == nil {
+			return true
+		}
 		d := trackDecoder{source: p}
 		image.Echo = &sources.CoverEcho{Title: d.optionalName(r.Title), Artist: d.optionalName(r.Artist), AlbumID: d.echoID(r.AlbumID)}
-		if d.invalid {
-			return nil, p.invalid(ctx, "cover_art")
-		}
+		return !d.invalid
+	})
+	if err != nil {
+		return nil, err
 	}
 	return []sources.CoverImage{image}, nil
 }
@@ -174,15 +181,23 @@ func (p *Source) LyricsFor(ctx context.Context, q sources.LyricsQuery) (sources.
 	if q.LyricsID != "" {
 		query["lyrics_id"] = q.LyricsID
 	}
-	err := p.call(ctx, "lyrics", query, &r)
-	if err != nil {
-		return sources.Lyrics{}, err
-	}
-	if _, ok := webURL(r.SourceURL); !ok || !validExternalID(r.ID) || len(r.Text) > 65536 || strings.TrimSpace(r.Text) == "" || strings.ContainsRune(r.Text, 0) || strings.Count(r.Text, "\n") >= 2000 {
-		return sources.Lyrics{}, p.invalid(ctx, "lyrics")
-	}
-	l := sources.Lyrics{ID: r.ID, PluginVersion: p.Manifest.Version, Unverified: true}
-	if r.Title != nil || r.Artist != nil || r.DurationSeconds != nil || r.TrackID != nil {
+	l := sources.Lyrics{PluginVersion: p.Manifest.Version, Unverified: true}
+	err := p.call(ctx, "lyrics", query, &r, func() bool {
+		if _, ok := webURL(r.SourceURL); !ok || !validExternalID(r.ID) || len(r.Text) > 65536 || strings.TrimSpace(r.Text) == "" || strings.ContainsRune(r.Text, 0) || strings.Count(r.Text, "\n") >= 2000 {
+			return false
+		}
+		l.ID = r.ID
+		switch r.Kind {
+		case "synced":
+			l.Synced = r.Text
+		case "plain":
+			l.Plain = r.Text
+		default:
+			return false
+		}
+		if r.Title == nil && r.Artist == nil && r.DurationSeconds == nil && r.TrackID == nil {
+			return true
+		}
 		d := trackDecoder{source: p}
 		l.Echo = &sources.LyricsEcho{
 			Title: d.optionalName(r.Title), Artist: d.optionalName(r.Artist), TrackID: d.echoID(r.TrackID),
@@ -192,17 +207,10 @@ func (p *Source) LyricsFor(ctx context.Context, q sources.LyricsQuery) (sources.
 		if l.Echo.DurationSeconds != nil {
 			l.DurationSeconds = *l.Echo.DurationSeconds
 		}
-		if d.invalid || l.Echo.DurationSeconds != nil && *l.Echo.DurationSeconds < 0 {
-			return sources.Lyrics{}, p.invalid(ctx, "lyrics")
-		}
-	}
-	switch r.Kind {
-	case "synced":
-		l.Synced = r.Text
-	case "plain":
-		l.Plain = r.Text
-	default:
-		return sources.Lyrics{}, p.invalid(ctx, "lyrics")
+		return !d.invalid && l.DurationSeconds >= 0
+	})
+	if err != nil {
+		return sources.Lyrics{}, err
 	}
 	return l, nil
 }
@@ -252,13 +260,14 @@ func (p *Source) ArtistImage(ctx context.Context, l sources.ArtistLinks) (source
 		URL    string `json:"url"`
 		Author string `json:"author,omitempty"`
 	}
-	err := p.call(ctx, "artist_image", map[string]string{"mbid": l.MBID, "name": l.Name, "wikidata": l.WikidataID}, &r)
+	var c sources.Attribution
+	err := p.call(ctx, "artist_image", map[string]string{"mbid": l.MBID, "name": l.Name, "wikidata": l.WikidataID}, &r, func() bool {
+		var ok bool
+		c, ok = p.credit(r.credit)
+		return ok && len(r.Author) <= 512 && p.validImageURL(r.URL)
+	})
 	if err != nil {
 		return sources.ArtistImage{}, err
-	}
-	c, ok := p.credit(r.credit)
-	if !ok || len(r.Author) > 512 {
-		return sources.ArtistImage{}, p.invalid(ctx, "artist_image")
 	}
 	c.Author = sources.PlainText(r.Author)
 	b, err := p.DownloadImage(ctx, r.URL)
@@ -274,14 +283,16 @@ func (p *Source) ArtistBio(ctx context.Context, l sources.ArtistLinks, lang stri
 		Text string `json:"text"`
 		Lang string `json:"lang"`
 	}
-	err := p.call(ctx, "artist_bio", map[string]string{"mbid": l.MBID, "name": l.Name, "lang": lang}, &r)
+	var c sources.Attribution
+	var txt string
+	err := p.call(ctx, "artist_bio", map[string]string{"mbid": l.MBID, "name": l.Name, "lang": lang}, &r, func() bool {
+		var ok bool
+		c, ok = p.credit(r.credit)
+		txt = sources.BioText(r.Text)
+		return ok && txt != "" && r.Lang == lang && !strings.ContainsRune(txt, 0)
+	})
 	if err != nil {
 		return sources.ArtistBio{}, err
-	}
-	c, ok := p.credit(r.credit)
-	txt := sources.BioText(r.Text)
-	if !ok || txt == "" || r.Lang != lang || strings.ContainsRune(txt, 0) {
-		return sources.ArtistBio{}, p.invalid(ctx, "artist_bio")
 	}
 	return sources.ArtistBio{Attribution: c, ID: r.ID, Text: txt, Lang: lang}, nil
 }
@@ -298,26 +309,27 @@ func (p *Source) ReleaseDescription(ctx context.Context, l sources.ReleaseLinks,
 	if l.Plugin != nil {
 		album = *l.Plugin
 	}
-	const name = string(sources.ReleaseDescriptionLookup)
-	err := p.call(ctx, name, map[string]string{
+	var c sources.Attribution
+	var txt string
+	err := p.call(ctx, string(sources.ReleaseDescriptionLookup), map[string]string{
 		"release_group_mbid": l.ReleaseGroupMBID, "release_mbid": l.ReleaseMBID, "album_id": album.AlbumID,
 		"title": album.Title, "artist": album.Artist, "lang": lang,
-	}, &r)
+	}, &r, func() bool {
+		// 清理 HTML 或截取首段会丢掉原文中的 NUL。
+		if r.Lang != lang || strings.ContainsRune(r.Text, 0) || strings.ContainsRune(r.License, 0) ||
+			strings.ContainsRune(r.Title, 0) || strings.ContainsRune(r.Artist, 0) {
+			return false
+		}
+		if l.ReleaseGroupMBID == "" && (album.SameText == nil || !album.SameText(album.Title, r.Title) || !album.SameText(album.Artist, r.Artist)) {
+			return false
+		}
+		var ok bool
+		c, ok = p.credit(r.credit)
+		txt = sources.BioText(r.Text)
+		return ok && txt != ""
+	})
 	if err != nil {
 		return sources.ReleaseDescription{}, err
-	}
-	// 清理 HTML 或截取首段会丢掉原文中的 NUL。
-	if r.Lang != lang || strings.ContainsRune(r.Text, 0) || strings.ContainsRune(r.License, 0) ||
-		strings.ContainsRune(r.Title, 0) || strings.ContainsRune(r.Artist, 0) {
-		return sources.ReleaseDescription{}, p.invalid(ctx, name)
-	}
-	if l.ReleaseGroupMBID == "" && (album.SameText == nil || !album.SameText(album.Title, r.Title) || !album.SameText(album.Artist, r.Artist)) {
-		return sources.ReleaseDescription{}, p.invalid(ctx, name)
-	}
-	c, ok := p.credit(r.credit)
-	txt := sources.BioText(r.Text)
-	if !ok || txt == "" {
-		return sources.ReleaseDescription{}, p.invalid(ctx, name)
 	}
 	return sources.ReleaseDescription{Attribution: c, ID: r.ID, Text: txt, Lang: lang}, nil
 }

@@ -128,21 +128,66 @@ func TestPluginSandbox(t *testing.T) {
 }
 
 func TestPluginCallDeadline(t *testing.T) {
+	t.Parallel()
 	e, _, wasm := sandboxFixture(t, "sandbox")
 	requireHealthyPlugin(t, e, wasm)
 	start := time.Now()
-	_, err := e.Call(t.Context(), "slow", func(ctx context.Context) ([]byte, error) {
-		deadline, ok := ctx.Deadline()
-		const budget = 10 * time.Second
-		if !ok || deadline.Before(start.Add(budget)) || deadline.After(time.Now().Add(budget)) {
-			t.Fatalf("插件调用未设置 10 秒截止时间：%v", deadline)
-		}
-		return wasm, nil
-	}, "spin", []byte("{}"), nil)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("死循环应由插件截止时间终止，错误 %v", err)
+	_, err := callFixture(t.Context(), e, wasm, "slow", "spin", []byte("{}"), nil)
+	if elapsed := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || elapsed < Timeout || elapsed > Timeout+5*time.Second {
+		t.Errorf("死循环应在 %s 后由时限终止，用时 %s，错误 %v", Timeout, elapsed, err)
 	}
 	requireHealthyPlugin(t, e, wasm)
+}
+
+func TestPluginClockPauses(t *testing.T) {
+	ctx, clock := startClock(t.Context(), 50*time.Millisecond)
+	defer clock.stop()
+	resume := PauseClock(context.WithValue(ctx, clockKey{}, clock))
+	time.Sleep(100 * time.Millisecond) // 超过时限；停走期间计时器已经停下，不会到时
+	if ctx.Err() != nil || clock.remaining <= 0 {
+		t.Fatalf("排队期间时限仍在走，剩余 %s，错误 %v", clock.remaining, ctx.Err())
+	}
+	resume()
+	<-ctx.Done()
+	if !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+		t.Fatalf("恢复计时后应按时限停下，得到 %v", context.Cause(ctx))
+	}
+}
+
+// 等候执行名额的时间不计入时限：拿到名额以后才开始计时。
+func TestPluginClockStartsAfterQuota(t *testing.T) {
+	e, _, wasm := sandboxFixture(t, "sandbox")
+	var releases []func()
+	for range 2 {
+		release, err := e.acquire(t.Context(), "shared")
+		if err != nil {
+			t.Fatal(err)
+		}
+		releases = append(releases, release)
+	}
+	started := make(chan time.Time, 1)
+	finished := make(chan error, 1)
+	go func() {
+		_, err := e.Call(t.Context(), "shared", func(ctx context.Context) ([]byte, error) {
+			started <- ctx.Value(clockKey{}).(*callClock).resumed
+			return wasm, nil
+		}, "describe", []byte("{}"), nil)
+		finished <- err
+	}()
+	for queued := false; !queued; time.Sleep(time.Millisecond) {
+		e.mu.Lock()
+		queued = e.slots["shared"].users == 3
+		e.mu.Unlock()
+	}
+	freed := time.Now()
+	releases[0]()
+	defer releases[1]()
+	if at := <-started; at.Before(freed) {
+		t.Errorf("还在等候名额时就开始计时，早了 %s", freed.Sub(at))
+	}
+	if err := <-finished; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestPluginConcurrencyQuota(t *testing.T) {
