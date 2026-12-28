@@ -175,7 +175,7 @@ BeginCandidateBatch(ctx, db TxBeginner, scanID, rootID string, feedback *ScanFee
 - 候选保存点成功释放后，反馈登记实际写入的曲目、发行和来源身份；投影登记本候选的变化、沿用曲目，并为每个发行只保留首个成功候选写入前的快照。到时间提前结束的批次只发布已成功部分；批末从前态恢复这些曲目的旧归属，以新建发行的插入值记录创建标题与艺人，于投影刷新后取后态。详见[扫描反馈合同](./scan-feedback-contracts.md)。
 - 曲目保存以候选为单位。先取得各碟 ID，一次查询需要判定的紧凑斜杠署名，按碟号和碟内曲序在 Go 中规划曲目与子表行，并为新曲目分配 UUID。整组来源身份腾位后，新建曲目用一条 INSERT、沿用曲目用一条 UPDATE。更新行数与沿用数不符时报 `errPlannedTrackMissing`，回滚候选。
 - `track_observations`、`track_identifiers`、`track_file_ids`、`track_credits`、`artist_tag_evidence` 各自按候选曲目 ID 限定范围，先删除目标集合中没有的旧行，再插入缺少的新行。按全部业务列匹配，可空列用 `IS NOT DISTINCT FROM`。编号的 `ordinal` 从 0 起，署名的 `position` 从 1 起。同位置换值须先删后插。
-- 字段观察的 `scan_run_id` 和 `observed_at` 记录当前字段内容的写入批次和时间。字段名、值、来源和推断标志都相同时保留原行（含 `xmin`），任一业务值变化才写入本轮扫描号和时间。缺失对账、最近见到曲目和扫描完成探针应读取 `tracks.observed_at`。
+- 字段观察的 `scan_run_id` 和 `observed_at` 记录当前字段内容的写入批次和时间。字段名、值、来源和推断标志都相同时保留原行（含 `xmin`），任一业务值变化才写入本轮扫描号和时间。缺失对账、最近见到曲目和扫描完成探针应读取曲目的有效观察时间（`ingest.TrackObservedAtSQL`）。
 - `track_observations.scan_run_id` 对 `scan_runs` 是 `ON DELETE CASCADE`，未变的观察行会长期引用旧扫描。不得删除旧 `scan_runs` 行；以后要清理扫描历史，须先把外键改为不级联或把仍被引用的扫描排除在外。
 - `Finish` 对成功候选按投影分别合并变化集合。全量扫描只刷新输入变化的投影，修复投影用按代次重建。字段、艺人、搜索的输入和重建触发方式见[扫描批末投影](./library-scan-projections.md)。版本组 ID 在提交成功后发布。
 - 收批：满 `scanSaveBatchSize`（50）个候选或累计写入达 `scanSaveBatchDuration`（1 秒）。进度只在批之间写。每批一行 Info 日志 `event=library.scan.save_batch`、`candidate_count`、`lock_held_ms`。

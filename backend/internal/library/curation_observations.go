@@ -129,14 +129,17 @@ func (f *scanFeedback) checkHeldFiles(root registeredRoot) {
 func finishCurationObservation(ctx context.Context, tx *sql.Tx, scanID string, roots []string, feedback *scanFeedback, succeeded, localFailure bool) error {
 	scan := ingest.ConfirmationScan{ID: scanID, RootIDs: roots, Succeeded: succeeded, LocalFailure: localFailure}
 	if feedback != nil {
+		read := feedback.readDirectories()
 		if succeeded {
-			if err := feedback.observeSkippedDirectories(ctx, tx, &scan); err != nil {
+			if err := feedback.observeSkippedDirectories(ctx, tx, &scan, read); err != nil {
 				return err
 			}
 		} else {
 			scan.Coverage = feedback.coverage.json()
 			scan.FailedFiles = slices.Collect(maps.Keys(feedback.failedFiles))
 		}
+		scan.ReadDirectories = read.json()
+		scan.HeldMedia = feedback.heldMedia
 		scan.AffectedReleases = feedback.affectedReleases
 		scan.Files = slices.Collect(maps.Values(feedback.observedFiles))
 	}

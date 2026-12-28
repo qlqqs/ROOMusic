@@ -112,19 +112,30 @@ func (root registeredRoot) walk(ctx context.Context, db scanExecutor, listing di
 		return nil
 	}
 	if root.scope == scanWholeTree {
+		// open 是当前路径上还在列举的目录。遍历离开一个目录后不再回来，随即定稿它的摘要。
+		var open []string
+		leaveUntil := func(depth int) {
+			for ; len(open) > depth; open = open[:len(open)-1] {
+				listing.leave(open[len(open)-1])
+			}
+		}
+		defer func() { leaveUntil(0) }()
 		return filepath.WalkDir(root.Path, func(path string, entry fs.DirEntry, walkErr error) error {
 			if listing == nil || walkErr != nil {
 				return visit(path, entry, walkErr)
 			}
 			dir := safeRelativePath(root.Path, path)
 			if dir != "" {
-				if err := enter(ingest.DirectoryOf(dir), entry); err != nil {
+				parent := ingest.DirectoryOf(dir)
+				leaveUntil(slices.Index(open, parent) + 1)
+				if err := enter(parent, entry); err != nil {
 					return err
 				}
 			}
 			err := visit(path, entry, walkErr)
 			if err == nil && entry.IsDir() {
 				listing.enter(dir)
+				open = append(open, dir)
 			}
 			return err
 		})
@@ -179,8 +190,29 @@ func (root registeredRoot) walk(ctx context.Context, db scanExecutor, listing di
 				return err
 			}
 		}
+		listing.leave(dir)
 	}
 	return nil
+}
+
+// sourceDirectories 返回本根已入库来源所在的全部目录：物理音频、CUE 父音频和 CUE 文件。
+func (root registeredRoot) sourceDirectories(ctx context.Context, db scanExecutor) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT scan_path_directory(audio_path) FROM scan_track_paths WHERE root_id=$1::uuid
+		UNION SELECT scan_path_directory(sheet_path) FROM scan_track_paths WHERE root_id=$1::uuid AND sheet_path IS NOT NULL`, root.ID)
+	if err != nil {
+		return nil, err
+	}
+	return readScanDirectories(rows)
+}
+
+// withinTree 判断 dir 是 trees 中的某个目录或在它之下。登记根自身不算一棵被删的子树。
+func withinTree(dir string, trees map[string]bool) bool {
+	for ; dir != ""; dir = ingest.DirectoryOf(dir) {
+		if trees[dir] {
+			return true
+		}
+	}
+	return false
 }
 
 // CUE 所在目录和其引用的父音频目录共用一次规划。按数据库中已有的引用展开，
@@ -193,17 +225,19 @@ func (root registeredRoot) expandDirectories(ctx context.Context, db scanExecuto
 	dirs := map[string]bool{}
 	queue := slices.Clone(target.directories)
 	if len(target.removedTrees) > 0 {
-		rows, err := db.QueryContext(ctx, `SELECT DISTINCT regexp_replace(f.path,'(^|/)[^/]*$','')
-			FROM curation_scan_files f WHERE root_id=$1::uuid
-			AND EXISTS(SELECT FROM unnest($2::text[]) removed(dir) WHERE starts_with(f.path,removed.dir||'/'))`, root.ID, target.removedTrees)
+		sources, err := root.sourceDirectories(ctx, db)
 		if err != nil {
 			return nil, err
 		}
-		previous, err := readScanDirectories(rows)
-		if err != nil {
-			return nil, err
+		removed := make(map[string]bool, len(target.removedTrees))
+		for _, dir := range target.removedTrees {
+			removed[dir] = true
 		}
-		queue = append(queue, previous...)
+		for _, dir := range sources {
+			if withinTree(dir, removed) {
+				queue = append(queue, dir)
+			}
+		}
 	}
 	for len(queue) > 0 {
 		batch := []string{}

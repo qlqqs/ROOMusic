@@ -127,7 +127,7 @@ M4 的第三项（2026-10）让管理员把**已不可见的旧版本**上的人
 
 ## 8. 读取接口（只有管理员）
 
-- **`GET /api/v1/release-claims?page=&page_size=`**：待认领列表，按最后一次被看到的时间倒序（名下曲目 `observed_at` 的最大值；没有曲目取归组依据的 `observed_at`；都没有取发行的创建时间），再按 ID；
+- **`GET /api/v1/release-claims?page=&page_size=`**：待认领列表，按最后一次被看到的时间倒序（名下曲目有效观察时间 `ingest.TrackObservedAtSQL` 的最大值；没有曲目取归组依据的 `observed_at`；都没有取发行的创建时间），再按 ID；
   分页默认 50、最大 100（`400 invalid_pagination`）。每项 `{release: {id, title, artist, year, edition}, album: {id, title, other_release_count} | null, location: {root_name, directory}, last_seen_at, holds: {corrections, album, default, reviews, track_corrections, links, suppressions, field_reviews}}`。
   后四项均为整数计数，含零。
   标题是有效值（有修正时就是修正后的名字，管理员认得出）；`album.title` 取**不含旧版本自己**的成员里按代表版本规则排第一的有效标题（可见成员优先）；

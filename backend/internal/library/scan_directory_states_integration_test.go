@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
 	"github.com/qlqq/roomusic/backend/internal/operations"
@@ -77,8 +78,10 @@ func requireDirectorySignatureRuns(t *testing.T, f *libraryFixture, root registe
 func directorySignatureRuns(t *testing.T, f *libraryFixture, root registeredRoot) map[string]string {
 	t.Helper()
 	runs := make(map[string]string)
+	// 撤下签名的行留着观察时间，编号为全零；其他没有签名的行才是扫描遗留的占位。
 	rows, err := f.database.Query(`SELECT directory, signature IS NOT NULL, scan_run_id::text
-		FROM library_directory_states WHERE root_id=$1`, root.ID)
+		FROM library_directory_states WHERE root_id=$1
+		AND NOT (signature IS NULL AND scan_run_id='00000000-0000-0000-0000-000000000000')`, root.ID)
 	directoryOK(t, err)
 	defer rows.Close()
 	for rows.Next() {
@@ -144,14 +147,14 @@ func TestPostgreSQLDirectoryScanStatesFullAndUnchanged(t *testing.T) {
 		requireTrackAt(t, presentTrackIDs(t, f, root.ID), path, id)
 	}
 	requireNoMissingTracks(t, f, root.ID)
-	// 旧路径虽然跳过候选重写，仍会刷新 tracks.observed_at；该字段也用于来源对账。
+	// 跳过的目录只在目录状态上记观察，曲目的有效观察时间仍要达到本轮，来源对账与确认都靠它。
 	var observed, confirmed int
 	directoryOK(t, f.database.QueryRow(`SELECT
-		(SELECT count(*) FROM tracks WHERE source_root_id=$1 AND observed_at >= (SELECT started_at FROM scan_runs WHERE id=$2)),
+		(SELECT count(*) FROM tracks t WHERE source_root_id=$1 AND `+ingest.TrackObservedAtSQL+` >= (SELECT started_at FROM scan_runs WHERE id=$2)),
 		(SELECT count(*) FROM curation_stable_releases s JOIN releases r USING(id) WHERE r.source_root_id=$1)`,
 		root.ID, second.ID).Scan(&observed, &confirmed))
 	if observed != 2 {
-		t.Errorf("tracks.observed_at 达到本轮启动时间的曲目 = %d，期望 2", observed)
+		t.Errorf("有效观察时间达到本轮启动时间的曲目 = %d，期望 2", observed)
 	}
 	if confirmed != 2 {
 		t.Errorf("未变目录中完成静默确认的发行 = %d，期望 2", confirmed)

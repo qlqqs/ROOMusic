@@ -327,7 +327,7 @@ func TestPostgreSQLLocalAssistGroupingRevert(t *testing.T) {
 				requireCurationOK(t, writer.SubmitLocal(ctx, curation.LocalInput{ItemID: item.ID, Decision: "apply", Grouping: grouping}))
 			}, item.TargetID)
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM local_model_groupings WHERE jsonb_array_length(assignments)=2`)
-			b3RequireCount(t, app, 0, `SELECT count(*) FROM library_directory_states WHERE directory IN ('Box/First','Box/Second')`)
+			b3RequireCount(t, app, 0, memberSignatures)
 			if got := assistSnapshot(t, app); got != before {
 				t.Fatalf("提交时已改变成员：%s -> %s", before, got)
 			}
@@ -401,7 +401,7 @@ func TestPostgreSQLLocalAssistGroupingRevert(t *testing.T) {
 				}
 			}
 			b3RequireCount(t, app, 0, `SELECT count(*) FROM local_model_groupings`)
-			b3RequireCount(t, app, 0, `SELECT count(*) FROM library_directory_states WHERE directory IN ('Box/First','Box/Second')`)
+			b3RequireCount(t, app, 0, memberSignatures)
 			runScan(t, app, &admin)
 			b3RequireCount(t, app, 2, currentMemberSignatures)
 			if assistReleaseAt(t, app, left) == assistReleaseAt(t, app, right) {

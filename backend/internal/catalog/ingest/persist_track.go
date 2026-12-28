@@ -218,10 +218,11 @@ func (t *candidateTracks) vacateSourceIdentities(ctx context.Context, tx *sql.Tx
 		return nil, err
 	}
 	// 暂存表没有 planned_track_id 索引：一次取出整组中仍会沿用的持有者，不逐个持有者扫描整根暂存行。
-	_, err = tx.ExecContext(ctx, `UPDATE tracks SET source_identity=NULL,
-		source_status=CASE WHEN id=ANY(ARRAY(SELECT planned_track_id FROM scan_observations
+	// 可能转为 missing，同时写回有效观察时间。
+	_, err = tx.ExecContext(ctx, `UPDATE tracks t SET source_identity=NULL,observed_at=`+TrackObservedAtSQL+`,
+		source_status=CASE WHEN t.id=ANY(ARRAY(SELECT planned_track_id FROM scan_observations
 			WHERE scan_run_id=$2::uuid AND root_id=$3::uuid AND planned_track_id=ANY($1::uuid[])))
-			THEN source_status ELSE 'missing' END WHERE id=ANY($1::uuid[])`, holders, scanID, rootID)
+			THEN t.source_status ELSE 'missing' END WHERE t.id=ANY($1::uuid[])`, holders, scanID, rootID)
 	return visibility, err
 }
 

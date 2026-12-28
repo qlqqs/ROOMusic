@@ -30,23 +30,44 @@ type ConfirmationSource struct {
 // ScanPartialMessage 记在未完整扫描的 error_message 上，表示只有个别候选或文件失败；全库重做据此继续。
 const ScanPartialMessage = "scan_partial"
 
-// ConfirmationScan 是扫描终态事务内核对成员签名所需的观察。Coverage 为 nil 表示完整根目录。
+// ConfirmationScan 是扫描终态事务内核对成员签名所需的观察。
 type ConfirmationScan struct {
-	ID               string
-	RootIDs          []string
-	Succeeded        bool
-	LocalFailure     bool
-	FailedFiles      []ConfirmationSource
-	Coverage         []byte
+	ID           string
+	RootIDs      []string
+	Succeeded    bool
+	LocalFailure bool
+	FailedFiles  []ConfirmationSource
+	// Coverage 是本轮证据覆盖的目录，包含按签名跳过的；nil 表示完整根目录。
+	Coverage []byte
+	// ReadDirectories 是本轮实际读过的目录，格式同 Coverage；只从这些目录找本轮看到的曲目。nil 表示各根整树。
+	ReadDirectories []byte
+	// HeldMedia 是保住的来源所在的碟，可能在读过的目录之外。
+	HeldMedia []string
+	// Skipped 表示有目录按签名跳过。其中已确认的发行成员没变，只需要核对还没有定论的。
+	Skipped          bool
 	AffectedReleases []string
 	Files            []ConfirmationFile
 }
 
+const confirmationStartedAt = `(SELECT started_at FROM scan_runs WHERE id=$3::uuid)`
+
+// 跳过的目录里需要核对的发行：没有确认，或确认了但还留着重试状态、没有签名，或签名还没有计入 CUE 文件大小（见 legacy_cue）。
+// 其余已确认的发行重算只会得到原来的签名和状态。归组、并入改变成员时会撤下目录签名，相应目录不会被跳过。
+var skippedUnsettledReleases = ` UNION
+ SELECT r.id FROM releases r
+ WHERE (NOT r.curation_confirmed OR r.curation_member_signature IS NULL
+   OR r.curation_retry_at IS NOT NULL OR r.curation_confirm_failures<>0
+   OR (r.curation_changed_at IS NULL AND EXISTS (SELECT FROM media m JOIN tracks t ON t.medium_id=m.id
+       WHERE m.release_id=r.id AND t.source_status='present' AND t.cue_sheet_path IS NOT NULL)))
+   AND EXISTS (SELECT FROM media m JOIN tracks t ON t.medium_id=m.id
+       WHERE m.release_id=r.id AND t.source_root_id=ANY($2::uuid[]) AND t.source_status='present'
+         AND ` + trackObservedSinceSQL(confirmationStartedAt) + `)`
+
 // 局部失败时没有缺失对账，要求展示发行的所有现存曲目本轮都被看到。
-const localConfirmationEvidence = `WITH failed AS MATERIALIZED (
- SELECT * FROM jsonb_to_recordset($6::jsonb) AS x(root uuid,path text)
+var localConfirmationEvidence = `WITH failed AS MATERIALIZED (
+ SELECT * FROM jsonb_to_recordset($10::jsonb) AS x(root uuid,path text)
 ), observed AS (
- SELECT m.release_id,bool_and(t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$3::uuid)
+ SELECT m.release_id,bool_and(` + trackObservedSinceSQL(confirmationStartedAt) + `
    AND audio.root IS NULL AND sheet.root IS NULL) AS usable
  FROM media m JOIN tracks t ON t.medium_id=m.id
  LEFT JOIN failed audio ON audio.root=t.source_root_id AND audio.path=coalesce(t.cue_parent_relative_path,t.relative_path)
@@ -68,8 +89,17 @@ func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationSc
 	if err != nil {
 		return err
 	}
+	read, err := scanTracksInScope(scan.RootIDs, scan.ReadDirectories)
+	if err != nil {
+		return err
+	}
+	var skipped string
+	if scan.Skipped {
+		skipped = skippedUnsettledReleases
+	}
 	// 整次扫描的证据是否可用由扫描结果决定；局部失败时逐个发行判断。
-	args := []any{string(data), scan.RootIDs, scan.ID, scan.Coverage, scan.AffectedReleases}
+	args := []any{string(data), scan.RootIDs, scan.ID, scan.Coverage, scan.AffectedReleases,
+		read.wholeRoots, read.roots, read.directories, scan.HeldMedia}
 	evidence := `SELECT s.*,` + strconv.FormatBool(scan.Succeeded) + ` AS usable FROM signatures s`
 	if !scan.Succeeded && scan.LocalFailure {
 		if scan.FailedFiles == nil {
@@ -84,12 +114,14 @@ func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationSc
 	}
 	_, err = tx.ExecContext(ctx, `WITH extras AS MATERIALIZED (
  SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(root uuid,path text,size bigint,directory text,unread bool,waiting bool,moving bool,tree bool,scope text)
+), candidates AS NOT MATERIALIZED (
+ SELECT t.medium_id,t.source_root_id,`+TrackDirectorySQL+` AS directory FROM tracks t
+ WHERE t.source_status='present' AND `+trackObservedSinceSQL(confirmationStartedAt)+`
+), seen AS (`+scopedTrackRowsSQL("$6", "$7", "$8")+`
 ), selected_releases(id) AS (
  SELECT unnest($5::uuid[])
  UNION
- SELECT release_id FROM media WHERE id=ANY(ARRAY(
-   SELECT DISTINCT t.medium_id FROM tracks t WHERE t.source_root_id=ANY($2::uuid[]) AND t.source_status='present'
-     AND t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$3::uuid)))
+ SELECT release_id FROM media WHERE id=ANY(ARRAY(SELECT medium_id FROM seen UNION SELECT unnest($9::uuid[])))`+skipped+`
 ), files AS MATERIALIZED (
  SELECT f.*,regexp_replace(f.path,'[^/]*$','') AS directory_prefix FROM curation_scan_files f
  WHERE f.release_id=ANY(ARRAY(SELECT id FROM selected_releases))

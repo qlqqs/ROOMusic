@@ -44,6 +44,20 @@ func IsDiscDirectory(name string) bool {
 // TrackDirectorySQL 取 tracks 别名 t 的扫描目录：虚拟轨由 sheet 枚举，物理轨由音频目录枚举。
 const TrackDirectorySQL = `scan_track_directory(t.source_kind,t.cue_sheet_path,t.relative_path)`
 
+// trackInDirectoriesSQL 判断曲目的扫描目录是否在参数给出的目录列表内。写成半连接，按目录摘要走 tracks_scan_directory_idx。
+func trackInDirectoriesSQL(parameter string) string {
+	return `EXISTS (SELECT FROM unnest(` + parameter + `::text[]) scanned(directory)
+		WHERE scan_same_directory(` + TrackDirectorySQL + `,scanned.directory))`
+}
+
+// trackInScanScopeSQL 是局部扫描的曲目条件；directories 为 nil 表示整根都读过。
+func trackInScanScopeSQL(parameter string, directories []string) string {
+	if directories == nil {
+		return parameter + `::text[] IS NULL`
+	}
+	return trackInDirectoriesSQL(parameter)
+}
+
 // 扫描覆盖按根记录：整个参数为空表示全库整树，根的值为 JSON null 表示该根整树。
 func directoryCoveredSQL(parameter, root, directory string) string {
 	coverage := parameter + "::jsonb"
@@ -81,9 +95,12 @@ func scanTracksInScope(rootIDs []string, raw []byte) (scanTrackScope, error) {
 	return scope, nil
 }
 
+// scopedTrackRowsSQL 从 candidates 取范围内的行，参数依次为 scanTrackScope 的三项。
 // candidates 提供 source_root_id 和 directory。两种范围互斥，目录输入按键去重。
-const scopedTrackRowsSQL = `
-	SELECT c.* FROM candidates c WHERE c.source_root_id=ANY($1::uuid[])
+func scopedTrackRowsSQL(wholeRoots, roots, directories string) string {
+	return `
+	SELECT c.* FROM candidates c WHERE c.source_root_id=ANY(` + wholeRoots + `::uuid[])
 	UNION ALL
-	SELECT c.* FROM (SELECT DISTINCT root_id,directory FROM unnest($2::uuid[],$3::text[]) d(root_id,directory)) d
+	SELECT c.* FROM (SELECT DISTINCT root_id,directory FROM unnest(` + roots + `::uuid[],` + directories + `::text[]) d(root_id,directory)) d
 	JOIN candidates c ON c.source_root_id=d.root_id AND scan_same_directory(c.directory,d.directory)`
+}

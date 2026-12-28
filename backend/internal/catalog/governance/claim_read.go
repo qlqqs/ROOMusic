@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
@@ -24,10 +25,10 @@ const maxClaimHints = 3
 // claimRootName 是 library_roots 的显示名：路径末段，与扫描目录列表（filepath.Base）一致，不暴露绝对路径。
 const claimRootName = `NULLIF(regexp_replace(claim_root.path, '^.*/', ''), '')`
 
-// claimLastSeen 是旧版本最后一次被看到的时间：名下曲目 observed_at 的最大值；名下没有曲目时取归组依据的 observed_at，都没有时取发行的创建时间。
+// claimLastSeen 是旧版本最后一次被看到的时间：名下曲目有效观察时间（ingest.TrackObservedAtSQL）的最大值；名下没有曲目时取归组依据的 observed_at，都没有时取发行的创建时间。
 // 引用外层的 releases。
 const claimLastSeen = `COALESCE(
-	(SELECT MAX(last_track.observed_at) FROM tracks last_track JOIN media last_medium ON last_medium.id = last_track.medium_id WHERE last_medium.release_id = releases.id),
+	(SELECT MAX(` + ingest.TrackObservedAtSQL + `) FROM tracks t JOIN media last_medium ON last_medium.id = t.medium_id WHERE last_medium.release_id = releases.id),
 	(SELECT last_evidence.observed_at FROM release_grouping_evidence last_evidence WHERE last_evidence.release_id = releases.id),
 	releases.created_at)`
 

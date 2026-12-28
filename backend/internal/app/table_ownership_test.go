@@ -117,7 +117,7 @@ var sharedTables = map[string]sharedTable{
 		"catalog/ingest": removeRootReason,
 	}},
 	"library_directory_states": {owner: "library", writers: map[string]string{
-		"catalog/ingest": "InvalidateDirectoryStates 在归组变化、并入、全库重做和删除目录后删掉受影响目录的扫描签名，下次扫描重新规划这些目录；哪些目录受影响由 ingest 的归组规则决定（ingest/directory_states.go）",
+		"catalog/ingest": "InvalidateDirectoryStates 在归组变化、并入、全库重做和删除目录后撤下受影响目录的扫描签名，下次扫描重新规划这些目录；哪些目录受影响由 ingest 的归组规则决定（ingest/directory_states.go）",
 	}},
 	"library_parse_cache": {owner: "library", writers: map[string]string{
 		"catalog/ingest": "扫描中发现文件已变化时丢掉它的暂存观察，并在同一语句里删掉它的解析缓存（ingest/held_sources.go DiscardChangedFile）",
@@ -243,7 +243,6 @@ var sharedTables = map[string]sharedTable{
 	"tracks": {owner: "catalog/ingest", writers: map[string]string{
 		"catalog":            "艺人图恢复显示署名后回写 tracks.artist（artistgraph/facts.go），与署名重算同一事务",
 		"catalog/governance": "认领和曲目修正递增曲目 edit_revision（governance/claim_object_write.go、track_corrections.go），这个版本号归治理维护",
-		"library":            "增量扫描跳过签名未变的目录时刷新其中曲目的 observed_at（library/scan_dir_states.go），把成员确认扩大到整根",
 		"tagwriteback":       "写完标签后把曲目来源大小与修改时间改成新值（tagwriteback/rebase.go），扫描不把它当作外部改动",
 	}},
 }
