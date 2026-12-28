@@ -21,7 +21,7 @@ type ArtistCandidateQueue struct {
 
 const visibleCandidateArtistsSQL = `WITH visible_artists AS NOT MATERIALIZED (
  SELECT a.id FROM artists a JOIN artist_profiles p ON p.artist_id=a.id
- LEFT JOIN artist_overrides o ON o.artist_id=a.id WHERE o.redirect_artist_id IS NULL
+ WHERE NOT EXISTS (SELECT FROM artist_overrides o WHERE o.artist_id=a.id AND o.redirect_artist_id IS NOT NULL)
  AND EXISTS (SELECT FROM artist_effective_credits c WHERE c.artist_id=a.id AND (
  EXISTS (SELECT FROM tracks t WHERE t.id=c.track_id AND t.source_status='present') OR
  EXISTS (SELECT FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=c.release_id AND t.source_status='present'))))`

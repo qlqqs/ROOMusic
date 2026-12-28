@@ -25,10 +25,11 @@ const (
 // 目录观察时间也不在，它只影响 present 曲目，而待认领的发行没有 present 曲目。
 const claimRevisionSQL = `SELECT catalog+indexes+merge_inputs+inbox FROM catalog_read_versions WHERE id`
 
-// claimPlace 是一个发行和它最后所在的目录。
+// claimPlace 是一个发行和它最后所在的目录。lastSeen 是最后一次被看到的时间，只在待认领集合里有。
 type claimPlace struct {
 	id              string
 	root, directory sql.NullString
+	lastSeen        sql.NullTime
 }
 
 func (p claimPlace) sameDirectory(other claimPlace) bool {
@@ -37,6 +38,11 @@ func (p claimPlace) sameDirectory(other claimPlace) bool {
 
 // ClaimSet 是待认领集合，最近看到的在前，再按 ID。它可能落后，用到的项要经 confirmClaims 复核；由缓存共享，只读。
 type ClaimSet []claimPlace
+
+// Entry 返回第 i 项的发行 ID 与最后一次被看到的时间。
+func (set ClaimSet) Entry(i int) (id string, lastSeen time.Time) {
+	return set[i].id, set[i].lastSeen.Time
+}
 
 type claimCache struct {
 	lifecycle context.Context
@@ -57,7 +63,7 @@ func (c *claimCache) build(ctx context.Context) (ClaimSet, int64, error) {
 		if err := tx.QueryRowContext(ctx, claimRevisionSQL).Scan(&revision); err != nil {
 			return nil, err
 		}
-		return readClaimPlaces(ctx, tx, releaseClaimablePredicate+` ORDER BY `+claimLastSeen+` DESC,releases.id`)
+		return readClaimPlaces(ctx, tx, claimLastSeen, releaseClaimablePredicate+` ORDER BY last_seen DESC,releases.id`)
 	})
 	return set, revision, err
 }
@@ -72,8 +78,9 @@ func (s *Store) ClaimSet(ctx context.Context) (ClaimSet, error) {
 	return set, err
 }
 
-func readClaimPlaces(ctx context.Context, database catalog.Queryer, where string, args ...any) ([]claimPlace, error) {
-	rows, err := database.QueryContext(ctx, `SELECT releases.id::text,releases.source_root_id::text,releases.relative_directory FROM releases WHERE `+where, args...)
+// readClaimPlaces 读取 where 选中的发行，lastSeen 是取最后看到时间的表达式。
+func readClaimPlaces(ctx context.Context, database catalog.Queryer, lastSeen, where string, args ...any) ([]claimPlace, error) {
+	rows, err := database.QueryContext(ctx, `SELECT releases.id::text,releases.source_root_id::text,releases.relative_directory,`+lastSeen+` AS last_seen FROM releases WHERE `+where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("%w: claim releases: %w", catalog.ErrQuery, err)
 	}
@@ -81,7 +88,7 @@ func readClaimPlaces(ctx context.Context, database catalog.Queryer, where string
 	var places []claimPlace
 	for rows.Next() {
 		var place claimPlace
-		if err := rows.Scan(&place.id, &place.root, &place.directory); err != nil {
+		if err := rows.Scan(&place.id, &place.root, &place.directory, &place.lastSeen); err != nil {
 			return nil, err
 		}
 		places = append(places, place)

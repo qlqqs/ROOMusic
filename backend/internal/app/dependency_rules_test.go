@@ -26,7 +26,7 @@ type packageRule struct {
 // 新增包必须先在这里声明规则，测试才会通过。
 var packageRules = map[string]packageRule{
 	"apicontract":                       {},
-	"inbox":                             {imports: []string{"platform/shortcache", "apicontract", "catalog", "catalog/governance", "operations", "curation"}},
+	"inbox":                             {imports: []string{"platform/revisioncache", "apicontract", "catalog", "catalog/governance", "operations", "curation"}},
 	"inbox/httpapi":                     {imports: []string{"platform/i18n", "inbox", "identity", "platform/httpserver"}, http: true},
 	"scrobbling":                        {imports: []string{"catalog", "platform/buildinfo", "platform/egress", "platform/secret", "platform/uuid", "sources"}, http: true},
 	"scrobbling/httpapi":                {imports: []string{"platform/i18n", "identity", "platform/egress", "platform/httpserver", "scrobbling"}, http: true},
@@ -198,7 +198,7 @@ var packageRules = map[string]packageRule{
 	"library/httpapi":                   {imports: []string{"platform/i18n", "apicontract", "identity", "library", "library/upload", "platform/httpserver", "platform/uuid"}, http: true},
 	"playback/httpapi":                  {imports: []string{"platform/i18n", "identity", "platform/httpserver", "platform/uuid", "playback"}, http: true},
 	"listening/httpapi":                 {imports: []string{"platform/i18n", "identity", "listening", "platform/httpserver", "platform/uuid"}, http: true},
-	"app": {imports: []string{"recommend", "recommend/httpapi", "ptp", "similar", "similar/httpapi", "steward/reports", "platform/i18n", "inbox/httpapi", "platform/pathutil", "steward/apitools", "networkproxy", "networkproxy/httpapi", "platform/egress", "subsonic/auth", "subsonic/httpapi", "insights", "insights/httpapi", "updatecheck", "updatecheck/httpapi", "platform/buildinfo", "plugins", "plugins/httpapi",
+	"app": {imports: []string{"recommend", "recommend/httpapi", "ptp", "similar", "similar/httpapi", "steward/reports", "platform/i18n", "inbox", "inbox/httpapi", "platform/pathutil", "steward/apitools", "networkproxy", "networkproxy/httpapi", "platform/egress", "subsonic/auth", "subsonic/httpapi", "insights", "insights/httpapi", "updatecheck", "updatecheck/httpapi", "platform/buildinfo", "plugins", "plugins/httpapi",
 		"curation", "curation/program", "curation/httpapi", "curation/model", "curation/stewardtools", "steward/provider", "sources", "sources/acoustid", "playback/fingerprint", "sources/musicbrainz", "sources/coverartarchive", "sources/lrclib",
 		"sources/wikidata", "sources/commons", "sources/wikipedia", "sources/fanarttv", "sources/theaudiodb",
 		"platform/diagnostics", "platform/diagnostics/clientevents", "platform/diagnostics/httpapi", "platform/diagnostics/stewardtools", "backup/stewardtools", "identity/stewardtools", "playback/stewardtools", "dspsettings/stewardtools",

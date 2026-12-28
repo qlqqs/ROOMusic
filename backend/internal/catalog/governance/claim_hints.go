@@ -77,7 +77,7 @@ func (s *Store) LoadClaimHintsBatch(ctx context.Context, set ClaimSet, releaseID
 
 // claimHintTargets 返回 ids 里存在且可见的发行。
 func (s *Store) claimHintTargets(ctx context.Context, ids []string) ([]claimPlace, error) {
-	return readClaimPlaces(ctx, s.database, `releases.id=ANY($1::uuid[]) AND `+releasesql.ReleaseVisiblePredicate, ids)
+	return readClaimPlaces(ctx, s.database, `NULL::timestamptz`, `releases.id=ANY($1::uuid[]) AND `+releasesql.ReleaseVisiblePredicate, ids)
 }
 
 // claimHints 为每个目标在集合里找同目录或同路径的旧版本，沿用集合的次序。

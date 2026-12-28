@@ -1,53 +1,160 @@
 package inbox
 
 import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
-	"github.com/qlqq/roomusic/backend/internal/curation"
-	"github.com/qlqq/roomusic/backend/internal/operations"
 )
 
-// 先按对象汇合，再计数和分页。完整的发行、认领和艺人资料只为当前页加载。
-var indexCTE = `WITH visible AS (` + catalog.VisibleReleaseIDsSQL + `),
- issues AS (` + governance.InboxIssueCountsSQL + `), sources AS (` + curation.InboxOpenSourcesSQL + `),
- open_release AS (
- SELECT id,greatest(i.open_at,s.at) at,
- array_remove(ARRAY[
- CASE WHEN s.id IS NOT NULL OR i.open_unidentified>0 THEN 'source' END,
- CASE WHEN i.open_artwork_missing+i.open_artwork_unselected>0 THEN 'artwork' END,
- CASE WHEN i.open_fields>0 THEN 'fields' END,CASE WHEN i.open_grouping>0 THEN 'grouping' END,
- CASE WHEN i.open_missing>0 THEN 'missing_tracks' END,CASE WHEN i.open_correction_shelved>0 THEN 'correction_shelved' END],NULL) categories,
- jsonb_build_object('source',CASE WHEN s.id IS NOT NULL OR i.open_unidentified>0 THEN jsonb_build_object('state',coalesce(s.state,'unidentified'),'candidates',coalesce(s.candidates,0)) END,
- 'artwork',CASE WHEN i.open_artwork_missing>0 THEN 'artwork_missing' WHEN i.open_artwork_unselected>0 THEN 'artwork_unselected' END,
- 'fields',coalesce(i.open_fields,0),'plugin',coalesce(i.open_plugin_unverified,0),'grouping',coalesce(i.open_grouping>0,false),
- 'missing_tracks',coalesce(i.open_missing,0),'correction_shelved',coalesce(i.open_correction_shelved>0,false)) detail
- FROM issues i FULL JOIN sources s USING(id)),
- handled AS (` + curation.InboxHandledSQL + ` UNION ALL
- SELECT a.release_id,'reviewed' AS category,r.operation_id,1 FROM catalog_attention_reviews a JOIN visible v ON v.id=a.release_id
- JOIN release_issue_reviews r USING(release_id,issue) WHERE a.reviewed),
- handled_categories AS (
- SELECT h.id,h.category,sum(h.n) n,max(o.created_at) at,
- CASE WHEN h.category='relaxed' THEN '{"kind":"program","user":null,"model":null}'::jsonb
- ELSE (array_agg(` + operations.HandledBySQL + ` ORDER BY o.created_at DESC,o.id))[1] END AS by
- FROM handled h JOIN operations o ON o.id=h.operation_id GROUP BY h.id,h.category),
- done_release AS (
- SELECT id,max(at) at,array_agg(category) categories,
- jsonb_agg(jsonb_build_object('category',category,'count',n,'at',at,'by',by) ORDER BY at DESC,category) detail
- FROM handled_categories GROUP BY id),
- claims AS (` + governance.InboxClaimIndexSQL + `),
- artist_queue AS (SELECT DISTINCT ON (view,key) * FROM (` + governance.InboxArtistIndexSQL + `) a ORDER BY view,key,at DESC,pos),
- queue(view,key,kind,at,categories,open,done,artist_kind,pos) AS MATERIALIZED (
- SELECT 'open','release:'||r.id,'release' AS kind,coalesce(r.at,base.created_at),r.categories,r.detail,NULL::jsonb,NULL::text,NULL::bigint FROM open_release r JOIN releases base USING(id)
- UNION ALL SELECT 'done','release:'||id,'release' AS kind,at,categories,NULL,detail,NULL,NULL FROM done_release
- UNION ALL SELECT 'open','report:'||id,'report' AS kind,created_at,ARRAY['report'],to_jsonb(r)-'signature',NULL,NULL,NULL
- FROM steward_reports r WHERE origin='background' AND state='ready'
- UNION ALL SELECT 'open','claim:'||id,'claim' AS kind,at,ARRAY['claim'],NULL,NULL,NULL,NULL FROM claims
- UNION ALL SELECT view,key,'artist' AS kind,at,ARRAY[CASE WHEN view='open' THEN 'artist' ELSE 'ignored' END],NULL,
- CASE WHEN view='done' THEN jsonb_build_array(jsonb_build_object('category','ignored','count',1,'at',at,'by',ignored->'by')) END,kind,pos FROM artist_queue)`
+const (
+	indexRefreshWait = time.Second
+	// 扫描期间修订号一直变，每次重建都要算出全部待处理与已处理的对象。新出现的项与计数最多晚这么久（重建较慢时为耗时的两倍）。
+	indexRefreshGap = 30 * time.Second
+	// 超过这么多项时不缓存，每次现算。
+	indexLimit = 200_000
+)
 
-const totalsCTE = `, totals AS (SELECT view,category,count(*) n FROM queue CROSS JOIN LATERAL unnest(array_append(categories,'all')) c(category) GROUP BY view,category)`
+// revisionSQL 是索引的修订号。来源开关不在这四个域里，见 stateSQL。
+const revisionSQL = `SELECT catalog+indexes+merge_inputs+inbox FROM catalog_read_versions WHERE id`
 
-const pageCTE = `, page AS (SELECT * FROM queue WHERE view=$2 AND ($3='' OR $3=ANY(categories)) ORDER BY at DESC,key COLLATE "C" LIMIT $4 OFFSET $5)`
+// stateSQL 取修订号与各来源的开关。开关决定查询失败的来源算不算待处理，改动开关不推进修订号。
+const stateSQL = `SELECT (` + revisionSQL + `),
+ (SELECT coalesce(string_agg(source||'='||enabled,',' ORDER BY source),'') FROM curation_source_settings)`
 
-const pageColumns = ` SELECT coalesce((SELECT jsonb_agg(to_jsonb(p)-'categories'-'view' ORDER BY at DESC,key COLLATE "C") FROM page p),'[]')`
-const totalsColumn = `, coalesce((SELECT jsonb_object_agg(view,counts) FROM (SELECT view,jsonb_object_agg(category,n) counts FROM totals GROUP BY view) t),'{}')`
+// index 是全库待处理与已处理对象的有序索引，不含认领项。它可能落后，用到的项要按键复核；由缓存共享，只读。
+type index struct {
+	views map[string][]entry
+	// counts 是各视图每个类别的项数，all 是全部。
+	counts summary
+	// overflow 表示项数超过上限，没有缓存。
+	overflow bool
+}
+
+// entry 只存排序与过滤要用的部分。种类在键的开头，at 是微秒，categories 的各位对应 categories[view] 的次序。
+type entry struct {
+	key        string
+	at         int64
+	categories uint16
+}
+
+type summary map[string]map[string]int
+
+func newSummary() summary {
+	counts := summary{}
+	for view, names := range categories {
+		counts[view] = map[string]int{"all": 0}
+		for _, name := range names {
+			counts[view][name] = 0
+		}
+	}
+	return counts
+}
+
+func (r *Reader) build(ctx context.Context) (*index, int64, error) {
+	var revision int64
+	result, err := catalog.ReadWithLocalJITOff(ctx, r.db, func(tx *sql.Tx) (*index, error) {
+		if err := tx.QueryRowContext(ctx, revisionSQL).Scan(&revision); err != nil {
+			return nil, err
+		}
+		rows, err := tx.QueryContext(ctx, indexSQL, r.rule, r.limit+1)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		result := &index{views: map[string][]entry{}, counts: newSummary()}
+		count := 0
+		for rows.Next() {
+			var view, names string
+			var item entry
+			var at time.Time
+			if err := rows.Scan(&view, &item.key, &at, &names); err != nil {
+				return nil, err
+			}
+			if count++; count > r.limit {
+				return &index{overflow: true}, nil
+			}
+			item.at = at.UnixMicro()
+			for name := range strings.SplitSeq(names, ",") {
+				item.categories |= categoryBit(view, name)
+				result.counts[view][name]++
+			}
+			result.counts[view]["all"]++
+			result.views[view] = append(result.views[view], item)
+		}
+		return result, rows.Err()
+	})
+	return result, revision, err
+}
+
+func categoryBit(view, category string) uint16 {
+	return 1 << slices.Index(categories[view], category)
+}
+
+// page 取一页的键与两个视图的计数。认领项按同样的次序并入。
+func (x *index) page(claims governance.ClaimSet, view, category string, page, size int) ([]string, summary) {
+	counts := summary{}
+	for name, values := range x.counts {
+		counts[name] = maps.Clone(values)
+	}
+	counts["open"]["claim"] += len(claims)
+	counts["open"]["all"] += len(claims)
+
+	if view != "open" || category != "" && category != "claim" {
+		claims = nil
+	}
+	var wanted uint16
+	if category != "" {
+		wanted = categoryBit(view, category)
+	}
+	items := x.views[view]
+	keys := make([]string, 0, size)
+	for skip, i, j := (page-1)*size, 0, 0; len(keys) < size; skip-- {
+		for i < len(items) && items[i].categories&wanted != wanted {
+			i++
+		}
+		var key string
+		if j < len(claims) && (i == len(items) || claimBefore(claims, j, items[i])) {
+			id, _ := claims.Entry(j)
+			key = claimPrefix + id
+			j++
+		} else if i < len(items) {
+			key = items[i].key
+			i++
+		} else {
+			break
+		}
+		if skip <= 0 {
+			keys = append(keys, key)
+		}
+	}
+	return keys, counts
+}
+
+const claimPrefix = "claim:"
+
+func claimBefore(claims governance.ClaimSet, j int, item entry) bool {
+	id, lastSeen := claims.Entry(j)
+	at := lastSeen.UnixMicro()
+	return at > item.at || at == item.at && claimPrefix+id < item.key
+}
+
+// currentPage 不经缓存，在 tx 里现算一页的键与两个视图的计数。
+func (r *Reader) currentPage(ctx context.Context, tx *sql.Tx, view, category string, page, size int) ([]string, summary, error) {
+	var rawKeys, rawCounts []byte
+	if err := tx.QueryRowContext(ctx, currentPageSQL, r.rule, view, category, size, (page-1)*size).Scan(&rawKeys, &rawCounts); err != nil {
+		return nil, nil, err
+	}
+	var keys []string
+	if err := json.Unmarshal(rawKeys, &keys); err != nil {
+		return nil, nil, err
+	}
+	counts := newSummary()
+	return keys, counts, json.Unmarshal(rawCounts, &counts)
+}
