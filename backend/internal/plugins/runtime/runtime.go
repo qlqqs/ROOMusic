@@ -18,6 +18,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
+// Timeout 只算插件执行和上游响应，不算等候实例名额和来源限速的时间。
 const Timeout = 10 * time.Second
 
 // 来宾模块与 Extism 的交换区各有一份线性内存，共享 64 MiB 预算。
@@ -137,14 +138,63 @@ func (e *Engine) exports(ctx context.Context, wasm []byte) (map[string]bool, err
 	return result, nil
 }
 
+// Call 取得实例名额后才开始计时。超时返回 context.DeadlineExceeded。
 func (e *Engine) Call(ctx context.Context, id string, load func(context.Context) ([]byte, error), name string, input []byte, fetch Fetch) (Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
 	release, err := e.acquire(ctx, id)
 	if err != nil {
 		return Result{}, err
 	}
 	defer release()
+	ctx, clock := startClock(ctx, Timeout)
+	defer clock.stop()
+	res, err := e.run(context.WithValue(ctx, clockKey{}, clock), id, load, name, input, fetch)
+	if ctx.Err() != nil {
+		return Result{}, context.Cause(ctx)
+	}
+	return res, err
+}
+
+type clockKey struct{}
+
+// PauseClock 让 ctx 所属调用的时限停走，直到调用返回的函数。上游请求等候来源限速时使用。
+func PauseClock(ctx context.Context) (resume func()) {
+	if clock, ok := ctx.Value(clockKey{}).(*callClock); ok {
+		return clock.pause()
+	}
+	return func() {}
+}
+
+// callClock 是可以停走的时限，到时以 context.DeadlineExceeded 取消上下文。
+type callClock struct {
+	timer     *time.Timer
+	cancel    context.CancelCauseFunc
+	remaining time.Duration
+	resumed   time.Time
+}
+
+func startClock(ctx context.Context, limit time.Duration) (context.Context, *callClock) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	expire := func() { cancel(context.DeadlineExceeded) }
+	return ctx, &callClock{timer: time.AfterFunc(limit, expire), cancel: cancel, remaining: limit, resumed: time.Now()}
+}
+
+func (c *callClock) pause() func() {
+	if !c.timer.Stop() {
+		return func() {}
+	}
+	c.remaining -= time.Since(c.resumed)
+	return func() {
+		c.resumed = time.Now()
+		c.timer.Reset(max(0, c.remaining))
+	}
+}
+
+func (c *callClock) stop() {
+	c.timer.Stop()
+	c.cancel(nil)
+}
+
+func (e *Engine) run(ctx context.Context, id string, load func(context.Context) ([]byte, error), name string, input []byte, fetch Fetch) (Result, error) {
 	epoch := e.compilationEpoch(id)
 	wasm, err := load(ctx)
 	if err != nil {
@@ -175,9 +225,6 @@ func (e *Engine) Call(ctx context.Context, id string, load func(context.Context)
 		}
 	})
 	res.Code, res.Output, err = p.CallWithContext(ctx, name, input)
-	if ctx.Err() != nil {
-		return Result{}, ctx.Err()
-	}
 	if err != nil {
 		return Result{}, errors.New("插件执行失败")
 	}

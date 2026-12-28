@@ -61,14 +61,14 @@ func (p *Source) callDecoded(ctx context.Context, name string, input any, decode
 	if errors.Is(loadErr, ErrInvalid) {
 		return sources.ErrNotFound
 	}
-	if loadErr != nil {
-		return loadErr
-	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return err
+	}
+	if loadErr != nil {
+		return loadErr
 	}
 	if err == nil {
 		switch r.Code {

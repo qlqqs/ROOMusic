@@ -2,6 +2,7 @@ package sources
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 )
@@ -28,12 +29,21 @@ type queueRequest struct {
 	policy   *QueuePolicy
 	priority QueuePriority
 	success  func(string)
+	own      *ownPauses
+}
+
+// ownPauses 记下本次工作的请求自己引起的暂停。插件的上游先失败、插件随后才返回错误，两步算同一次。
+type ownPauses struct {
+	mu    sync.Mutex
+	until map[string]time.Time
 }
 
 type QueuePause struct {
 	Source  string
 	Reason  string
 	RetryAt time.Time
+	// Caused 表示暂停由本次工作的请求引起；碰上别的请求引起的暂停时为假。
+	Caused bool
 }
 
 func (p *QueuePause) Error() string { return p.Source + ": " + p.Reason }
@@ -46,19 +56,21 @@ type queueSourceState struct {
 }
 
 // QueuePolicy 在当前实例的各队列之间共享，每个来源单独记录冷却窗口。
+// 窗口内称为“暂停”；窗口已过、还没有真实成功的称为“未恢复”，此时只该发试探请求。
 type QueuePolicy struct {
 	mu               sync.Mutex
 	now              func() time.Time
 	sources          map[string]queueSourceState
 	changed          chan struct{}
 	recoveredSources map[string]bool
+	succeeded        map[string]time.Time
 }
 
 func NewQueuePolicy(now func() time.Time) *QueuePolicy {
 	if now == nil {
 		now = time.Now
 	}
-	return &QueuePolicy{now: now, sources: make(map[string]queueSourceState), changed: make(chan struct{}, 1), recoveredSources: make(map[string]bool)}
+	return &QueuePolicy{now: now, sources: make(map[string]queueSourceState), changed: make(chan struct{}, 1), recoveredSources: make(map[string]bool), succeeded: make(map[string]time.Time)}
 }
 
 // Context 将限速优先级与实际出站成功的回调附在本次工作上，保留原有来源闸门。
@@ -66,7 +78,22 @@ func (q *QueuePolicy) Context(ctx context.Context, priority QueuePriority, succe
 	if _, ok := ctx.Value(backgroundKey{}).(caller); !ok {
 		ctx = WithBackground(ctx)
 	}
-	return context.WithValue(ctx, queueKey{}, queueRequest{q, priority, success})
+	return context.WithValue(ctx, queueKey{}, queueRequest{q, priority, success, &ownPauses{until: make(map[string]time.Time)}})
+}
+
+// attribute 标出本次工作自己引起的暂停。窗口被别的请求重开或延长后期限不同，不再算自己的。
+func (r queueRequest) attribute(pause *QueuePause) *QueuePause {
+	if pause == nil {
+		return nil
+	}
+	r.own.mu.Lock()
+	defer r.own.mu.Unlock()
+	if pause.Caused {
+		r.own.until[pause.Source] = pause.RetryAt
+	} else if until, ok := r.own.until[pause.Source]; ok && until.Equal(pause.RetryAt) {
+		pause.Caused = true
+	}
+	return pause
 }
 
 func (q *QueuePolicy) Pause(source string) *QueuePause {
@@ -89,8 +116,12 @@ func QueueRecoveryTime(ctx context.Context, source string) time.Time {
 }
 
 // Unavailable 用于返回暂时不可用但没有 HTTP 响应详情的来源。
-func (q *QueuePolicy) Unavailable(source string) *QueuePause {
-	return q.failed(source, "source_unavailable", 0, false)
+func (q *QueuePolicy) Unavailable(ctx context.Context, source string) *QueuePause {
+	pause := q.failed(source, "source_unavailable", 0, false)
+	if queue, ok := ctx.Value(queueKey{}).(queueRequest); ok {
+		return queue.attribute(pause)
+	}
+	return pause
 }
 
 func (q *QueuePolicy) failed(source, reason string, retryAfter time.Duration, network bool) *QueuePause {
@@ -115,7 +146,9 @@ func (q *QueuePolicy) failed(source, reason string, retryAfter time.Duration, ne
 	cooldown := max(min(3*time.Minute, SourceRetryDelay(s.level-1)), retryAfter)
 	s.pause = QueuePause{Source: source, Reason: reason, RetryAt: now.Add(cooldown)}
 	q.sources[source] = s
-	return &s.pause
+	opened := s.pause
+	opened.Caused = true
+	return &opened
 }
 
 // SourceRetryDelay 按此前已排定的连续重试次数计算下一次等待。
@@ -134,6 +167,55 @@ func (q *QueuePolicy) recovered(source string) {
 		}
 	}
 	delete(q.sources, source)
+	q.succeeded[source] = q.now()
+}
+
+// Abandon 清掉已停用来源的失败记录：它不会再有成功的请求，等它的工作要按恢复处理，重新排队后跳过它。
+func (q *QueuePolicy) Abandon(source string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	delete(q.sources, source)
+	q.recoveredSources[source] = true
+}
+
+// SucceededSince 判断来源在 at 之后有没有成功过。成功时间只记在内存里，重启后从头算。
+func (q *QueuePolicy) SucceededSince(source string, at time.Time) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.succeeded[source].After(at)
+}
+
+// Unrecovered 列出还没恢复的来源，expired 是其中窗口已过、可以试探的。
+func (q *QueuePolicy) Unrecovered() (all, expired []string) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := q.now()
+	for id, s := range q.sources {
+		if s.pause.RetryAt.IsZero() {
+			continue
+		}
+		all = append(all, id)
+		if !now.Before(s.pause.RetryAt) {
+			expired = append(expired, id)
+		}
+	}
+	slices.Sort(all)
+	slices.Sort(expired)
+	return all, expired
+}
+
+// NextRetry 返回最早到期的暂停窗口，没有时为零。
+func (q *QueuePolicy) NextRetry() time.Time {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	now := q.now()
+	var next time.Time
+	for _, s := range q.sources {
+		if at := s.pause.RetryAt; now.Before(at) && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
+	}
+	return next
 }
 
 // HasFailure 在冷却已到期、首个真实响应尚未回来时仍为真。
@@ -165,4 +247,18 @@ func (q *QueuePolicy) RestorePause(p QueuePause) {
 	if q.now().Before(p.RetryAt) && p.RetryAt.After(q.sources[p.Source].pause.RetryAt) {
 		q.sources[p.Source] = queueSourceState{pause: p, level: 1}
 	}
+}
+
+type limiterWaitKey struct{}
+
+// WithLimiterWait 在等候来源限速前调用 begin、等完后调用它返回的函数，调用方据此把排队时间排除在自己的时限外。
+func WithLimiterWait(ctx context.Context, begin func() (end func())) context.Context {
+	return context.WithValue(ctx, limiterWaitKey{}, begin)
+}
+
+func limiterWait(ctx context.Context) func() {
+	if begin, ok := ctx.Value(limiterWaitKey{}).(func() func()); ok {
+		return begin()
+	}
+	return func() {}
 }

@@ -1,0 +1,335 @@
+package program
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/sources"
+)
+
+// 单项失败分三种：来源暂停或未恢复，等来源，不算这一项失败；这一项自己的问题，计次退避；
+// 其余由 queueHandles 列出，结束整轮或沿用队列的既有分支。五个科目共用本文件的判断。
+
+const (
+	queryFailureLimit   = 3
+	queryErrorInterval  = 24 * time.Hour
+	sourceFaultInterval = 10 * time.Minute
+)
+
+// itemRetry 是封面、歌词、专辑介绍和艺人资料工作行里 result.retry 的内容。
+// 识别的 matchRetry 与插件的 pluginRetry 用同名字段。
+type itemRetry struct {
+	Kind   string `json:"kind"`
+	Source string `json:"source"`
+	Reason string `json:"reason"`
+	// FailedAt 是本项的请求最近一次失败的时间，Since 是这一轮第一次失败的时间。碰上已有的暂停窗口时两者都不变。
+	FailedAt *time.Time `json:"failed_at,omitempty"`
+	Since    *time.Time `json:"since,omitempty"`
+}
+
+// providerFailure 给没有来源信息的错误补上是哪个来源。
+type providerFailure struct {
+	source string
+	err    error
+}
+
+func (e *providerFailure) Error() string { return e.source + ": " + e.err.Error() }
+func (e *providerFailure) Unwrap() error { return e.err }
+
+// queueHandles 列出不归到单项的错误：上下文取消、整理停用或暂停、正在扫描要结束整轮；
+// 来源已停用、输入已变化、等待重试或声纹、可重试的数据库冲突由队列按原有分支处理。
+func queueHandles(ctx context.Context, err error) bool {
+	switch failureCode(err) {
+	case "curation_disabled", "curation_paused", "scan_running", "source_disabled", "not_found":
+		return true
+	}
+	return ctx.Err() != nil || errors.Is(err, errReleaseChanged) || errors.Is(err, errAlbumWaiting) ||
+		errors.Is(err, errWaitingForPrints) || errors.Is(err, errQueueUnchanged) || retrySnapshot(err)
+}
+
+// itemAtFault 判断一次来源暂停该不该算本项的问题。failed 是本项上次在 source 上失败的时间：
+// 之后来源对别的请求成功过，本项一来又把它弄成不可用，才算本项的问题。限流从不算。
+func (w *Worker) itemAtFault(pause *sources.QueuePause, source string, failed *time.Time) bool {
+	return pause.Caused && pause.Reason == "source_unavailable" && source == pause.Source && failed != nil &&
+		w.policy.SucceededSince(pause.Source, *failed)
+}
+
+// failureTimes 更新一轮失败的两个时间。caused 为假表示只是碰上别的请求引起的暂停。
+func failureTimes(failed, since *time.Time, caused bool, now time.Time) (*time.Time, *time.Time) {
+	if !caused {
+		return failed, since
+	}
+	if since == nil {
+		since = &now
+	}
+	return &now, since
+}
+
+// queryRetry 排定识别第 count 次自身失败后的重试：前两次从 first 起倍增，第三次起记为查询出错，每 24 小时自动再试一次。
+func queryRetry(count int, first time.Duration, now time.Time) (status string, next time.Time) {
+	if count >= queryFailureLimit {
+		return "query_error", now.Add(queryErrorInterval)
+	}
+	return "try_later", now.Add(first << (count - 1))
+}
+
+// markInternal 记没有归类的错误，例如写入冲突。
+func (r *matchRetry) markInternal() { r.Kind, r.Reason = "album", "internal_error" }
+
+func mediaFailureReason(err error) string {
+	var pause *sources.QueuePause
+	switch {
+	case errors.As(err, &pause), errors.Is(err, context.DeadlineExceeded):
+		return "source_unavailable"
+	case errors.Is(err, sources.ErrInvalidResponse), failureCode(err) == "invalid_input":
+		return "invalid_response"
+	}
+	return "internal_error"
+}
+
+func (w *Worker) logItemFailure(ctx context.Context, item queueItem, source, reason string, err error) {
+	w.logger.WarnContext(ctx, "整理单项处理失败，稍后重试", "event", "curation.program.item_failed", "module", "curation",
+		"subject", item.Subject, "target_id", item.TargetID, "release_id", item.ReleaseID, "source", source, "reason", reason, "error", err)
+}
+
+// planMediaRetry 把一次媒体失败写进工作状态：来源的问题等来源恢复，自己的问题按 10 分钟起倍增、最长 24 小时退避。
+// 代次不推进，重试时已写入的资料按原幂等键直接回放。返回正在等待的暂停。
+func (w *Worker) planMediaRetry(ctx context.Context, item queueItem, state *curation.WorkState, source string, failure error) (*sources.QueuePause, error) {
+	var prior struct {
+		Retry itemRetry `json:"retry"`
+	}
+	result := map[string]json.RawMessage{}
+	if len(state.Result) > 0 {
+		if err := errors.Join(json.Unmarshal(state.Result, &prior), json.Unmarshal(state.Result, &result)); err != nil {
+			return nil, err
+		}
+	}
+	now := w.opts.Now().UTC()
+	retry := itemRetry{Kind: "album", Source: source}
+	var named *providerFailure
+	if errors.As(failure, &named) {
+		retry.Source = named.source
+	}
+	var pause *sources.QueuePause
+	var next time.Time
+	if errors.As(failure, &pause) && !w.itemAtFault(pause, prior.Retry.Source, prior.Retry.FailedAt) {
+		failed := prior.Retry.FailedAt
+		if prior.Retry.Source != pause.Source {
+			failed = nil
+		}
+		retry.Kind, retry.Source, retry.Reason = "source", pause.Source, pause.Reason
+		retry.FailedAt, retry.Since = failureTimes(failed, prior.Retry.Since, pause.Caused, now)
+		next = pause.RetryAt
+	} else {
+		if pause != nil {
+			retry.Source = pause.Source
+		}
+		retry.Reason = mediaFailureReason(failure)
+		retry.FailedAt, retry.Since = failureTimes(nil, prior.Retry.Since, true, now)
+		next = now.Add(mediaRetryDelay(state.RetryCount))
+		state.RetryCount++
+		pause = nil
+		w.logItemFailure(ctx, item, retry.Source, retry.Reason, failure)
+	}
+	result["retry"] = jsonValue(retry)
+	state.Status, state.NextAttemptAt, state.Result = "try_later", &next, jsonValue(result)
+	return pause, nil
+}
+
+func mediaRetryDelay(previous int) time.Duration {
+	return min(24*time.Hour, 10*time.Minute<<min(previous, 8))
+}
+
+// deferMedia 保存封面、歌词或专辑介绍的等待。摘要按写入后的最新证据登记，已取到的资料不会让本项再次入队。
+func (w *Worker) deferMedia(ctx context.Context, e *catalog.CurationEvidence, state curation.WorkState, states pageStates, source string, failure error) error {
+	pause, err := w.planMediaRetry(ctx, queueItem{Subject: state.Subject, TargetID: state.TargetID, ReleaseID: e.ID}, &state, source, failure)
+	if err != nil {
+		return err
+	}
+	if err := w.ready(ctx); err != nil {
+		return err
+	}
+	if err := w.saveConclusion(ctx, e, state, outcome{status: state.Status}, states, ""); err != nil {
+		return err
+	}
+	if _, err := w.alignWait(ctx, state, pause); err != nil {
+		return err
+	}
+	return errAlbumWaiting
+}
+
+// deferArtist 与 deferMedia 相同，艺人的摘要在保存时重读。
+func (w *Worker) deferArtist(ctx context.Context, id string, p artistProviders, state curation.WorkState, failure error) error {
+	pause, err := w.planMediaRetry(ctx, queueItem{Subject: state.Subject, TargetID: id}, &state, "", failure)
+	if err != nil {
+		return err
+	}
+	if err := w.ready(ctx); err != nil {
+		return err
+	}
+	page, err := artistMediaPage(ctx, w.db, `SELECT $1::uuid`, id)
+	if err != nil {
+		return err
+	}
+	if len(page) != 1 {
+		return errReleaseChanged
+	}
+	state.InputDigest = digest([]any{page[0], p.digest})
+	if err := curation.SaveWorkState(ctx, w.db, state); err != nil {
+		return err
+	}
+	if _, err := w.alignWait(ctx, state, pause); err != nil {
+		return err
+	}
+	return errAlbumWaiting
+}
+
+// alignWait 让刚保存的等待跟上来源现在的状态：提交期间来源可能已恢复，也可能进入了新的暂停窗口。
+// 返回现在的暂停，没有时表示可以马上再试。
+func (w *Worker) alignWait(ctx context.Context, state curation.WorkState, waiting *sources.QueuePause) (*sources.QueuePause, error) {
+	if waiting == nil {
+		return nil, nil
+	}
+	current := w.policy.Pause(waiting.Source)
+	next := *state.NextAttemptAt
+	if current != nil {
+		next = current.RetryAt
+	} else if now := w.opts.Now(); now.Before(next) {
+		next = now
+	}
+	if next.Equal(*state.NextAttemptAt) {
+		return current, nil
+	}
+	_, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE subject=$2 AND target_id=$3
+ AND status='try_later' AND generation=$4 AND result->'retry'->>'source'=$5 AND next_attempt_at=$6`,
+		next, state.Subject, state.TargetID, state.Generation, waiting.Source, state.NextAttemptAt)
+	return current, err
+}
+
+// dropIdleRetry 结束已经不需要处理的到期等待，例如资料已经补齐或艺人还在等识别。
+// 清空摘要后由投影重新判断要不要入队；留着不动会让队列反复领取同一项。
+func (w *Worker) dropIdleRetry(ctx context.Context, item queueItem) (bool, error) {
+	if item.Subject != "artwork" && item.Subject != "lyrics" && item.Subject != "album_description" && item.Subject != "artist_media" {
+		return false, nil
+	}
+	res, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET status='done',input_digest='',next_attempt_at=NULL,retry_count=0,
+ result=result-'retry',updated_at=now() WHERE subject=$1 AND target_id=$2 AND status='try_later' AND next_attempt_at<=$3`, item.Subject, item.TargetID, w.opts.Now())
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// deferredBackfill 是已匹配发行的一次补写延后。补写不能改发行的结论，所以只记在内存里，重启后重新试一次。
+type deferredBackfill struct {
+	source, reason string // 为空表示本项自己的问题，到 next 再试
+	failedIn       string
+	failedAt       *time.Time
+	failures       int
+	next           time.Time
+}
+
+func (b deferredBackfill) waiting(w *Worker, now time.Time) bool {
+	if b.source != "" {
+		return w.policy.HasFailure(b.source)
+	}
+	return now.Before(b.next)
+}
+
+// deferBackfill 记下一次补写的结果。需要延后时返回 errAlbumWaiting，由队列先处理其他发行。
+func (w *Worker) deferBackfill(ctx context.Context, item queueItem, failure error) error {
+	if failure != nil && queueHandles(ctx, failure) {
+		return failure
+	}
+	w.backfillMu.Lock()
+	defer w.backfillMu.Unlock()
+	if failure == nil {
+		delete(w.backfills, item.TargetID)
+		return nil
+	}
+	failure = sourceFailure(ctx, "musicbrainz", failure)
+	now := w.opts.Now()
+	prior := w.backfills[item.TargetID]
+	next := deferredBackfill{failedIn: "musicbrainz", failures: prior.failures}
+	var pause *sources.QueuePause
+	if errors.As(failure, &pause) && !w.itemAtFault(pause, prior.failedIn, prior.failedAt) {
+		next.source, next.reason, next.failedIn, next.next = pause.Source, pause.Reason, pause.Source, pause.RetryAt
+		next.failedAt = prior.failedAt
+		if pause.Caused {
+			next.failedAt = &now
+		}
+	} else {
+		next.failedAt = &now
+		next.next = now.Add(mediaRetryDelay(prior.failures))
+		next.failures++
+		w.logItemFailure(ctx, item, next.failedIn, mediaFailureReason(failure), failure)
+	}
+	w.backfills[item.TargetID] = next
+	return errAlbumWaiting
+}
+
+// heldBackfills 列出现在还不该再试的补写。
+func (w *Worker) heldBackfills() []string {
+	w.backfillMu.Lock()
+	defer w.backfillMu.Unlock()
+	now := w.opts.Now()
+	ids := []string{}
+	for id, b := range w.backfills {
+		if b.waiting(w, now) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// oldestBackfill 取等待该来源的补写里最久没试过的一项，没有自己失败过的在前。
+func (w *Worker) oldestBackfill(source string) (string, bool) {
+	w.backfillMu.Lock()
+	defer w.backfillMu.Unlock()
+	var oldest string
+	var at time.Time
+	for id, b := range w.backfills {
+		if b.source != source {
+			continue
+		}
+		var failed time.Time
+		if b.failedAt != nil {
+			failed = *b.failedAt
+		}
+		if oldest == "" || failed.Before(at) || failed.Equal(at) && id < oldest {
+			oldest, at = id, failed
+		}
+	}
+	return oldest, oldest != ""
+}
+
+func (w *Worker) forgetBackfills(ids ...string) {
+	w.backfillMu.Lock()
+	defer w.backfillMu.Unlock()
+	if len(ids) == 0 {
+		clear(w.backfills)
+	}
+	for _, id := range ids {
+		delete(w.backfills, id)
+	}
+}
+
+// nextBackfill 返回最早可以再试的补写，供进度和等待时间使用。
+func (w *Worker) nextBackfill() (deferredBackfill, bool) {
+	w.backfillMu.Lock()
+	defer w.backfillMu.Unlock()
+	now := w.opts.Now()
+	var first deferredBackfill
+	found := false
+	for _, b := range w.backfills {
+		if b.waiting(w, now) && (!found || b.next.Before(first.next)) {
+			first, found = b, true
+		}
+	}
+	return first, found
+}

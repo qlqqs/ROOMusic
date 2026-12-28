@@ -385,7 +385,13 @@ func (w *Writer) applyLinks(ctx context.Context, parent *sql.Tx, request LinkReq
 	}
 	var result operations.Result
 	if parent == nil {
-		result, err = w.runMatchOperation(ctx, spec, execute)
+		var artists []string
+		for _, link := range request.Links {
+			if link.ObjectType == "artist" {
+				artists = append(artists, link.ObjectID)
+			}
+		}
+		result, err = w.runMatchOperation(ctx, spec, execute, artists...)
 	} else {
 		result, _, err = operations.RunInTx(ctx, parent, spec, execute)
 	}

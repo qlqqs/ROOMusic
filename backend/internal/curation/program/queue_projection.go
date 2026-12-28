@@ -324,11 +324,10 @@ func releaseQueueNeeds(e catalog.CurationEvidence, state curation.WorkState, d r
 	if snapshotRequest(state) != nil || albumTypeBackfillGroup(e, state) != "" {
 		return true
 	}
-	if state.Status == "query_error" && state.MatchRuleVersion == MatchRuleVersion && state.RequeryMatchVersion != MatchRuleVersion {
+	// 查询出错和等重试的到没到期、来源恢复没有，由领取查询判断，投影不重新登记。
+	if state.MatchRuleVersion == MatchRuleVersion && (state.Status == "query_error" && state.RequeryMatchVersion != MatchRuleVersion ||
+		state.Status == "try_later" && state.RetrySource != "") {
 		return false
-	}
-	if state.Status == "try_later" && state.RetrySource != "" && state.MatchRuleVersion == MatchRuleVersion {
-		return state.NextAttemptAt != nil && !opts.now.Before(*state.NextAttemptAt)
 	}
 	if len(e.StaleAuto) > 0 {
 		return true

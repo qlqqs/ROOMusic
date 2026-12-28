@@ -3,7 +3,6 @@ package program
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 	"strings"
 
@@ -128,8 +127,7 @@ func (w *Worker) applyDescription(ctx context.Context, u *unit, e catalog.Curati
 			continue
 		}
 		target := links
-		plugin := strings.HasPrefix(provider, "plugin:")
-		if plugin {
+		if strings.HasPrefix(provider, "plugin:") {
 			target = pluginDescriptionLinks(e, provider)
 			if e.ExternalGroupID == "" && (target.Plugin.Title == "" || target.Plugin.Artist == "") {
 				continue
@@ -140,10 +138,6 @@ func (w *Worker) applyDescription(ctx context.Context, u *unit, e catalog.Curati
 		u.provider = provider
 		d, err := w.sources.ReleaseDescription(ctx, provider, target, q.lang)
 		if err != nil {
-			if plugin && (errors.Is(err, sources.ErrInvalidResponse) || errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil) {
-				*failures[q.lang] = append(*failures[q.lang], mediaFailure{catalog.MediaRank(provider), err})
-				continue
-			}
 			if err := failures[q.lang].record(ctx, provider, catalog.MediaRank(provider), err); err != nil {
 				return "", err
 			}
@@ -166,8 +160,8 @@ func (w *Worker) applyDescription(ctx context.Context, u *unit, e catalog.Curati
 			ranks[q.lang] = catalog.MediaRank(provider)
 		}
 	}
-	if failures.retry(ranks) != nil || linkFailures.retryAbove(ranks.lowest()) != nil {
-		return "try_later", nil
+	if retry := earlierRetry(failures.retry(ranks), linkFailures.retryAbove(ranks.lowest())); retry != nil {
+		return "", retry
 	}
 	return "done", nil
 }
