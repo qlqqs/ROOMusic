@@ -87,12 +87,12 @@
 | 状态 | 含义 | 重查条件 |
 | --- | --- | --- |
 | `matched` | 已与 MusicBrainz 发行、发行组、录音或艺人对应 | 本地文件变化或规则版本要求 |
-| `unmatched` | 已查询的来源没有可核对结果 | 识别输入变化、规则升级或 90 天到期 |
+| `unmatched` | 已查询的来源没有可核对结果 | 识别输入变化、规则升级或 90 天到期（候选已撤销的除外） |
 | `conflict` | 查询结果与本地证据冲突 | 未处理时随本地变化、规则升级、手动重查或歧义版本到期重新识别。确认不对应后只随文件变化或手动重查重新识别 |
 | `try_later` | 来源暂停或等待重试 | 来源恢复 |
 | `query_error` | 该发行连续三次发生专属查询错误 | 本地变化或规则升级 |
 
-历史记录仍可读 `uncertain`、`no_match`、`unlisted` 和 `no_usable_candidates`，这些值只读，不在本轮迁移。`unmatched` 记录查询过的平台和时间，90 天重查走完整程序步骤并包含声纹。`insufficient_evidence` 作为 `done` 结论保存，元数据页列为 `unidentified`，可核对、由管家点名外部编号或补正本地线索后在网页重新查询。原因是 `candidates_revoked` 的 `unmatched` 和原因是 `ambiguous_editions` 的 `conflict` 均按 90 天重查。撤销或被占用的候选归入 `unmatched` 并提示候选已撤销。规则升级默认重查未匹配、冲突、查询出错，以及自动认组或版本存疑的对应。规则 109 的方法门槛仍用于复核更早的 `method=model` 对应。规则 111 起，每次升级的投影都为已匹配且在 `curation_edition_matches` 中满足 `level='release_group' OR version_uncertain` 的发行登记 `requery_match_version`，即使离下次定期检查还有时间。复核只适用于当前已匹配、且有可复核对应（发行、发行组或散曲的录音对应）的发行，或正从复核游标恢复的发行。上一轮模型路由留下的 `method=model` 冲突和未匹配同样登记 `requery_match_version`，但按当前规则重新识别。仍通过时保留原对应，确定不通过时在同一事务撤回对应并重新排队，规则撤回不生成“不再提出”标记。来源故障保留原对应等待重试。
+历史记录仍可读 `uncertain`、`no_match`、`unlisted` 和 `no_usable_candidates`，这些值只读，不在本轮迁移。`unmatched` 记录查询过的平台和时间，90 天重查走完整程序步骤并包含声纹。`insufficient_evidence` 作为 `done` 结论保存，元数据页列为 `unidentified`，可核对、由管家点名外部编号或补正本地线索后在网页重新查询。原因是 `ambiguous_editions` 的 `conflict` 同样按 90 天重查。撤销或被占用的候选归入 `unmatched` 并提示候选已撤销（原因 `candidates_revoked`），不按 90 天重查，只随本地变化、规则升级和手动重查重新识别。规则升级默认重查未匹配、冲突、查询出错，以及自动认组或版本存疑的对应。规则 109 的方法门槛仍用于复核更早的 `method=model` 对应。规则 111 起，每次升级的投影都为已匹配且在 `curation_edition_matches` 中满足 `level='release_group' OR version_uncertain` 的发行登记 `requery_match_version`，即使离下次定期检查还有时间。复核只适用于当前已匹配、且有可复核对应（发行、发行组或散曲的录音对应）的发行，或正从复核游标恢复的发行。上一轮模型路由留下的 `method=model` 冲突和未匹配同样登记 `requery_match_version`，但按当前规则重新识别。仍通过时保留原对应，确定不通过时在同一事务撤回对应并重新排队，规则撤回不生成“不再提出”标记。来源故障保留原对应等待重试。
 
 即使发行已登记当前 `match_rule_version`，只要 `requery_match_version` 等于当前版本，队列仍会重查 `query_error`；保存结果时清除重查标记，若结论仍为 `query_error`，则等待本地变化或下一次规则升级。
 

@@ -306,7 +306,7 @@ func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.Cura
 	}
 	err = w.withdrawAndRequeue(ctx, tx, e.ID, owner, "existing-link-recheck", i18n.T("原对应与现有曲目不再吻合", "The existing match no longer fits the local tracks."))
 	if failureCode(err) == "revert_conflict" {
-		// 文件被替换后，原操作写的曲目对应已随旧曲目删除，不能整笔撤回，留给人工或管家处理。
+		// 原操作写的对应已有一条被别的操作改过，不能整笔撤回，留给人工或管家处理。
 		return m, nil
 	}
 	if err != nil {
