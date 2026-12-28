@@ -144,7 +144,7 @@ func (s *Service) schedulePauseAfter(userID string, z *zoneRuntime, delay time.D
 		p := z.persisted
 		p.Revision++
 		if err == nil {
-			err = s.transact(s.ctx, func(store *Store) error { return store.UpdateZone(s.ctx, userID, p) })
+			err = s.transact(s.ctx, func(store *Store) error { return store.UpdateZone(s.ctx, userID, z.persisted, p) })
 		}
 		if err != nil {
 			s.reportAsync("pause_close", userID, p.ZoneID, err)
@@ -196,7 +196,7 @@ func (s *Service) scheduleRebuildWhile(userID string, z *zoneRuntime, delay time
 		p := z.persisted
 		p.Revision++
 		if err == nil {
-			err = s.transact(s.ctx, func(store *Store) error { return store.UpdateZone(s.ctx, userID, p) })
+			err = s.transact(s.ctx, func(store *Store) error { return store.UpdateZone(s.ctx, userID, z.persisted, p) })
 		}
 		if err != nil {
 			s.reportAsync("rebuild", userID, p.ZoneID, err)

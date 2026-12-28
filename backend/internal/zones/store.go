@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/zones/queue"
@@ -82,14 +83,10 @@ type Store struct {
 func NewStore(tx *sql.Tx) *Store { return &Store{tx: tx} }
 
 // UpdateZone 写入播放区行的可变状态，不改设备归属或队列条目。
+// before 是写入前的状态：队列版本用来防止并发目录移除提交后旧缓存覆盖新选曲，历史与随机袋只在相对它有变化时写。
 // Queue.Entries 不参与此操作；条目变更须在同一事务内调用对应原语。
 // 版本号及队列语义由调用者计算，本层不自行递增或验证当前项的归属。
-func (s *Store) UpdateZone(ctx context.Context, userID string, zone PersistedZone) error {
-	return s.updateZone(ctx, userID, zone, zone.QueueRevision)
-}
-
-// 更新队列内容的命令传入写入前的版本，防止并发目录移除提交后旧缓存覆盖新选曲。
-func (s *Store) updateZone(ctx context.Context, userID string, zone PersistedZone, expectedQueueRevision int64) error {
+func (s *Store) UpdateZone(ctx context.Context, userID string, before, zone PersistedZone) error {
 	document, err := NewHeadroomDocument(zone.Settings.Headroom)
 	if err != nil {
 		return fmt.Errorf("encode playback headroom: %w", err)
@@ -130,23 +127,22 @@ func (s *Store) updateZone(ctx context.Context, userID string, zone PersistedZon
 	if err != nil {
 		return fmt.Errorf("encode playback convolution: %w", err)
 	}
-	return s.writeZoneState(ctx, userID, zone, expectedQueueRevision,
-		`, mode=$12, leveling=$13, crossfade=$14, crossfade_seconds=$15, gapless=$16, quality=$17,
-		headroom=$18::jsonb, sample_rate=$19::jsonb, downmix=$20::jsonb, peq=$21::jsonb, convolution=$22::jsonb, last_played_at=$23, autoplay=$24`,
+	return s.writeZoneState(ctx, userID, before, zone,
+		`, mode=$10, leveling=$11, crossfade=$12, crossfade_seconds=$13, gapless=$14, quality=$15,
+		headroom=$16::jsonb, sample_rate=$17::jsonb, downmix=$18::jsonb, peq=$19::jsonb, convolution=$20::jsonb, last_played_at=$21, autoplay=$22`,
 		zone.Queue.Mode, zone.Settings.Leveling, zone.Settings.Crossfade, zone.Settings.CrossfadeSeconds,
 		zone.Settings.Gapless, zone.Settings.Quality, headroom, sampleRate, downmix, peq, convolution, zone.LastPlayedAt, zone.Settings.Autoplay)
 }
 
-// writeZoneState 共用队列、位置和版本的写入；完整播放区命令可同时更新设置。
-func (s *Store) writeZoneState(ctx context.Context, userID string, zone PersistedZone, expectedQueueRevision int64, extraAssignments string, extraValues ...any) error {
-	args := []any{userID, zone.ZoneID, zone.Queue.CurrentEntryID, zone.PositionSeconds, zone.PositionSavedAt,
-		zone.Queue.History, zone.Queue.Bag, zone.Revision, zone.QueueRevision, s.checkQueueRevision, expectedQueueRevision}
+// writeZoneState 共用队列、位置和版本的写入；完整播放区命令可同时更新设置，附加列的参数从 $10 起。
+func (s *Store) writeZoneState(ctx context.Context, userID string, before, zone PersistedZone, extraAssignments string, extraValues ...any) error {
+	args := append([]any{userID, zone.ZoneID, zone.Queue.CurrentEntryID, zone.PositionSeconds, zone.PositionSavedAt,
+		zone.Revision, zone.QueueRevision, s.checkQueueRevision, before.QueueRevision}, extraValues...)
+	arrays, args := changedQueueArrays(before.Queue, zone.Queue, args)
 	result, err := s.tx.ExecContext(ctx, `UPDATE playback_zones SET
 		current_entry_id=NULLIF($3,'')::uuid, position_seconds=$4, position_saved_at=$5,
-		history=COALESCE($6::text[]::uuid[],'{}'), shuffle_bag=COALESCE($7::text[]::uuid[],'{}'),
-		revision=$8, queue_revision=$9`+extraAssignments+`
-		WHERE user_id=$1::uuid AND id=$2::uuid AND NOT archived AND (NOT $10 OR queue_revision=$11)`, append(args, extraValues...)...)
-
+		revision=$6, queue_revision=$7`+extraAssignments+arrays+`
+		WHERE user_id=$1::uuid AND id=$2::uuid AND NOT archived AND (NOT $8 OR queue_revision=$9)`, args...)
 	if err != nil {
 		return fmt.Errorf("update playback zone: %w", err)
 	}
@@ -167,4 +163,21 @@ func (s *Store) writeZoneState(ctx context.Context, userID string, zone Persiste
 		return ErrNotFound
 	}
 	return nil
+}
+
+// changedQueueArrays 给出需要写回的历史与随机袋赋值，参数接在 args 之后。
+// 随机袋可达上万个 ID，没变时不写，保存位置就不会重写整份数组。
+func changedQueueArrays(before, after queue.State, args []any) (string, []any) {
+	assignments := ""
+	for _, column := range []struct {
+		name       string
+		old, value []string
+	}{{"history", before.History, after.History}, {"shuffle_bag", before.Bag, after.Bag}} {
+		if slices.Equal(column.old, column.value) {
+			continue
+		}
+		args = append(args, column.value)
+		assignments += fmt.Sprintf(", %s=COALESCE($%d::text[]::uuid[],'{}')", column.name, len(args))
+	}
+	return assignments, args
 }

@@ -29,6 +29,7 @@ type Service struct {
 	mu                sync.Mutex
 	users             map[string]*userRuntime
 	hub               *Hub
+	summaries         summaryCache
 	ctx               context.Context
 	cancel            context.CancelFunc
 	closed            atomic.Bool
@@ -250,27 +251,6 @@ func (s *Service) transact(ctx context.Context, f func(*Store) error) error {
 func validID(id string) bool { return uuid.Valid(id) }
 func defaultCapabilities() Capabilities {
 	return Capabilities{StreamFormats: []StreamFormatCapability{}, MaxChannels: 2, DSD: "none", Volume: "number"}
-}
-func (s *Service) loadSummaries(ctx context.Context, entries []queue.Entry) (map[string]catalog.TrackSummary, error) {
-	ids := make([]string, 0, len(entries))
-	seen := map[string]bool{}
-	for _, e := range entries {
-		if !seen[e.TrackID] {
-			seen[e.TrackID] = true
-			ids = append(ids, e.TrackID)
-		}
-	}
-	out := make(map[string]catalog.TrackSummary, len(ids))
-	for start := 0; start < len(ids); start += 1000 {
-		batch, err := catalog.NewStore(s.db).LoadTrackSummaries(ctx, ids[start:min(start+1000, len(ids))])
-		if err != nil {
-			return nil, databaseError(err)
-		}
-		for id, t := range batch {
-			out[id] = t
-		}
-	}
-	return out, nil
 }
 func queueProjection(entries []queue.Entry, tracks map[string]catalog.TrackSummary) ([]QueueEntry, error) {
 	out := make([]QueueEntry, 0, len(entries))

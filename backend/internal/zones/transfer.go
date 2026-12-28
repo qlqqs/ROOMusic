@@ -57,10 +57,10 @@ func (s *Service) transferLocked(ctx context.Context, userID string, source, tar
 		if e := store.TransferEntries(ctx, userID, sp.ZoneID, tp.ZoneID); e != nil {
 			return e
 		}
-		if e := store.updateZone(ctx, userID, sp, source.persisted.QueueRevision); e != nil {
+		if e := store.UpdateZone(ctx, userID, source.persisted, sp); e != nil {
 			return e
 		}
-		return store.updateZone(ctx, userID, tp, target.persisted.QueueRevision)
+		return store.UpdateZone(ctx, userID, target.persisted, tp)
 	}); err != nil {
 		return CommandResult{}, nil, nil, err
 	}

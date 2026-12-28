@@ -82,7 +82,7 @@ func (s *Service) ClaimOutput(ctx context.Context, userID, deviceID string, inpu
 		if e := st.UpdateDevice(ctx, userID, d); e != nil {
 			return e
 		}
-		return st.UpdateZone(ctx, userID, p)
+		return st.UpdateZone(ctx, userID, z.persisted, p)
 	}); err != nil {
 		return ClaimOutputResult{}, err
 	}
@@ -285,7 +285,7 @@ func (s *Service) ReportOutput(ctx context.Context, userID, sessionID string, in
 				}
 			}
 			if writeZone {
-				return st.UpdateZone(ctx, userID, p)
+				return st.UpdateZone(ctx, userID, z.persisted, p)
 			}
 			return nil
 		}); err != nil {
@@ -420,7 +420,7 @@ func (s *Service) ReleaseOutput(ctx context.Context, userID, sessionID string, i
 		if e := st.UpdateDevice(ctx, out.userID, d); e != nil {
 			return e
 		}
-		return st.UpdateZone(ctx, out.userID, p)
+		return st.UpdateZone(ctx, out.userID, z.persisted, p)
 	}); err != nil {
 		return err
 	}

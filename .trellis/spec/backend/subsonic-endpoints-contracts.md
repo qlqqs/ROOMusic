@@ -143,7 +143,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 
 | 接口 | 合同 |
 | --- | --- |
-| `savePlayQueue`、`savePlayQueueByIndex` | 写进调用方 `c` 对应设备的播放区。每项一个 `id`，空值忽略；非空队列必须给 `current`（在列表内）或从 0 开始的 `currentIndex`。下标越界、清空时仍给下标返回 10。`position` 单位毫秒，省略或为空时为 0。没有 `id` 时清空这台客户端的队列。只记状态，播放留在客户端。 |
+| `savePlayQueue`、`savePlayQueueByIndex` | 写进调用方 `c` 对应设备的播放区。每项一个 `id`，空值忽略；非空队列必须给 `current`（在列表内）或从 0 开始的 `currentIndex`。下标越界、清空时仍给下标返回 10。`position` 单位毫秒，省略或为空时为 0。没有 `id` 时清空这台客户端的队列。曲目序列与已存的相同时不替换队列（条目 ID 不变），只更新当前项、位置和保存时间。只记状态，播放留在客户端。 |
 | `getPlayQueue`、`getPlayQueueByIndex` | `zones.LatestQueue` 在本人所有设备（网页、手机、其他客户端）的非空队列里，按位置保存时间和最近播放时间取最新的一个。返回 `playQueue` 或 `playQueueByIndex`：`username`、`changedBy`（设备名）、`changed`、毫秒 `position`、有序 `entry`；ByIndex 用下标，可区分重复曲目。没有队列时返回空的 `playQueue`，没有当前项。 |
 | `getIndexes`、`getMusicDirectory` | 虚拟文件夹 1。根索引按艺人首字母分组，带 `ignoredArticles` 与毫秒 `lastModified`，`ifModifiedSince` 命中时返回空成功外壳。`lastModified` 只在可见内容（含本人评分与收藏）变化时推进：目录部分的摘要每份艺人索引只算一次，再加上本人有状态的艺人；记下的是所返回索引自己的修订号，返回过旧索引的客户端下次仍会重新比对。艺人目录的子项是专辑（`isDir=true`、`title`、`parent`）；专辑目录的子项是歌曲，`parent` 为专辑组 ID。ID 与 ID3 接口互通，可直接用于 `stream`、`star`、`getAlbum`。 |
 | `getStarred`、`getAlbumList`、`search2` | 复用 ID3 版的查询与分页，外层换成 `starred`、`albumList`、`searchResult2`，专辑按目录子项输出。`star`/`unstar` 的 `id` 可以是曲目、专辑组或艺人的 UUID。 |
