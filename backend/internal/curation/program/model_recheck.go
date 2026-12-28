@@ -55,7 +55,7 @@ func (w *Worker) recheckModelLink(ctx context.Context, u *unit, e catalog.Curati
 			return m, err
 		}
 		if r.ID != "" {
-			if !completeRelease(&r, id) {
+			if !completeRelease(&r) {
 				return m, sources.ErrInvalidResponse
 			}
 			m = decideAlbum(local, "model", []sources.Release{r}, snapshot)
@@ -70,7 +70,7 @@ func (w *Worker) recheckModelLink(ctx context.Context, u *unit, e catalog.Curati
 			return m, sources.ErrInvalidResponse
 		}
 		for _, r := range group.Editions {
-			if !r.Complete || !completeRelease(&r, r.ID) {
+			if !r.Complete || !completeRelease(&r) {
 				detail, err := queryResult(f.ReleaseByID(ctx, r.ID))
 				if err != nil {
 					return m, err
@@ -78,7 +78,7 @@ func (w *Worker) recheckModelLink(ctx context.Context, u *unit, e catalog.Curati
 				if detail.ID == "" {
 					continue
 				}
-				if !completeRelease(&detail, r.ID) {
+				if !completeRelease(&detail) {
 					return m, sources.ErrInvalidResponse
 				}
 				r = detail

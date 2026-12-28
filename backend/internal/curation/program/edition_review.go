@@ -71,7 +71,7 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 			}
 			if detail, ok := details[r.ID]; ok {
 				r = detail
-			} else if !r.Complete || !completeRelease(&r, r.ID) {
+			} else if !r.Complete || !completeRelease(&r) {
 				id := r.ID
 				r, err = queryResult(f.ReleaseByID(ctx, id))
 				if err != nil {
@@ -80,7 +80,7 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 				if r.ID == "" {
 					continue
 				}
-				if !r.Complete || !completeRelease(&r, id) {
+				if !r.Complete || !completeRelease(&r) {
 					return nil, "", sources.ErrInvalidResponse
 				}
 			}
@@ -360,7 +360,7 @@ func lockEditionEvidence(ctx context.Context, tx *sql.Tx, writer *curation.Write
 	var current bool
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
  WHERE s.subject='release' AND e.id=$1 AND ($6 OR EXISTS (SELECT FROM curation_edition_matches m WHERE m.release_id=e.id
- AND m.operation_id=$2 AND (m.version_uncertain OR m.level='release_group')))
+ AND m.operation_id=nullif($2,'')::uuid AND (m.version_uncertain OR m.level='release_group')))
  AND s.generation=$3 AND s.updated_at=$4 AND `+sameEditionRequestSQL+` FOR UPDATE OF s)`,
 		id, owner, state.Generation, state.UpdatedAt, state.ManualRequestedAt, full || !editionOwned).Scan(&current)
 	if err != nil {

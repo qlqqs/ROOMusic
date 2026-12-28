@@ -89,7 +89,7 @@
 
 `track_acoustic_fingerprints` 以 `track_id` 为主键，保存 `pipeline_version`、`content_fingerprint`、`source_size`、`source_modified_at`、CUE 起止帧、`status`（`done` 或 `failed`）、`fingerprint`、`duration_seconds`、`failure_category`（`too_short`、`decode_failed`、`timeout`）、`attempts` 和 `computed_at`。`curation_source_keys` 以 `(source,name)` 为主键，保存加密密文、末四位、`status`（`unchecked`、`valid`、`invalid`）、更新者和时间。
 
-没有标签编号、条码、目录号和 ISRC 的项先进入本地声纹队列。其余项走到声纹步骤时按曲目缓存。缓存有效要求管线版本、内容指纹、大小、微秒修改时间和 CUE 区间全部相同。音频分析使用已打开的安全句柄，ffmpeg 读前 120 秒、11025 Hz、单声道 s16le，单曲 60 秒超时。向 AcoustID 发送整首或 CUE 区间的真实时长。精确时长小于 10 秒记 `too_short`，解不了码记 `decode_failed`，超时保留诊断，源读取失败、文件变化和未知时长不写缓存。`too_short` 与 `decode_failed` 由文件内容决定，文件不变就沿用缓存、不再重算，这首按永久失败不参与抽样；超时、源文件暂时读不到、ffmpeg 启动失败等按临时失败处理，后者只记日志不写缓存。
+没有标签编号、条码、目录号和 ISRC 的项先进入本地声纹队列。其余项走到声纹步骤时按曲目缓存。缓存有效要求管线版本、内容指纹、大小、微秒修改时间和 CUE 区间全部相同。音频分析使用已打开的安全句柄，ffmpeg 读前 120 秒、11025 Hz、单声道 s16le，单曲 60 秒超时。向 AcoustID 发送整首或 CUE 区间的真实时长。精确时长小于 10 秒记 `too_short`，解不了码记 `decode_failed`，超时保留诊断，源读取失败、文件变化和未知时长不写缓存。`too_short` 与 `decode_failed` 由文件内容决定，文件不变就沿用缓存、不再重算，这首按永久失败不参与抽样；超时、源文件暂时读不到、子进程启动失败、ffmpeg 或 fpcalc 被系统以 SIGKILL 结束（多为内存不足）按临时失败处理，后两种只记日志、不写缓存。子进程自己崩溃（SIGSEGV、SIGABRT）仍记 `decode_failed`。
 
 AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 active。源状态依次可能是 `curation_disabled`、`enabler_unavailable`、`source_disabled`、`fingerprint_unavailable`、`bundled_key_rejected`、`key_missing` 或 `key_invalid`；网络搜索另有 `search_unconfigured`，插件源另有 `hash_changed`（文件被修改）和 `invalid_manifest`（清单无效）。出站成功才把本次使用且密文未变化的 `unchecked` 密钥改为 `valid`。无效密钥按 compare-and-set 标记为 `invalid`，缓存命中不验证密钥。AcoustID 请求串行，最小间隔 334 毫秒，约每秒 3 次。429/503 和上游错误码按来源合同重试，声纹查询失败不会改写发行结论。
 

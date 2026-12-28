@@ -112,8 +112,11 @@ func (p *Fingerprints) Fingerprint(ctx context.Context, trackID string) (TrackFi
 	return TrackFingerprint{Value: result.Value, DurationSeconds: result.DurationSeconds}, status, nil
 }
 
-// 子进程没能启动或读文件出错与文件内容无关，不记成解码失败。
+// 子进程没能启动、被系统杀掉或读文件出错，都与文件内容无关，不记成解码失败。
 func systemFailure(err error) bool {
+	if errors.Is(err, fingerprint.ErrKilled) {
+		return true
+	}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		return false

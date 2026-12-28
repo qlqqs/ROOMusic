@@ -73,7 +73,8 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		cursor.resume = previous.Step
 	}
 	state := u.releaseState
-	fixed := (state.Status == "matched" || cursor.resume == "existing_link") && (e.ExternalID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != "")
+	// 不看工作状态：停在冲突或中途出错的专辑，对应仍在，普通查询只会把其他版本都判成 existing_link。
+	fixed := e.ExternalID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != ""
 	modelVersion := matchedRecheckVersions["model"]
 	// 跨过 109 直接升级时，投影已登记当前版本，原结论的规则版本仍在 RuleVersion。
 	legacyModel := state.RequeryMatchVersion != 0 && state.RuleVersion > 0 && state.RuleVersion < modelVersion
@@ -262,9 +263,9 @@ func supplementGroup(ctx context.Context, gate *curation.Sources, source string,
 	return nil
 }
 
-// 人工、管家或靠模型线索选定的对应不再核对，只登记新的文件状态，状态保持已匹配。
-// 程序的对应照旧核对；文件变化后装不下现有曲目时，排除它按普通顺序重新识别，
-// 有确定结果才撤回旧对应并重新排队，没有就保留旧对应、记冲突。
+// 人工、管家或靠模型线索选定的对应不再核对，状态保持已匹配。
+// 程序写的对应不再吻合时，排除它重新识别一次：认回同一个发行或录音就照常匹配；
+// 认到别的而且结果确定，才撤回旧对应并重新排队；没有确定结果就保留旧对应、记冲突。
 func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.CurationEvidence, r sources.ReleaseFinder, f sources.RecordingFinder, step *FingerprintStep, a sources.ArtistFinder) (MatchResult, error) {
 	owner, err := requeryOwner(ctx, w.db, e)
 	if err != nil {
@@ -274,7 +275,7 @@ func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.Cura
 		return MatchResult{}, w.keepSelectedLink(ctx, u, e)
 	}
 	m, err := existingLinkMatch(ctx, e, r, f)
-	if err != nil || m.Status == "matched" || u.releaseState.FileDigest == e.FileDigest {
+	if err != nil || m.Status == "matched" {
 		return m, err
 	}
 	search, err := w.editionUpgradeEvidence(ctx, e, owner)
@@ -285,7 +286,11 @@ func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.Cura
 	if err != nil {
 		return found, err
 	}
-	if found.Status != "matched" || found.Snapshot.Unverified || found.Release != nil && found.Release.ID == e.ExternalID {
+	if confirmsLink(e, found) {
+		return found, nil
+	}
+	// 只认到共同署名时没有认出录音，不足以换掉旧对应。
+	if found.Status != "matched" || found.Snapshot.Unverified || found.Level == "artist" {
 		return m, nil
 	}
 	if err := w.ready(ctx); err != nil {
@@ -299,7 +304,12 @@ func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.Cura
 	if err := lockEditionEvidence(ctx, tx, w.writer, u.releaseState, e, owner, false); err != nil {
 		return m, err
 	}
-	if err := w.withdrawAndRequeue(ctx, tx, e.ID, owner, "file-change-recheck", i18n.T("文件变化后原对应装不下现有曲目", "The existing match no longer fits the local tracks after the files changed.")); err != nil {
+	err = w.withdrawAndRequeue(ctx, tx, e.ID, owner, "existing-link-recheck", i18n.T("原对应与现有曲目不再吻合", "The existing match no longer fits the local tracks."))
+	if failureCode(err) == "revert_conflict" {
+		// 文件被替换后，原操作写的曲目对应已随旧曲目删除，不能整笔撤回，留给人工或管家处理。
+		return m, nil
+	}
+	if err != nil {
 		return m, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -308,6 +318,18 @@ func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.Cura
 	return m, errReleaseChanged
 }
 
+// 认回同一个发行，但登记的录音对着其中另一个位置时，旧的曲目对应也要重写，不算认回。
+func confirmsLink(e catalog.CurationEvidence, m MatchResult) bool {
+	if m.Status != "matched" {
+		return false
+	}
+	if m.Release != nil && m.Release.ID == e.ExternalID {
+		return markBlocked(e, m.Mode, []Candidate{releaseCandidate(m.Method, *m.Release)}) == 0
+	}
+	return m.Recording != nil && len(e.Tracks) == 1 && m.Recording.ID == e.Tracks[0].ExternalID
+}
+
+// 只登记新的文件与输入状态。以前核对不过留下的结论一并恢复为已匹配，已匹配的结论保留人工选择等标记。
 func (w *Worker) keepSelectedLink(ctx context.Context, u *unit, e catalog.CurationEvidence) error {
 	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -317,7 +339,21 @@ func (w *Worker) keepSelectedLink(ctx context.Context, u *unit, e catalog.Curati
 	if err := lockEditionEvidence(ctx, tx, w.writer, u.releaseState, e, "", false); err != nil {
 		return err
 	}
-	if err := registerLinkedState(ctx, tx, e, w.opts.Now().UTC()); err != nil {
+	now := w.opts.Now().UTC()
+	res, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET checked_at=$2 WHERE release_id=$1 AND source='musicbrainz' AND status='matched'`, e.ID, now)
+	if err != nil {
+		return err
+	}
+	matched, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if matched == 0 {
+		if err := curation.SaveReleaseMatchResult(ctx, tx, e.ID, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched", CheckedAt: &now}); err != nil {
+			return err
+		}
+	}
+	if err := registerLinkedState(ctx, tx, e, now); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

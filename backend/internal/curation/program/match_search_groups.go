@@ -275,7 +275,7 @@ func uncertainGroupEdition(m MatchResult, passed []sources.Release) MatchResult 
 
 func readGroupEdition(ctx context.Context, c Candidate, groupID string, finder sources.ReleaseFinder) (*sources.Release, error) {
 	r := c.Release
-	if !completeRelease(r, c.ExternalID) || !r.Complete {
+	if !completeRelease(r) || !r.Complete {
 		detail, err := finder.ReleaseByID(ctx, c.ExternalID)
 		if errors.Is(err, sources.ErrNotFound) || err == nil && detail.ID == "" {
 			return nil, errIncompleteResult
@@ -285,7 +285,7 @@ func readGroupEdition(ctx context.Context, c Candidate, groupID string, finder s
 		}
 		r = &detail
 	}
-	if !r.Complete || !completeRelease(r, c.ExternalID) || !strings.EqualFold(r.Group.ID, groupID) {
+	if !r.Complete || !completeRelease(r) || !strings.EqualFold(r.Group.ID, groupID) {
 		return nil, sources.ErrInvalidResponse
 	}
 	return r, nil

@@ -51,7 +51,7 @@ func majorityISRCGroup(e catalog.CurationEvidence, m MatchResult, snapshot Match
 		if r == nil || blockedCodes(c.Conflicts) || c.TrackCount > len(local) {
 			continue
 		}
-		if !r.Complete || !completeRelease(r, c.ExternalID) {
+		if !r.Complete || !completeRelease(r) {
 			unknownGroups = append(unknownGroups, r.Group.ID)
 			continue
 		}
