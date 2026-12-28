@@ -267,6 +267,7 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 			body, err := base64.StdEncoding.DecodeString(e.Body)
 			if err == nil && int64(len(body)) <= spec.limit && spec.acceptResponse(e.Status, e.ContentType, body) {
 				r.hit(ctx)
+				r.trackCached(ctx, key)
 				return response{status: e.Status, contentType: e.ContentType, body: body}, nil
 			}
 			return response{}, failure
@@ -581,6 +582,7 @@ func (r *Requester) decodeResponse(ctx context.Context, spec requestSpec, res re
 			}
 			if res.status == 200 || res.status == 404 {
 				r.cache.storeContent(ctx, key, res.status, []byte(base64.StdEncoding.EncodeToString(res.body)), res.contentType, res.status == 404, background)
+				r.trackCached(ctx, key)
 			}
 			return res, nil
 		}
