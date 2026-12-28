@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/egress"
@@ -53,7 +54,7 @@ func TestPostgreSQLProgramVideoDiscSnapshot(t *testing.T) {
 		{"position":2,"format":"DVD","track-count":1},
 		{"position":3,"format":"CD","track-count":1,"tracks":[{"id":%q,"title":"曲2","position":1,"number":"1","length":100000,"recording":{"id":%q}}]}]}`,
 		r.ID, r.Title, r.Barcode, t1.ID, t1.RecordingID, t2.ID, t2.RecordingID))
-	values, err := musicbrainz.ReleaseFieldValues(raw, map[string]string{t1.ID: local[0].ID, t2.ID: local[1].ID}, catalog.NormalizeAlbumTypes)
+	values, err := musicbrainz.ReleaseFieldValues(raw, map[string]string{t1.ID: local[0].ID, t2.ID: local[1].ID}, catalog.NormalizeAlbumTypes, metadata.MissingLabelValue)
 	requirePendingRefreshOK(t, err)
 	snapshotDiscs := map[string]string{}
 	for _, value := range values {

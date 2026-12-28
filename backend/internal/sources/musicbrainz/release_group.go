@@ -13,6 +13,7 @@ import (
 )
 
 // ReleaseGroupDetails 先用关联列表。达到关联版本上限或需要补曲数时，按组分页读取带介质的发行列表。
+// 返回的组编号是现用编号，组被合并时与请求的不同。
 func (c *Client) ReleaseGroupDetails(ctx context.Context, id string, withMedia bool, include ...string) (Entity, error) {
 	return c.releaseGroupDetails(ctx, id, withMedia, false, include)
 }
@@ -38,9 +39,6 @@ func (c *Client) releaseGroupDetails(ctx context.Context, id string, withMedia, 
 	if err != nil {
 		return Entity{}, err
 	}
-	if group.ID != id {
-		return Entity{}, sources.ErrUnavailable
-	}
 	if group.Releases == nil {
 		return Entity{}, sources.ErrIncompleteList
 	}
@@ -54,7 +52,7 @@ func (c *Client) releaseGroupDetails(ctx context.Context, id string, withMedia, 
 		var editions []Entity
 		total := -1
 		for {
-			params := url.Values{"release-group": {id}, "limit": {"100"}, "offset": {strconv.Itoa(len(editions))}, "inc": {browseIncludes}}
+			params := url.Values{"release-group": {group.ID}, "limit": {"100"}, "offset": {strconv.Itoa(len(editions))}, "inc": {browseIncludes}}
 			var page struct {
 				Count    *int     `json:"release-count"`
 				Offset   *int     `json:"release-offset"`

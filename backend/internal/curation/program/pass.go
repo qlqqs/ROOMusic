@@ -745,7 +745,12 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 			retry.Reason = "invalid_query"
 		}
 		state.RetryCount++
-		if state.RetryCount >= 3 {
+		if state.RetryCount >= 3 && source == "local_fingerprint" {
+			// 读文件超时等临时失败最多拖两次，第三次不带声纹，立即从名字查询接着查。
+			now := w.opts.Now()
+			retry.Step, retry.Fingerprint = "name", "unavailable"
+			state.RetryCount, state.Status, state.NextAttemptAt = 0, "try_later", &now
+		} else if state.RetryCount >= 3 {
 			state.Status, state.NextAttemptAt = "query_error", nil
 		} else {
 			next := w.opts.Now().Add(sources.SourceRetryDelay(state.RetryCount - 1))

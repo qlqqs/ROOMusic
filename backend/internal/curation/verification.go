@@ -47,7 +47,7 @@ func (v VerificationCandidate) NameLinkTarget() (subject, id string) {
 	return "release", v.ReleaseID
 }
 
-func normalizedName(name string) string { return textnorm.Loose(textnorm.Text(name)) }
+func normalizedName(name string) string { return textnorm.LooseKey(textnorm.Text(name)) }
 
 func (v VerificationCandidate) NearbyName() bool {
 	return v.nearbyName(true)

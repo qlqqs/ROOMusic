@@ -69,6 +69,14 @@ func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.Cu
 	oldGroup := existingMatchGroup(e, u.releaseState)
 	sameGroup := group != "" && group == oldGroup
 	certain := m.Status == "matched" && !m.Snapshot.Unverified
+	if certain && !sameEdition && group != "" && oldGroup != "" && !sameGroup {
+		// 组被 MusicBrainz 合并时，找到的组与登记的编号不同。读一次原对应取它现在的组，相同就按同组处理。
+		current, err := w.currentLinkedGroup(ctx, e, r)
+		if err != nil {
+			return m, err
+		}
+		sameGroup = current == group
+	}
 	if certain && sameGroup && !sameEdition && m.Level == "release" && m.Release != nil && !m.reviewEdition() {
 		replaced, err := w.tryReplaceEdition(ctx, u, e, owner, m)
 		if err != nil {
@@ -84,7 +92,7 @@ func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.Cu
 	}
 	defer tx.Rollback()
 	state := u.releaseState
-	if err = lockEditionEvidence(ctx, tx, w.writer, state, e, owner); err != nil {
+	if err = lockEditionEvidence(ctx, tx, w.writer, state, e, owner, true); err != nil {
 		return m, err
 	}
 	now := w.opts.Now().UTC()
@@ -103,19 +111,33 @@ func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.Cu
 	if err != nil {
 		return m, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',match_rule_version=$2,rule_version=$2,requery_match_version=NULL,
- manual_requested_at=NULL,redo_requested_at=NULL,needs_work=false,retry_count=0,
- result=result-'full_requery'-'requery_error'-'retry'-'manual_recheck'-'version_clues_changed',
- next_attempt_at=CASE WHEN EXISTS (SELECT FROM curation_edition_matches m WHERE m.release_id=$1 AND (m.level='release_group' OR m.version_uncertain)) THEN $3::timestamptz END,
- input_digest=$4,identity_digest=$5,gap_digest=$6,file_digest=$7,local_rule_version=$8,updated_at=now()
- WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, now.Add(editionReviewInterval), ReleaseDigest(e), IdentityDigest(e), GapDigest(e), e.FileDigest, LocalRuleVersion)
-	if err != nil {
+	if err = registerLinkedState(ctx, tx, e, now); err != nil {
 		return m, err
 	}
 	if err = tx.Commit(); err != nil {
 		return m, err
 	}
 	return m, errReleaseChanged
+}
+
+// 已有对应保持不变时，登记当前规则、输入与文件状态，之后只随新的变化重新排队。
+func registerLinkedState(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',match_rule_version=$2,rule_version=$2,requery_match_version=NULL,
+ manual_requested_at=NULL,redo_requested_at=NULL,needs_work=false,retry_count=0,
+ result=result-'full_requery'-'requery_error'-'retry'-'manual_recheck'-'version_clues_changed',
+ next_attempt_at=CASE WHEN EXISTS (SELECT FROM curation_edition_matches m WHERE m.release_id=$1 AND (m.level='release_group' OR m.version_uncertain)) THEN $3::timestamptz END,
+ input_digest=$4,identity_digest=$5,gap_digest=$6,file_digest=$7,local_rule_version=$8,updated_at=now()
+ WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, now.Add(editionReviewInterval), ReleaseDigest(e), IdentityDigest(e), GapDigest(e), e.FileDigest, LocalRuleVersion)
+	return err
+}
+
+func (w *Worker) currentLinkedGroup(ctx context.Context, e catalog.CurationEvidence, r sources.ReleaseFinder) (string, error) {
+	if e.ExternalID != "" {
+		release, err := queryResult(r.ReleaseByID(ctx, e.ExternalID))
+		return release.Group.ID, err
+	}
+	group, err := queryResult(w.sources.ReleaseGroupDetails(ctx, "musicbrainz", e.ReleaseGroupMatchID))
+	return group.ID, err
 }
 
 // 冲突快照同时列出旧对应和这次识别到的对应，同一发行再次重查时更新同一条来源结论。

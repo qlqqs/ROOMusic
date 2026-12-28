@@ -222,8 +222,8 @@ func (s MatchSnapshot) hasRecordingLookups() bool {
 	return (s.Method == "acoustid" || s.Method == "isrc") && len(s.RecordingIDs) > 0
 }
 
-func completeRelease(r *sources.Release, id string) bool {
-	if r == nil || r.ID != id || len(r.Media) == 0 {
+func completeRelease(r *sources.Release) bool {
+	if r == nil || len(r.Media) == 0 {
 		return false
 	}
 	media, _ := audioMedia(*r)

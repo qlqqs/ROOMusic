@@ -110,10 +110,11 @@ type Declaration struct {
   User-Agent 为 `ROOMusic/<构建版本或 dev> ( <buildinfo.ProjectURL> )`，不含实例信息。
   客户端工厂的形状是 `func(egress.Options) (*http.Client, error)`，每次出站调用一次并在用完后关闭空闲连接。
 - **重定向**：默认不跟随。`Options.MaxRedirects > 0` 时跟随，`Options.AllowRedirect(目标地址)` 决定每一跳是否放行。每一跳之前依次检查：
-  egress 自带的协议与次数；目标是 `https`（上一跳本身是 `http` 时允许 `http`，测试用）；不带用户名密码；端口为空、443 或精确匹配配置的 mock 主机和有效端口；`AllowRedirect` 返回真；
+  egress 自带的协议与次数；目标是 `https`（上一跳本身是 `http` 时允许 `http`，测试用）；不带用户名密码；端口为空、443、与最初请求同主机同端口，或精确匹配配置的 mock 主机和有效端口；`AllowRedirect` 返回真；
   后台的放行回调。任何一项不满足，这次调用以所属身份的失败哨兵结束（同时 `errors.Is(err, egress.ErrDenied)` 成立），**不重试、不记失败记忆**。
   每一跳带 `Accept` 与 `User-Agent`，维基媒体请求还保留 `Accept-Encoding` 和设置过的 `Accept-Language`；当前出站策略对每一跳照常生效；整条跳转链占一个限速许可；缓存键是最初请求的地址；
   日志里的域名是最初请求的域名。包装 `CheckRedirect` 时复制工厂返回的客户端，不原地修改。
+  MusicBrainz 只跟随一跳，限配置的 MusicBrainz 地址（用于条目合并后的 301，见[适配器合同第 6 节](./sources-adapters-contracts.md#6-musicbrainz-适配器)）；其他源的跳转规则不变。
 - **`GetBytes(ctx, address, accept, maxBytes)`**：取二进制响应，不读写响应缓存；限速、调用身份、放行回调、重试、错误与失败记忆的规则与 `GetJSON` 相同
   （失败记忆同样要求有数据目录）。`Content-Length` 或实际读到的字节超过 `maxBytes` 按“响应结构不对”处理。404 是 `ErrNotFound`。
 - **`PostForm(ctx, address, cacheInput, form, decode)`**（B3）：POST、`application/x-www-form-urlencoded`、`Content-Encoding: gzip`；
