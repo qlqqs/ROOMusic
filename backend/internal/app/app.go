@@ -56,6 +56,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
+	"github.com/qlqq/roomusic/backend/internal/platform/shortcache"
 	"github.com/qlqq/roomusic/backend/internal/playback"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 	"github.com/qlqq/roomusic/backend/internal/playback/fingerprint"
@@ -634,9 +635,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		close(tagDone)
 		close(redoDone)
 	}
-	curationHandlers := curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).WithAttachmentReader(library.ReadArtworkAttachment)
+	background := &backgroundQueues{guard: guard, writer: curationWriter, sources: sourceGate, program: programWorker, model: scheduler, analysis: progress, rows: shortcache.Cache[[]backgroundQueue]{TTL: curation.ProgressCacheTTL}}
+	curationHandlers := curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).WithAttachmentReader(library.ReadArtworkAttachment).WithChangeObserver(background.rows.Invalidate)
 	curationHandlers.Register(mux)
-	background := backgroundQueues{guard: guard, writer: curationWriter, sources: sourceGate, program: programWorker, model: scheduler, analysis: progress}
 	mux.HandleFunc("GET /api/v1/admin/background/queues", background.serve)
 	playbackapi.New(guard, playbackService, logger, playbackapi.Options{
 		AnalysisProgress: progress, AnalysisSettings: analysisSettings,

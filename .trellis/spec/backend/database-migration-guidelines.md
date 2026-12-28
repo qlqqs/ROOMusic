@@ -69,6 +69,7 @@
 | `0181_attention_refresh` | 关注项全库刷新请求代次与进度表、`catalog_refresh_attention_page()`；模型设置语句级触发器只递增代次，停用旧 BEFORE 触发器 | 补齐未完成的刷新，恢复原触发器，删除两表与分页函数 |
 | `0196_large_table_maintenance` | 17 张大表设置 autovacuum 比例（清理、分析 0.02，插入 0.05）；删除与唯一约束前导列重复的 `catalog_search_values_release_idx` | `RESET` 表参数，重建该索引 |
 | `0198_analysis_read_scope` | 扫描时长改由函数 `catalog_scanned_duration_seconds` 定义，`track_analyses` 的插入、更新只在扫描时长改变时推进 `merge`；增加两张分析表的状态覆盖索引（按 240 万行推算：`track_analyses` 约 310–400 MB、20–60 秒，`track_embeddings` 约 470 MB、25–70 秒） | 恢复 0187 的触发器与 0123 的视图，删除两个函数与两个索引 |
+| `0199_curation_lookup_indexes` | 增加四个部分索引：待复核的修正范围（取代 `correction_scope_verify`）、查询出错与冲突行的重试时间、艺人资料行的所属发行、确认不对应的操作（按 20 万张推算合计约 1–2 分钟） | 删除四个索引，重建 `correction_scope_verify` |
 
 0177 起六个关注项来源表改用语句级触发器：每张表的 BEFORE 语句触发器在 `roomusic.attention_<表 oid>` 事务设置里计数加一，AFTER 语句触发器从转换表取受影响的发行编号并减一，计数未归零时把编号暂存到 `roomusic.attention_<表 oid>_ids`。最后一个 AFTER 合并去重后调用一次 `catalog_refresh_attention`，因此 UPSERT 拆成的插入与更新、级联写入都只刷新一次。0176 的散列桶锁仍在刷新函数内按桶号升序取得。
 

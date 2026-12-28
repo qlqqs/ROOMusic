@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -10,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
+	"github.com/qlqq/roomusic/backend/internal/platform/shortcache"
 	"github.com/qlqq/roomusic/backend/internal/playback"
 )
 
@@ -31,9 +33,11 @@ type backgroundQueues struct {
 	program  curation.ProgramStatus
 	model    *model.Scheduler
 	analysis playback.AnalysisProgressProvider
+	// rows 缓存整理各队列的行，管理接口与管家工具共用。声音与响度两行另有计数缓存，状态每次现取。
+	rows shortcache.Cache[[]backgroundQueue]
 }
 
-func (q backgroundQueues) serve(w http.ResponseWriter, r *http.Request) {
+func (q *backgroundQueues) serve(w http.ResponseWriter, r *http.Request) {
 	if _, ok := q.guard.RequireAdmin(w, r); !ok {
 		return
 	}
@@ -45,7 +49,28 @@ func (q backgroundQueues) serve(w http.ResponseWriter, r *http.Request) {
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{"items": rows})
 }
 
-func (q backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
+func (q *backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
+	key, err := q.writer.ProgressCacheKey(ctx, q.program, q.sources)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.rows.Get(key, func() ([]backgroundQueue, error) {
+		// 读取由同时到达的请求共用，发起者离开时不取消。
+		return q.loadCuration(context.WithoutCancel(ctx))
+	})
+	if err != nil {
+		return nil, err
+	}
+	audio, loudness, err := q.analysis.LoadQueueProgress(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(rows, []backgroundQueue{
+		analysisQueue("sonic", audio.Sonic.AnalysisCounts, audio.Sonic.RemainingSeconds), analysisQueue("loudness", loudness, nil),
+	}), nil
+}
+
+func (q *backgroundQueues) loadCuration(ctx context.Context) ([]backgroundQueue, error) {
 	settings, err := q.writer.Settings(ctx)
 	if err != nil {
 		return nil, err
@@ -62,7 +87,7 @@ func (q backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows := make([]backgroundQueue, 0, 14)
+	rows := make([]backgroundQueue, 0, 12)
 	for i, id := range curation.ProgramQueueSubjects {
 		row := programQueue(id, settings, queues[i], counts.IdentificationPlugins)
 		if row.sourceBlocked() && queues[i].Source != nil {
@@ -88,12 +113,7 @@ func (q backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
 	if artists.RetryAt != nil && artists.State == "running" {
 		artistRow.block("paused", "daily_limit", artists.RetryAt)
 	}
-	rows = append(rows, artistRow, modelQueue("description_model", settings, status, counts.Description, nil))
-	audio, loudness, err := q.analysis.LoadQueueProgress(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return append(rows, analysisQueue("sonic", audio.Sonic.AnalysisCounts, audio.Sonic.RemainingSeconds), analysisQueue("loudness", loudness, nil)), nil
+	return append(rows, artistRow, modelQueue("description_model", settings, status, counts.Description, nil)), nil
 }
 
 func (q *backgroundQueue) block(state, reason string, retry *time.Time) {

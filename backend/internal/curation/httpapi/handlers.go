@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -35,9 +34,9 @@ type ProgressResponse struct {
 }
 
 type Handlers struct {
-	progressGeneration   atomic.Uint64
 	progressCache        shortcache.Cache[ProgressResponse]
 	classificationsCache shortcache.Cache[curation.Classifications]
+	changed              func()
 	readAttachment       curation.AttachmentReader
 	redo                 *curation.RedoRunner
 	candidates           curation.ExceptionResolver
@@ -53,11 +52,17 @@ type Handlers struct {
 }
 
 func New(writer *curation.Writer, reverter *curation.Reverter, sources *curation.Sources, program curation.ProgramStatus, model curation.ModelScheduler, matcher Matcher, candidates curation.ExceptionResolver, versions curation.RuleVersions, guard *identity.Guard, logger *slog.Logger) *Handlers {
-	return &Handlers{candidates: candidates, model: model, matcher: matcher, sources: sources, writer: writer, reverter: reverter, program: program, versions: versions, guard: guard, logger: logger}
+	return &Handlers{progressCache: shortcache.Cache[ProgressResponse]{TTL: curation.ProgressCacheTTL}, changed: func() {}, candidates: candidates, model: model, matcher: matcher, sources: sources, writer: writer, reverter: reverter, program: program, versions: versions, guard: guard, logger: logger}
 }
 
 func (h *Handlers) WithRedoRunner(redo *curation.RedoRunner) *Handlers {
 	h.redo = redo
+	return h
+}
+
+// WithChangeObserver 登记管理员写请求处理完后的通知，供装配层让依赖整理状态的缓存失效。
+func (h *Handlers) WithChangeObserver(changed func()) *Handlers {
+	h.changed = changed
 	return h
 }
 
@@ -244,7 +249,8 @@ func (h *Handlers) admin(handle func(http.ResponseWriter, *http.Request, identit
 		if ok {
 			handle(w, r, actor)
 			if r.Method != http.MethodGet && r.Method != http.MethodHead {
-				h.progressGeneration.Add(1)
+				h.progressCache.Invalidate()
+				h.changed()
 			}
 		}
 	}
@@ -374,9 +380,14 @@ func (h *Handlers) classifications(w http.ResponseWriter, r *http.Request, _ ide
 }
 
 func (h *Handlers) progress(w http.ResponseWriter, r *http.Request, _ identity.User) {
-	key := string(i18n.FromContext(r.Context())) + strconv.FormatUint(h.progressGeneration.Load(), 10)
+	key, err := h.writer.ProgressCacheKey(r.Context(), h.program, h.sources)
+	if err != nil {
+		h.respond(w, r, nil, err)
+		return
+	}
 	result, err := h.progressCache.Get(key, func() (ProgressResponse, error) {
-		return h.ReadProgress(r.Context())
+		// 读取由同时到达的请求共用，发起者离开时不取消。
+		return h.ReadProgress(context.WithoutCancel(r.Context()))
 	})
 	h.respond(w, r, result, err)
 }

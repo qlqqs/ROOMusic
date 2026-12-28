@@ -23,6 +23,11 @@ const activeDismissals = `(SELECT release_id,source,file_digest,reason,operation
  AND o.after_state->>'file_digest'=curation_release_file_digest(o.target_id)
  AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id))`
 
+// joinMatchDismissal 给结论 m 逐行查生效的忽略记录，列表用。规划器把忽略记录估成几行，直接连接会让每条结论都与全部忽略比一遍；
+// OFFSET 0 固定成按发行走索引，文件摘要也只为有忽略记录的发行计算。
+const joinMatchDismissal = `LEFT JOIN LATERAL (SELECT * FROM ` + activeDismissals + ` active
+ WHERE active.release_id=m.release_id AND active.source=m.source OFFSET 0) d ON true`
+
 func IgnoredPluginSources(ctx context.Context, q operations.Queryer, id string) (map[string]bool, error) {
 	rows, err := q.QueryContext(ctx, `SELECT source FROM `+activeDismissals+` d WHERE release_id=$1 AND source LIKE 'plugin:%'`, id)
 	if err != nil {
