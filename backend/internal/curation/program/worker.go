@@ -49,21 +49,26 @@ type Worker struct {
 	policy                   *sources.QueuePolicy
 	metrics                  map[string]*queueMetrics
 	created                  time.Time
-	candidates               map[string][]string
-	stalledNames             string
-	backfillMu               sync.Mutex
-	backfills                map[string]deferredBackfill
-	backfillClears           int // backfills 整个清空过几次
-	projectionMu             sync.Mutex
-	unstableReleases         map[string]bool
-	nextStabilityCheck       time.Time
-	marker                   *curation.ProgramChanges
-	projected                time.Time
-	lastFullProjection       time.Time
-	printMu                  sync.Mutex
-	prints                   map[string]computedPrint
-	batch                    curation.Batch
-	batchStarted             time.Time
+	// candidates 里值为空表示该科目已查过、没有可领取的项。
+	candidates map[string]*candidateQueue
+	// pendingArtists 是发行投影牵涉、还没刷新的署名艺人。
+	pendingArtists map[string]bool
+	// projectedOperations 是上次投影时已计入、下次读取还会看到的写入。
+	projectedOperations map[string]bool
+	stalledNames        string
+	backfillMu          sync.Mutex
+	backfills           map[string]deferredBackfill
+	backfillClears      int // backfills 整个清空过几次
+	projectionMu        sync.Mutex
+	unstableReleases    map[string]bool
+	nextStabilityCheck  time.Time
+	marker              *curation.ProgramChanges
+	projected           time.Time
+	lastFullProjection  time.Time
+	printMu             sync.Mutex
+	prints              map[string]computedPrint
+	batch               curation.Batch
+	batchStarted        time.Time
 }
 
 func NewWorker(db *sql.DB, writer *curation.Writer, sourceGate *curation.Sources, scanRunning func(context.Context) (bool, error), logger *slog.Logger, opts Options) *Worker {
@@ -85,7 +90,7 @@ func NewWorker(db *sql.DB, writer *curation.Writer, sourceGate *curation.Sources
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Worker{unstableReleases: make(map[string]bool), candidates: make(map[string][]string), backfills: make(map[string]deferredBackfill), db: db, writer: writer, sources: sourceGate, scanRunning: scanRunning, logger: logger, opts: opts, state: "idle", policy: sources.NewQueuePolicy(opts.Now), metrics: make(map[string]*queueMetrics), created: opts.Now(), prints: make(map[string]computedPrint)}
+	return &Worker{unstableReleases: make(map[string]bool), candidates: make(map[string]*candidateQueue), pendingArtists: make(map[string]bool), backfills: make(map[string]deferredBackfill), db: db, writer: writer, sources: sourceGate, scanRunning: scanRunning, logger: logger, opts: opts, state: "idle", policy: sources.NewQueuePolicy(opts.Now), metrics: make(map[string]*queueMetrics), created: opts.Now(), prints: make(map[string]computedPrint)}
 }
 
 var _ curation.ProgramStatus = (*Worker)(nil)

@@ -135,13 +135,8 @@ func (w *Worker) refreshRelease(ctx context.Context, releaseID string, mediaOnly
 		return err
 	}
 	artists, err := w.creditedTargets(ctx, "release_id", []string{releaseID})
-	if err != nil || len(artists) == 0 {
-		return err
-	}
-	if err := w.refreshArtists(ctx, artists); err != nil {
-		return err
-	}
-	return w.refreshLinkPriorities(ctx, artists)
+	w.touchArtists(artists)
+	return err
 }
 
 func (w *Worker) projectReleasePage(ctx context.Context, page []catalog.CurationCursor, opts projectionOptions) error {

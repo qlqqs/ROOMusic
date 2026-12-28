@@ -62,7 +62,8 @@ func (w *Worker) refreshChanged(ctx context.Context) error {
 	return w.refreshChangedInRound(round)
 }
 
-// 已提交的页保留游标；在领取前重新比对盘点期间的变化。
+// 已提交的页保留游标；在领取前重新比对盘点期间的变化。扫描、用户与管家的写入只投影受影响的发行，
+// 首次、巡检和其余变化整轮投影。
 func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 	w.projectionMu.Lock()
 	defer w.projectionMu.Unlock()
@@ -73,22 +74,27 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 			return err
 		}
 		full := w.marker == nil || now.Sub(w.lastFullProjection) >= w.opts.FullPassInterval
-		var previousScan sql.NullTime
+		var previousScan, previousOperation sql.NullTime
 		if w.marker != nil {
 			previous := *w.marker
-			previousScan = previous.Scan
+			previousScan, previousOperation = previous.Scan, previous.OtherOperation
 			if marker.ManualRequest.Time.After(previous.ManualRequest.Time) {
-				clear(w.candidates)
-				w.forgetBackfills()
+				requested, err := curation.ManualRequestTargets(ctx, w.db, previous.ManualRequest)
+				if err != nil {
+					return err
+				}
+				w.touchCandidates(requested...)
+				w.releaseBackfills()
+				w.requeueCandidates()
 			}
 			w.marker.ManualRequest = marker.ManualRequest
 			previous.ManualRequest = marker.ManualRequest
-			previous.Scan = marker.Scan
+			previous.Scan, previous.OtherOperation = marker.Scan, marker.OtherOperation
 			full = full || previous != marker
 		}
 		scan := previousScan != marker.Scan
 		if scan {
-			w.forgetBackfills()
+			w.releaseBackfills()
 		}
 		if !full && scan {
 			err = w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM scan_runs
@@ -99,6 +105,32 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 				return err
 			}
 		}
+		written := previousOperation != marker.OtherOperation
+		var recent []string
+		if written {
+			since := previousOperation
+			if full {
+				// 整轮投影覆盖全部已提交的写入，只需记下之后读取时会重叠的一段。
+				since = marker.OtherOperation
+			}
+			recent, err = curation.ProjectionOperations(ctx, w.db, since)
+			if err != nil {
+				return err
+			}
+		}
+		var operated curation.OperationProjection
+		if !full && written {
+			fresh := slices.DeleteFunc(slices.Clone(recent), func(id string) bool { return w.projectedOperations[id] })
+			operated, err = curation.LoadOperationProjection(ctx, w.db, fresh)
+			if err != nil {
+				return err
+			}
+			if operated.Unmapped != "" {
+				full = true
+				w.logger.InfoContext(ctx, "写入的目标找不到所属发行，改为整轮投影", "event", "curation.program.full_projection", "module", "curation",
+					"reason", "unmapped_target", "target_type", operated.Unmapped)
+			}
+		}
 		var confirmed []string
 		if !full {
 			confirmed, err = w.confirmedReleases(ctx)
@@ -107,14 +139,14 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 			}
 		}
 		corrected := append(w.writer.TakeReleaseProjection(), confirmed...)
-		if !full && !scan && len(corrected) == 0 {
+		if !full && !scan && !written && len(corrected) == 0 {
 			return nil
 		}
-		clear(w.candidates)
 		if full {
 			err = w.refreshQueueProjection(ctx)
 		} else {
-			err = w.refreshChangedReleases(ctx, previousScan, marker.Scan, corrected)
+			w.touchArtists(operated.Artists)
+			err = w.refreshChangedReleases(ctx, previousScan, marker.Scan, slices.Concat(corrected, operated.Releases))
 		}
 		if err != nil {
 			w.writer.QueueReleaseProjection(corrected)
@@ -123,6 +155,12 @@ func (w *Worker) refreshChangedInRound(ctx context.Context) error {
 		w.projected = now
 		if full {
 			w.lastFullProjection = now
+		}
+		if written {
+			w.projectedOperations = make(map[string]bool, len(recent))
+			for _, id := range recent {
+				w.projectedOperations[id] = true
+			}
 		}
 		w.marker = &marker
 	}
@@ -310,6 +348,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 				continue
 			}
 			busy[subject] = true
+			w.touchCandidates(item.ReleaseID, item.TargetID)
 			w.setQueueState(subject, "running", "")
 			workers.Add(1)
 			go func() {
@@ -319,7 +358,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 			}()
 		}
 		if len(busy) == 0 {
-			return nil
+			return w.refreshPendingArtists(ctx)
 		}
 		delay, err := w.nextDelay(ctx)
 		if err != nil {
@@ -347,6 +386,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 		case result := <-results:
 			item, err := result.item, result.err
 			delete(busy, item.Subject)
+			w.touchCandidates(item.ReleaseID, item.TargetID)
 			for source, subject := range probing {
 				if subject == item.Subject {
 					// 试探可能没有真正访问来源，让其他科目也能接着试。

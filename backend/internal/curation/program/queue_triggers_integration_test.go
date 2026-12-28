@@ -363,10 +363,10 @@ func TestPostgreSQLQueueBatchCandidatesAndManualWake(t *testing.T) {
 	traced := context.WithValue(ctx, scaleTraceKey{}, &calls)
 	first, found, err := w.nextQueueItem(traced, "lyrics")
 	requirePendingRefreshOK(t, err)
-	if !found || len(w.candidates["lyrics"]) < 2 {
+	if !found || len(w.candidates["lyrics"].items) < 2 {
 		t.Fatalf("首项应带回候选页，实际 %+v", first)
 	}
-	stale, next := w.candidates["lyrics"][0], w.candidates["lyrics"][1]
+	stale, next := w.candidates["lyrics"].items[0].id, w.candidates["lyrics"].items[1].id
 	f.exec(t, `UPDATE curation_work_states SET needs_work=false,status='done' WHERE subject='lyrics' AND target_id=$1`, stale)
 	requirePendingRefreshOK(t, w.acknowledgeQueueItem(traced, first))
 	seen := map[string]bool{first.TargetID: true, stale: true}
@@ -394,7 +394,7 @@ func TestPostgreSQLQueueBatchCandidatesAndManualWake(t *testing.T) {
 	f.exec(t, `UPDATE curation_work_states SET status='pending',needs_work=true WHERE subject='release' AND target_id=$1`, release)
 	f.exec(t, `INSERT INTO curation_work_states(subject,target_id,queue_release_id,rule_version,input_digest,status,needs_work)
  VALUES('release',$1,$1,$2,'合成依据','unmatched',false)`, manual, MatchRuleVersion)
-	w.candidates["release"] = []string{release}
+	w.candidates["release"] = &candidateQueue{items: []queueCandidate{{id: release, release: release, rank: 3}}, touched: map[string]bool{}}
 	requirePendingRefreshOK(t, f.writer.RecheckUnlisted(ctx, manual))
 	calls = nil
 	requirePendingRefreshOK(t, w.refreshChanged(traced))
