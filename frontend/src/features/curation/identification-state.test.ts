@@ -63,8 +63,9 @@ describe("整张专辑的来源结论", () => {
 });
 
 describe("为什么还没有结论", () => {
+  const now = Date.parse("2026-01-05T08:00:00Z");
   const retryAt = "2026-01-06T02:20:00Z";
-  const retry = `${formatUpcomingTime(retryAt)} 重试`;
+  const retry = `${formatUpcomingTime(retryAt, now)} 重试`;
 
   it.each<[string, Partial<UnresolvedDTO>, string]>([
     ["出错的就是这个来源，不重复写名字", {}, `返回的内容无效 · ${retry}`],
@@ -76,8 +77,9 @@ describe("为什么还没有结论", () => {
     ["限流", { reason: "rate_limited" }, `限流 · ${retry}`],
     ["声纹没有来源名", { reason: "fingerprint_failed", source: "acoustid", source_name: "AcoustID", retry_at: null }, "无法计算声纹"],
     ["不认识的原因只写时间", { reason: "other" }, retry],
+    ["重试时间已经过去，只写原因", { reason: "source_unavailable", retry_at: "2026-01-05T07:50:00Z" }, "无法连接"],
     ["线索不足没有原因和时间", { state: "unidentified", reason: null, failed_at: null, retry_at: null }, ""],
   ])("%s", (_case, patch, expected) => {
-    expect(unresolvedText(source({ unresolved: failedLookup({ retry_at: retryAt, ...patch }) }))).toBe(expected);
+    expect(unresolvedText(source({ unresolved: failedLookup({ retry_at: retryAt, ...patch }) }), now)).toBe(expected);
   });
 });

@@ -86,10 +86,14 @@ function unresolvedReasonText({ reason, source, source_name }: UnresolvedDTO, ro
   }
 }
 
-/** 一个来源为什么还没有结论，如“无法连接 · 明天 10:20 重试”；出错的是别的来源（识别 MusicBrainz 时的 AcoustID）时写出它的名字。没有原因和时间（线索不足）时是空串。 */
-export function unresolvedText({ id, unresolved }: IdentificationSourceDTO): string {
+/**
+ * 一个来源为什么还没有结论，如“无法连接 · 明天 10:20 重试”；出错的是别的来源（识别 MusicBrainz 时的 AcoustID）时写出它的名字。没有原因和时间（线索不足）时是空串。
+ * 来源断开得久时，等它恢复的专辑不逐张重试，记下的时间会过去，这时只写原因。
+ */
+export function unresolvedText({ id, unresolved }: IdentificationSourceDTO, now: number = Date.now()): string {
   if (unresolved === null) return "";
-  const retry = unresolved.retry_at === null ? null : messagesFor(curationMessages).retryAt(formatUpcomingTime(unresolved.retry_at));
+  const { retry_at: retryAt } = unresolved;
+  const retry = retryAt === null || Date.parse(retryAt) <= now ? null : messagesFor(curationMessages).retryAt(formatUpcomingTime(retryAt, now));
   return [unresolvedReasonText(unresolved, id), retry].filter((part) => part !== null).join(" · ");
 }
 

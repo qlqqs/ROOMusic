@@ -120,7 +120,7 @@ export function matchedMusicBrainz(): ReleaseMatchResultDTO {
 
 /** 一次没有成功的查询：默认是 MusicBrainz 返回了无效的内容，第二天再试。 */
 export function failedLookup(patch: Partial<UnresolvedDTO> = {}): UnresolvedDTO {
-  return { state: "query_error", source: "musicbrainz", source_name: "MusicBrainz", reason: "invalid_response", failed_at: "2026-01-05T02:20:00Z", retry_at: "2026-01-06T02:20:00Z", ...patch };
+  return { state: "query_error", source: "musicbrainz", source_name: "MusicBrainz", reason: "invalid_response", failed_at: "2026-01-05T02:20:00Z", retry_at: new Date(Date.now() + 24 * 3_600_000).toISOString(), ...patch };
 }
 
 /** 一张专辑在各来源的识别结论；来源列表是 MusicBrainz 加结论里出现的插件。unresolved 写 MusicBrainz 为什么还没有结论。 */

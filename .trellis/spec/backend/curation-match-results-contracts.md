@@ -46,7 +46,7 @@
 - `invalid_response`：来源返回的内容无效；`invalid_query`：来源不接受这次查询；
 - `fingerprint_failed`：本机算不出声纹；`internal_error`：没有归类的错误。
 
-`failed_at` 是最近一次失败的时间，`retry_at` 是下次自动重试的时间，不会再重试时为 null。`unidentified` 的原因和两个时间都是 null。
+`failed_at` 是最近一次失败的时间，`retry_at` 是下次自动重试的时间，不会再重试时为 null。来源断开得久时，等它恢复的专辑不逐张重试，`retry_at` 会停在已经过去的时间，界面这时只写原因。`unidentified` 的原因和两个时间都是 null。
 
 `results` 按 `source` 与来源表关联，保留已删除插件的结论。未执行的来源和仍安装但已关闭开关的来源没有结果行。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences`、`found_via_hint` 和 `operation_id`。所有来源的 `matched` 行都返回当前对应绑定的操作 UUID，无绑定或其他状态返回 null。删除插件后仍可用该编号撤销自动对应。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
