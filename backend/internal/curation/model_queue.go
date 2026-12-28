@@ -17,6 +17,9 @@ const QueueRankSQL = `CASE WHEN s.manual_requested_at=s.redo_requested_at THEN 5
 const modelKindSQL = `CASE WHEN p.kind='rejudge' THEN 'rejudge' WHEN p.artist_web_generation IS NOT NULL THEN 'artist_web'
  WHEN p.kind IN ` + descriptionKinds + ` THEN 'description_model' WHEN p.kind='local_cleanup' THEN 'local' WHEN p.kind IN ('release_merge','verify_artist_credit','verify_artist_merge','verify_name') THEN 'verify' END`
 
+// 名字核对要查 MusicBrainz，来源停用期间不派发，也不计入全库重做的剩余数；重新启用后照常处理。
+const verifyNameSourceReadySQL = `(p.kind<>'verify_name' OR ` + requeryMBEnabledSQL + `)`
+
 const modelQueueFromSQL = ` FROM curation_pending_items p
  LEFT JOIN curation_work_states work ON
  (work.subject=CASE p.target_type WHEN 'artist' THEN 'artist_media' ELSE 'release' END AND work.target_id=COALESCE(p.artist_id,p.target_id))
@@ -24,7 +27,7 @@ const modelQueueFromSQL = ` FROM curation_pending_items p
  LEFT JOIN curation_work_states r ON r.subject='release' AND r.target_id=COALESCE(p.target_id,work.queue_release_id)
  CROSS JOIN curation_settings settings
  WHERE settings.id=1 AND p.status IN ('waiting_model','waiting_route')
- AND p.kind NOT IN ('release_match','recording_match')
+ AND p.kind NOT IN ('release_match','recording_match') AND ` + verifyNameSourceReadySQL + `
  AND (CASE
  WHEN p.kind='artist_identity' THEN EXISTS(SELECT FROM curation_artist_web_queue q
  WHERE q.generation=p.artist_web_generation AND q.state='running' AND NOT p.artist_web_suspended)

@@ -342,8 +342,8 @@ func (r *RedoRunner) remaining(ctx context.Context, tx *sql.Tx, row *redoRow) (i
 	return n, err
 }
 
-// 目标或成员发行不会自己确认的待定项领取不到；$2 为本步骤开始的时间。
-var redoJudgementReachableSQL = `(p.status='in_progress' OR NOT ` + ingest.ConfirmationStalledSQL("p.target_id", "$2::timestamptz") + `
+// 目标或成员发行不会自己确认的待定项，以及 MusicBrainz 停用期间的 verify_name，都领取不到；$2 为本步骤开始的时间。
+var redoJudgementReachableSQL = `(p.status='in_progress' OR ` + verifyNameSourceReadySQL + ` AND NOT ` + ingest.ConfirmationStalledSQL("p.target_id", "$2::timestamptz") + `
  AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(p.member_release_ids) m(id) WHERE ` + ingest.ConfirmationStalledSQL("m.id::uuid", "$2::timestamptz") + `))`
 
 func (r *RedoRunner) enterNextStage(ctx context.Context, tx *sql.Tx, row *redoRow) error {

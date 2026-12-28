@@ -99,6 +99,12 @@ func (s *Scheduler) correctionBatch(ctx context.Context, w *modelWork, run, batc
 		}
 		return s.writer.SetModelFailure(ctx, w.config, *f, s.options.Now())
 	}
+	if reply.Calls > 0 {
+		// 只开修正层时没有别的成功能清零，零星临时错误的等待会一路涨到上限。
+		if err := s.writer.ResetModelBackoff(ctx, w.config); err != nil {
+			return err
+		}
+	}
 	if reply.Code == "daily_limit" && hold.waiting {
 		// 日余量被其他在途请求占着，释放后等它们结算再领取。
 		return nil

@@ -149,6 +149,12 @@ func (w *Writer) finishModelDecision(ctx context.Context, p PendingItem, id, rea
 	return resolution, tx.Commit()
 }
 
+// ResetModelBackoff 在修正请求拿到正常答复后让临时错误的等待回到起点。只清等待时间，连续失败按待定项计，不在这里清。
+func (w *Writer) ResetModelBackoff(ctx context.Context, config string) error {
+	_, err := w.db.ExecContext(ctx, `UPDATE curation_model_state SET backoff_seconds=0 WHERE config_key=$1 AND backoff_seconds<>0`, config)
+	return err
+}
+
 func (w *Writer) SetModelFailure(ctx context.Context, config string, f ModelFailure, now time.Time) error {
 	tx, err := w.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -279,9 +285,11 @@ func (w *Writer) RefreshStaleSubmissions(ctx context.Context, conversation strin
 			continue
 		}
 		if p.Kind == "local_cleanup" {
-			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE id=$1`, p.ID)
+			var members []string
+			members, err = modelStrings(tx.QueryContext(ctx, `WITH closed AS (UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now()
+ WHERE id=$1 RETURNING member_release_ids) SELECT jsonb_array_elements_text(member_release_ids) FROM closed`, p.ID))
 			if err == nil {
-				err = ProjectLocalItems(ctx, tx, []string{p.TargetID}, nil)
+				err = ProjectLocalItems(ctx, tx, members, nil)
 			}
 		} else {
 			_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='waiting_model',conversation_id=NULL,claimed_at=NULL,next_attempt_at=NULL,updated_at=now() WHERE id=$1`, p.ID)
