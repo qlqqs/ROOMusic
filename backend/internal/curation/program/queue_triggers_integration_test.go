@@ -381,7 +381,7 @@ func TestPostgreSQLQueueBatchCandidatesAndManualWake(t *testing.T) {
 	}
 	_, found, err = w.nextQueueItem(traced, "lyrics")
 	requirePendingRefreshOK(t, err)
-	if n := countQueueSQL(calls, "SELECT target_id FROM candidates"); found || n != (backlog+pageSize-1)/pageSize+1 {
+	if n := countQueueSQL(calls, "SELECT target_id,coalesce(queue_release_id"); found || n != (backlog+pageSize-1)/pageSize+1 {
 		t.Fatalf("领取耗尽后找到候选=%t，候选页查询 %d 次", found, n)
 	}
 	if n := countQueueSQL(calls, "FROM candidates WHERE target_id=$5::uuid"); n != backlog {
