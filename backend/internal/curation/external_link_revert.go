@@ -360,7 +360,10 @@ func restorePreviousMatchResult(ctx context.Context, tx *sql.Tx, original operat
 		return err
 	}
 	if len(before.Conflict) == 0 {
-		return nil
+		// 建立对应前没有结论，撤销后也不能留下“已匹配”。
+		_, err := tx.ExecContext(ctx, `DELETE FROM curation_release_match_results
+  WHERE release_id=$1 AND source='musicbrainz' AND match_operation_id=$2`, original.TargetID, original.ID)
+		return err
 	}
 	_, err := tx.ExecContext(ctx, `WITH prior AS (SELECT * FROM jsonb_populate_record(NULL::curation_release_match_results,$3::jsonb->'match')),
  restored AS (

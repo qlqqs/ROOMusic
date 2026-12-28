@@ -17,7 +17,7 @@ import (
 const recheckEligibleSQL = `s.subject='release' AND EXISTS(SELECT FROM visible JOIN curation_eligible_releases USING(id) WHERE id=s.target_id)
  AND (EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=s.target_id)
  OR EXISTS(SELECT FROM curation_edition_matches m WHERE m.release_id=s.target_id AND (m.level='release_group' OR m.version_uncertain))
- OR s.status<>'matched' AND (s.status IN ('unmatched','conflict')
+ OR s.status<>'matched' AND (s.status IN ('unmatched','conflict','query_error')
  OR s.status='done' AND s.result->'conflicts' ? 'insufficient_evidence' OR EXISTS(SELECT FROM curation_pending_items p
  WHERE p.target_id=s.target_id AND p.status='shelved' AND p.artist_web_generation IS NULL AND ` + PendingTargetVisibleSQL + `)))`
 
@@ -30,7 +30,9 @@ const requeryMBEnabledSQL = `coalesce((SELECT enabled FROM curation_source_setti
 const singleRecheckEligibleSQL = "(" + recheckEligibleSQL + ` OR s.subject='release' AND EXISTS (
  SELECT FROM curation_release_match_results m JOIN curation_eligible_releases e ON e.id=m.release_id
  WHERE m.release_id=s.target_id AND m.source IN (` + enabledIdentificationPlugins + `) AND m.status IN ('unmatched','conflict')
- AND ` + noMatchedSourceSQL + `))`
+ AND ` + noMatchedSourceSQL + `)
+ OR s.subject='release' AND EXISTS (SELECT FROM (` + queryErrorSourcesSQL + `) m JOIN curation_eligible_releases e ON e.id=m.release_id
+ WHERE m.release_id=s.target_id AND m.source LIKE 'plugin:%' AND ` + noMatchedSourceSQL + `))`
 
 const recheckUpdateSQL = `UPDATE curation_work_states s SET needs_work=true,
  manual_requested_at=COALESCE(s.manual_requested_at,clock_timestamp()),next_attempt_at=LEAST(COALESCE(s.next_attempt_at,now()),now()),updated_at=now()
@@ -124,7 +126,7 @@ func RequeryRemaining(ctx context.Context, q operations.Queryer, stamp *time.Tim
 	return count, err
 }
 
-// RecheckUnlisted 安排可见发行重查，包含未匹配、冲突、搁置以及可以精确换版的对应。
+// RecheckUnlisted 安排可见发行重查，包含未匹配、冲突、查询出错、搁置以及可以精确换版的对应。
 func (w *Writer) RecheckUnlisted(ctx context.Context, releaseID string) error {
 	if !uuid.Valid(releaseID) {
 		return operations.Invalid("invalid_input", i18n.T("发行编号无效。", "The release ID is invalid."))

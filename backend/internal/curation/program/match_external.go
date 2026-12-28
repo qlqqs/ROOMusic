@@ -324,15 +324,14 @@ func lockExternalState(ctx context.Context, tx *sql.Tx, e catalog.CurationEviden
 	return err
 }
 
+// checkOpenMatchResult 挡住已经有结果的发行：MusicBrainz 已匹配或正在选定版本，或管理员已确认不匹配。
+// 还没查、线索不足和查询出错都可以直接指定版本；文件和工作状态有没有变过由 externalBaseline 与 lockExternalState 核对。
 func checkOpenMatchResult(ctx context.Context, tx *sql.Tx, id string) error {
-	var current bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_release_match_results m
- JOIN curation_work_states s ON s.subject='release' AND s.target_id=m.release_id
- WHERE m.release_id=$1 AND m.source='musicbrainz' AND (m.status='conflict'
- OR m.status='unmatched' AND s.status='unmatched' AND coalesce(s.match_rule_version,s.rule_version)=$2) AND m.selection IS NULL
- AND s.file_digest=curation_release_file_digest(m.release_id)
- AND NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=m.release_id))`, id, MatchRuleVersion).Scan(&current)
-	if err == nil && !current {
+	var settled bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_release_match_results
+ WHERE release_id=$1 AND source='musicbrainz' AND (status='matched' OR selection IS NOT NULL))
+ OR EXISTS(SELECT FROM curation_active_match_dismissals WHERE release_id=$1)`, id).Scan(&settled)
+	if err == nil && settled {
 		return operations.Conflict("item_stale", i18n.T("当前 MusicBrainz 匹配结果已变化。请刷新列表。", "The MusicBrainz match results have changed. Refresh the list."))
 	}
 	return err

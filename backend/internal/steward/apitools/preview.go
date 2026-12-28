@@ -194,8 +194,11 @@ func (e Endpoint) parameter(n previewNames, key string, raw json.RawMessage) (st
 			return i18n.T("别名", "Alias").In(locale), id
 		}
 	case "scope":
-		if e.Tool == "api_revert_curation_scope" {
+		switch e.Tool {
+		case "api_revert_curation_scope":
 			return n.scopeParameter(raw)
+		case "api_dismiss_match_conflict":
+			return i18n.T("范围", "Scope").In(locale), i18n.T("全部外部来源", "All external sources").In(locale)
 		}
 	case "target":
 		return n.targetParameter(raw)

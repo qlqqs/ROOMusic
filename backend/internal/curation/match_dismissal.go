@@ -27,7 +27,7 @@ type MatchDismissal struct {
 func (w *Writer) DismissMatchConflict(ctx context.Context, id, actor, key string, in MatchDismissal, requestID string) (json.RawMessage, error) {
 	key, ok := operations.NormalizeKey(key)
 	id, in.SnapshotID, in.Reason = strings.ToLower(id), strings.ToLower(in.SnapshotID), strings.TrimSpace(in.Reason)
-	if in.Scope == "release" {
+	if in.Scope == apicontract.DismissRelease {
 		if !ok || !uuid.Valid(id) || in.Source != "" || in.FileDigest != "" || in.SnapshotID != "" || in.Reason == "" || utf8.RuneCountInString(in.Reason) > 1000 || strings.ContainsRune(in.Reason, 0) {
 			return nil, operations.Invalid("invalid_input", i18n.T("请选择发行，并填写 1 至 1,000 字的不匹配原因。", "Select a release and explain why it does not match in 1 to 1,000 characters."))
 		}
@@ -107,7 +107,7 @@ func (MatchDismissalOperations) Revert(ctx context.Context, tx *sql.Tx, _ string
 	if err := json.Unmarshal(original.After, &group); err != nil {
 		return operations.Outcome{}, err
 	}
-	if group.Scope == "release" {
+	if group.Scope == apicontract.DismissRelease {
 		return revertReleaseDismissal(ctx, tx, release, original, group)
 	}
 	r, err := tx.ExecContext(ctx, `DELETE FROM curation_match_dismissals WHERE operation_id=$1`, original.ID)
@@ -161,7 +161,7 @@ func (MatchDismissalOperations) Describe(ctx context.Context, q operations.Query
 		}
 		change.Kind = operations.TypeMatchDismissal
 		revertible := owners[r.ID]
-		if change.Scope == "release" {
+		if change.Scope == apicontract.DismissRelease {
 			revertible = (!slices.Contains(change.Sources, "musicbrainz") || owners[r.ID]) && (!change.Reviewed || reviews[r.ID])
 		}
 		d := operations.Description{Changes: change, Revertible: revertible}

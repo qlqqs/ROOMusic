@@ -20,11 +20,14 @@ type backgroundQueue struct {
 	Remaining  int64      `json:"remaining"`
 	ETASeconds *int64     `json:"eta_seconds"`
 	RetryAt    *time.Time `json:"retry_at"`
+	// SourceName 是限流或连不上的来源名称，其他原因为空。
+	SourceName *string `json:"source_name"`
 }
 
 type backgroundQueues struct {
 	guard    *identity.Guard
 	writer   *curation.Writer
+	sources  *curation.Sources
 	program  curation.ProgramStatus
 	model    *model.Scheduler
 	analysis playback.AnalysisProgressProvider
@@ -61,7 +64,12 @@ func (q backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
 	}
 	rows := make([]backgroundQueue, 0, 14)
 	for i, id := range curation.ProgramQueueSubjects {
-		rows = append(rows, programQueue(id, settings, queues[i], counts.IdentificationPlugins))
+		row := programQueue(id, settings, queues[i], counts.IdentificationPlugins)
+		if row.sourceBlocked() && queues[i].Source != nil {
+			name := q.sources.SourceName(ctx, *queues[i].Source)
+			row.SourceName = &name
+		}
+		rows = append(rows, row)
 	}
 	rows = append(rows, modelQueue("local", settings, status, counts.Local, nil),
 		modelQueue("correction", settings, status, counts.Correction, counts.CorrectionPause),
@@ -90,6 +98,11 @@ func (q backgroundQueues) load(ctx context.Context) ([]backgroundQueue, error) {
 
 func (q *backgroundQueue) block(state, reason string, retry *time.Time) {
 	q.State, q.Reason, q.RetryAt = state, &reason, retry
+}
+
+// sourceBlocked 表示队列因外部来源限流或连不上而暂停。
+func (q *backgroundQueue) sourceBlocked() bool {
+	return q.State == "paused" && q.Reason != nil && (*q.Reason == "rate_limited" || *q.Reason == "source_unavailable")
 }
 
 func (q *backgroundQueue) setProgress(running bool, eta *int64) {
