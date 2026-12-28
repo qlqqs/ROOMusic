@@ -69,8 +69,7 @@ func CachedRelease(directory, base, id string, now time.Time) (*sources.Release,
 		}
 		if entry != nil {
 			var e Entity
-			if json.Unmarshal([]byte(entry.Body), &e) == nil && entityIDValid(id, e.ID) {
-				e.ID = strings.ToLower(id)
+			if json.Unmarshal([]byte(entry.Body), &e) == nil && adoptRequestedID(&e, id) {
 				r := release(e, true)
 				return &r, nil
 			}

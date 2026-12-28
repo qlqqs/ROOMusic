@@ -74,20 +74,20 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 	}
 	state := u.releaseState
 	// 不看工作状态：停在冲突或中途出错的专辑，对应仍在，普通查询只会把其他版本都判成 existing_link。
-	fixed := e.ExternalID != "" || e.CandidateKind == "loose_unknown" && len(e.Tracks) == 1 && e.Tracks[0].ExternalID != ""
+	fixed := hasRecheckableLink(e)
 	modelVersion := matchedRecheckVersions["model"]
 	// 跨过 109 直接升级时，投影已登记当前版本，原结论的规则版本仍在 RuleVersion。
 	legacyModel := state.RequeryMatchVersion != 0 && state.RuleVersion > 0 && state.RuleVersion < modelVersion
 	modelUpgrade := state.Status == "matched" && (state.RequeryMatchVersion == modelVersion && modelVersion != 0 || state.MatchRuleVersion < modelVersion || legacyModel)
 	retryModel := cursor.resume == "model_recheck" || cursor.resume == "edition_model_review"
-	modelRecheck := review.Method == "model" && hasRecheckableLink(e) && (modelUpgrade || retryModel)
+	modelRecheck := review.Method == "model" && fixed && (modelUpgrade || retryModel)
 	due := state.Status == "matched" && state.NextAttemptAt != nil && !w.opts.Now().Before(*state.NextAttemptAt)
 	// 规则升级和版本线索变化都可继续同组识别，抑制标记等其他复核只查精确编号。
 	editionUpgrade := state.Status == "matched" && (state.MatchRuleVersion < MatchRuleVersion ||
 		state.RequeryMatchVersion == MatchRuleVersion && state.RuleVersion < MatchRuleVersion) || cursor.EditionUpgrade || review.VersionCluesChanged
 	retryEdition := cursor.resume == "edition_review" || cursor.resume == "edition_model_review"
 	editionReview := (e.ExternalID != "" || e.ReleaseGroupMatchID != "") && (state.ManualRequestedAt != nil || due || state.RequeryMatchVersion != 0 || editionUpgrade || retryEdition)
-	if allowed, _ := releaseAdmission(e, step != nil); !allowed && !fixed && !modelRecheck && !editionReview && !(u.fullRequery && hasRecheckableLink(e)) {
+	if allowed, _ := releaseAdmission(e, step != nil); !allowed && !fixed && !modelRecheck && !editionReview {
 		m := newMatch("album", "")
 		if e.CandidateKind == "loose_unknown" {
 			m.Mode = "single"
@@ -109,11 +109,12 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		return MatchResult{}, operations.Conflict("source_disabled", i18n.T("识别来源未启用", "The matching source is disabled"))
 	}
 	a, _ := w.sources.ArtistFinder("musicbrainz")
-	if u.fullRequery && hasRecheckableLink(e) {
+	sameGroup := w.linkedGroupCheck(ctx, e, r)
+	if u.fullRequery && fixed {
 		if review.Method == "model" {
 			return MatchResult{}, errQueueUnchanged
 		}
-		return w.requeryLinkedRelease(ctx, u, e, r, f, step, a)
+		return w.requeryLinkedRelease(ctx, u, e, r, f, step, a, sameGroup)
 	}
 	if editionReview {
 		cursor.EditionUpgrade = editionUpgrade
@@ -122,7 +123,7 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 		} else {
 			cursor.enter("edition_review")
 		}
-		handled, owner, err := w.reviewExactEdition(ctx, u, e, r, modelRecheck)
+		handled, owner, err := w.reviewExactEdition(ctx, u, e, r, sameGroup, modelRecheck)
 		if err != nil {
 			return MatchResult{}, err
 		}
@@ -141,7 +142,7 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 				if err != nil {
 					return m, err
 				}
-				return m, w.finishEditionUpgrade(ctx, u, e, owner, m)
+				return m, w.finishEditionUpgrade(ctx, u, e, owner, m, sameGroup)
 			}
 		}
 	}
@@ -264,8 +265,9 @@ func supplementGroup(ctx context.Context, gate *curation.Sources, source string,
 }
 
 // 人工、管家或靠模型线索选定的对应不再核对，状态保持已匹配。
-// 程序写的对应不再吻合时，排除它重新识别一次：认回同一个发行或录音就照常匹配；
-// 认到别的而且结果确定，才撤回旧对应并重新排队；没有确定结果就保留旧对应、记冲突。
+// 程序写的对应先核对：有发行或录音编号的按编号读，只到发行组的带着它做一次普通识别。
+// 不再吻合时，排除它重新识别一次：认回同一个发行或录音就照常匹配；
+// 认到别的而且结果确定，才撤回旧对应并重新排队；没有确定结果就保留旧对应，沿用第一步的结论。
 func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.CurationEvidence, r sources.ReleaseFinder, f sources.RecordingFinder, step *FingerprintStep, a sources.ArtistFinder) (MatchResult, error) {
 	owner, err := requeryOwner(ctx, w.db, e)
 	if err != nil {
@@ -274,7 +276,21 @@ func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.Cura
 	if owner == "" {
 		return MatchResult{}, w.keepSelectedLink(ctx, u, e)
 	}
-	m, err := existingLinkMatch(ctx, e, r, f)
+	cursor := &u.matchCursor
+	options := MatchOptions{Artists: a, retry: cursor}
+	var m MatchResult
+	switch {
+	case e.ExternalID != "" || e.ReleaseGroupMatchID == "":
+		m, err = existingLinkMatch(ctx, e, r, f)
+	case cursor.Linked != nil:
+		// 上次已走到第二次识别，断点属于它，第一步不重做。
+		m = cursor.Linked.Match
+	default:
+		if m, err = matchWithOptions(ctx, e, r, f, step, options); err != nil || !blockedByLink(m) {
+			return m, err
+		}
+		*cursor = matchRetry{Linked: &linkedConclusion{m, cursor.Truncated}}
+	}
 	if err != nil || m.Status == "matched" {
 		return m, err
 	}
@@ -282,16 +298,22 @@ func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.Cura
 	if err != nil {
 		return MatchResult{}, err
 	}
-	found, err := matchWithOptions(ctx, search, r, f, step, MatchOptions{Artists: a, retry: &u.matchCursor})
+	found, err := matchWithOptions(ctx, search, r, f, step, options)
 	if err != nil {
 		return found, err
 	}
 	if confirmsLink(e, found) {
 		return found, nil
 	}
+	keep := func() (MatchResult, error) {
+		if cursor.Linked != nil {
+			cursor.Truncated = cursor.Linked.Truncated
+		}
+		return m, nil
+	}
 	// 只认到共同署名时没有认出录音，不足以换掉旧对应。
 	if found.Status != "matched" || found.Snapshot.Unverified || found.Level == "artist" {
-		return m, nil
+		return keep()
 	}
 	if err := w.ready(ctx); err != nil {
 		return m, err
@@ -307,7 +329,7 @@ func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.Cura
 	err = w.withdrawAndRequeue(ctx, tx, e.ID, owner, "existing-link-recheck", i18n.T("原对应与现有曲目不再吻合", "The existing match no longer fits the local tracks."))
 	if failureCode(err) == "revert_conflict" {
 		// 原操作写的对应已有一条被别的操作改过，不能整笔撤回，留给人工或管家处理。
-		return m, nil
+		return keep()
 	}
 	if err != nil {
 		return m, err
@@ -316,6 +338,10 @@ func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.Cura
 		return m, err
 	}
 	return m, errReleaseChanged
+}
+
+func blockedByLink(m MatchResult) bool {
+	return m.Status != "matched" && slices.ContainsFunc(m.Candidates, func(c Candidate) bool { return slices.Contains(c.Conflicts, "existing_link") })
 }
 
 // 认回同一个发行，但登记的录音对着其中另一个位置时，旧的曲目对应也要重写，不算认回。

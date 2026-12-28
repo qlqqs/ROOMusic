@@ -673,7 +673,7 @@ func (r *Requester) checkRedirect(target *url.URL, via []*http.Request) error {
 		return &egress.Error{Code: egress.CodeSchemeNotAllowed}
 	}
 	// 与最初请求同主机、同端口的跳转不比首发请求多出风险，配置在非 443 端口的服务（如 MusicBrainz 镜像）也能跳转。
-	sameOrigin := strings.EqualFold(target.Host, via[0].URL.Host)
+	sameOrigin := SameHostPort(target, via[0].URL)
 	if target.User != nil || (target.Port() != "" && target.Port() != "443" && !sameOrigin && !r.mockHost.Matches(target)) || r.allowRedirect == nil || !r.allowRedirect(target) {
 		return &egress.Error{Code: egress.CodeAddressNotAllowed}
 	}

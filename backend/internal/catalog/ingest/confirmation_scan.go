@@ -27,6 +27,9 @@ type ConfirmationSource struct {
 	Path string `json:"path"`
 }
 
+// ScanPartialMessage 记在未完整扫描的 error_message 上，表示只有个别候选或文件失败；全库重做据此继续。
+const ScanPartialMessage = "scan_partial"
+
 // ConfirmationScan 是扫描终态事务内核对成员签名所需的观察。Coverage 为 nil 表示完整根目录。
 type ConfirmationScan struct {
 	ID               string
@@ -142,7 +145,7 @@ legacy_cue AS (
  SELECT *, usable AND covered AS decided FROM evidence
 ), updates AS (
  SELECT r.id,
-  CASE WHEN s.usable AND s.covered THEN s.signature ELSE r.curation_member_signature END AS signature,
+  CASE WHEN s.decided THEN s.signature ELSE r.curation_member_signature END AS signature,
   CASE WHEN s.moved OR (l.release_id IS NULL AND r.curation_member_signature IS DISTINCT FROM s.signature AND (s.usable OR r.curation_confirmed))
        OR (s.blocked AND r.curation_confirmed) THEN now() ELSE r.curation_changed_at END AS changed_at,
   ((s.covered OR r.curation_confirmed) AND NOT s.blocked AND (l.release_id IS NOT NULL OR r.curation_member_signature=s.signature) AND (s.usable OR r.curation_confirmed)) IS TRUE AS confirmed,

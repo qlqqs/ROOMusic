@@ -69,6 +69,8 @@ func (w *Worker) recheckModelLink(ctx context.Context, u *unit, e catalog.Curati
 		if err == nil && !group.Complete {
 			return m, sources.ErrInvalidResponse
 		}
+		// 组被 MusicBrainz 合并后，登记的仍是旧编号，来源给的是现用编号，按现用编号复核。
+		local.ReleaseGroupMatchID, local.ExternalGroupID = group.ID, group.ID
 		for _, r := range group.Editions {
 			if !r.Complete || !completeRelease(&r) {
 				detail, err := queryResult(f.ReleaseByID(ctx, r.ID))

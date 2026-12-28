@@ -192,9 +192,9 @@ func (r *RedoRunner) stageProgress(ctx context.Context, tx *sql.Tx, row *redoRow
 	if row.Stage == "scan" {
 		var status string
 		var finished *time.Time
-		// 只有个别文件或候选失败的扫描（scan_partial）与成功同样处理：其余发行照常确认和整理。
-		err := tx.QueryRowContext(ctx, `SELECT CASE WHEN status='incomplete' AND error_message='scan_partial' THEN 'succeeded' ELSE status END,finished_at
- FROM scan_runs WHERE id=$1`, row.scanID).Scan(&status, &finished)
+		// 只有个别文件或候选失败的扫描与成功同样处理：其余发行照常确认和整理。
+		err := tx.QueryRowContext(ctx, `SELECT CASE WHEN status='incomplete' AND error_message=$2 THEN 'succeeded' ELSE status END,finished_at
+ FROM scan_runs WHERE id=$1`, row.scanID, ingest.ScanPartialMessage).Scan(&status, &finished)
 		if err != nil {
 			return false, i18n.Text{}, err
 		}

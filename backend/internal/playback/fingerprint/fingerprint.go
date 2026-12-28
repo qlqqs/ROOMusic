@@ -25,6 +25,8 @@ var ErrTooShort = errors.New("audio is too short for a fingerprint")
 var ErrKilled = errors.New("fingerprint process was killed")
 
 type Fingerprinter struct {
+	// Timeout 是计算一首的时限，Open 填默认值。
+	Timeout        time.Duration
 	ffmpeg, fpcalc string
 	fpcalcVersion  string
 }
@@ -45,7 +47,7 @@ func Open(ctx context.Context, ffmpegPath, fpcalcPath string) (*Fingerprinter, e
 	if !platformSupported {
 		return nil, &UnavailableError{Reason: "unsupported_platform"}
 	}
-	f := &Fingerprinter{}
+	f := &Fingerprinter{Timeout: 60 * time.Second}
 	for _, tool := range []struct {
 		name, path, prefix string
 		dest               *string
@@ -133,7 +135,7 @@ func start(cmd *exec.Cmd) error {
 }
 
 func (f *Fingerprinter) calculate(parent context.Context, source *os.File, pcm io.Reader, input []string) (string, error) {
-	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
+	ctx, cancel := context.WithTimeout(parent, f.Timeout)
 	defer cancel()
 	closePCM := sync.OnceFunc(func() {
 		if stream, ok := pcm.(io.Closer); ok {

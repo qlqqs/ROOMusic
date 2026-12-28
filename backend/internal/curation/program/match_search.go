@@ -74,7 +74,14 @@ type matchRetry struct {
 	Fingerprint    string       `json:"fingerprint,omitempty"`
 	EditionUpgrade bool         `json:"edition_upgrade,omitempty"`
 	Truncated      *MatchResult `json:"truncated,omitempty"`
-	resume         string
+	// 非空时断点属于组级对应的第二次识别，这里是带着现有对应做的第一次的结论。
+	Linked *linkedConclusion `json:"linked,omitempty"`
+	resume string
+}
+
+type linkedConclusion struct {
+	Match     MatchResult  `json:"match"`
+	Truncated *MatchResult `json:"truncated,omitempty"`
 }
 
 func (r *matchRetry) enter(step string) bool {

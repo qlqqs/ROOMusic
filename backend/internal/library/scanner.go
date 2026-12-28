@@ -360,16 +360,17 @@ func (service *Service) finalizeScan(ctx context.Context, connection *sql.Conn, 
 			}
 		}
 	}
-	if err := finishCurationObservation(ctx, transaction, scanID, rootIDs, feedback, status == "succeeded", status == "incomplete" && outcome.LocalFailure); err != nil {
+	// 只有个别候选或文件失败，其余发行照常确认。
+	partial := status == "incomplete" && outcome.LocalFailure
+	if err := finishCurationObservation(ctx, transaction, scanID, rootIDs, feedback, status == "succeeded", partial); err != nil {
 		return "", err
 	}
 	var errorMessage any
 	switch {
 	case status == "failed":
 		errorMessage = "scan_failed"
-	case status == "incomplete" && outcome.LocalFailure:
-		// 只有个别候选或文件失败，其余发行照常确认；全库重做据此继续。
-		errorMessage = "scan_partial"
+	case partial:
+		errorMessage = ingest.ScanPartialMessage
 	case status == "incomplete":
 		errorMessage = "scan_incomplete"
 	}

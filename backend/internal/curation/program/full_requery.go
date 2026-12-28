@@ -39,7 +39,7 @@ func requeryOwner(ctx context.Context, q operations.Queryer, e catalog.CurationE
 	return owner, err
 }
 
-func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.CurationEvidence, r sources.ReleaseFinder, f sources.RecordingFinder, step *FingerprintStep, a sources.ArtistFinder) (MatchResult, error) {
+func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.CurationEvidence, r sources.ReleaseFinder, f sources.RecordingFinder, step *FingerprintStep, a sources.ArtistFinder, sameGroup groupCheck) (MatchResult, error) {
 	owner, err := requeryOwner(ctx, w.db, e)
 	if err != nil {
 		return MatchResult{}, err
@@ -67,17 +67,14 @@ func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.Cu
 	}
 	sameEdition := m.Release != nil && m.Release.ID == e.ExternalID
 	oldGroup := existingMatchGroup(e, u.releaseState)
-	sameGroup := group != "" && group == oldGroup
 	certain := m.Status == "matched" && !m.Snapshot.Unverified
-	if certain && !sameEdition && group != "" && oldGroup != "" && !sameGroup {
-		// 组被 MusicBrainz 合并时，找到的组与登记的编号不同。读一次原对应取它现在的组，相同就按同组处理。
-		current, err := w.currentLinkedGroup(ctx, e, r)
-		if err != nil {
+	inGroup := false
+	if certain && !sameEdition {
+		if inGroup, err = sameGroup(oldGroup, group); err != nil {
 			return m, err
 		}
-		sameGroup = current == group
 	}
-	if certain && sameGroup && !sameEdition && m.Level == "release" && m.Release != nil && !m.reviewEdition() {
+	if inGroup && m.Level == "release" && m.Release != nil && !m.reviewEdition() {
 		replaced, err := w.tryReplaceEdition(ctx, u, e, owner, m)
 		if err != nil {
 			return m, err
@@ -92,13 +89,13 @@ func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.Cu
 	}
 	defer tx.Rollback()
 	state := u.releaseState
-	if err = lockEditionEvidence(ctx, tx, w.writer, state, e, owner, true); err != nil {
+	if err = lockEditionEvidence(ctx, tx, w.writer, state, e, owner, false); err != nil {
 		return m, err
 	}
 	now := w.opts.Now().UTC()
-	disagrees := certain && !sameEdition && group != "" && oldGroup != "" && !sameGroup
+	disagrees := certain && !sameEdition && group != "" && oldGroup != "" && !inGroup
 	sameRecording := m.Recording != nil && len(e.Tracks) == 1 && m.Recording.ID == e.Tracks[0].ExternalID
-	agrees := certain && (sameEdition || sameGroup || sameRecording)
+	agrees := certain && (sameEdition || inGroup || sameRecording)
 	// 来源结论承载冲突列表。外部对应、旧版次差异和操作归属仍保留，以便下次重查。
 	if disagrees {
 		err = recordRequeryDisagreement(ctx, tx, e, state, m, group, owner, now)
@@ -129,6 +126,29 @@ func registerLinkedState(ctx context.Context, tx *sql.Tx, e catalog.CurationEvid
  input_digest=$4,identity_digest=$5,gap_digest=$6,file_digest=$7,local_rule_version=$8,updated_at=now()
  WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, now.Add(editionReviewInterval), ReleaseDigest(e), IdentityDigest(e), GapDigest(e), e.FileDigest, LocalRuleVersion)
 	return err
+}
+
+// groupCheck 判断找到的组是不是现有对应的组，任一编号为空都不算。
+type groupCheck func(linked, found string) (bool, error)
+
+// 组被 MusicBrainz 合并后，本地登记的仍是旧编号，来源给的是现用编号。两个编号不同时读一次原对应，取它现在的组再比。
+// 一次处理共用一个 groupCheck，最多读一次。
+func (w *Worker) linkedGroupCheck(ctx context.Context, e catalog.CurationEvidence, r sources.ReleaseFinder) groupCheck {
+	read := false
+	var current string
+	return func(linked, found string) (bool, error) {
+		if linked == "" || found == "" || linked == found {
+			return linked != "" && found != "", nil
+		}
+		if !read {
+			var err error
+			if current, err = w.currentLinkedGroup(ctx, e, r); err != nil {
+				return false, err
+			}
+			read = true
+		}
+		return current == found, nil
+	}
 }
 
 func (w *Worker) currentLinkedGroup(ctx context.Context, e catalog.CurationEvidence, r sources.ReleaseFinder) (string, error) {

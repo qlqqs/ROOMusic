@@ -100,7 +100,7 @@ func TestEditionReview115UsesCatalogRegardlessOfLabel(t *testing.T) {
 	edition.Labels = []sources.Label{{CatalogNumber: "H-011", Name: "完全不同的厂牌"}}
 	edition.Complete = true
 	finder := &editionQueryFixture{byCatalog: editionPage(edition)}
-	got, method, err := exactEdition(t.Context(), e, finder)
+	got, method, err := exactEdition(t.Context(), e, finder, sameGroupID)
 	if err != nil || got == nil || got.ID != edition.ID || method != "catalog_number" {
 		t.Fatalf("1.15：组内换版复核只需目录号精确命中，得到 %v/%s，错误 %v", got, method, err)
 	}

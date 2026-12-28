@@ -289,19 +289,6 @@ func (w *Writer) PruneCorrectionScopes(ctx context.Context) error {
 	return tx.Commit()
 }
 
-func correctionIDs(rows *sql.Rows) ([]string, error) {
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
-}
-
 // 范围换轮或撤销后，旧操作在该范围涉及的发行和曲目也需要重算。
 func correctionFieldOwners(ctx context.Context, tx *sql.Tx, owners []correctionOwner) (governance.FieldChanges, error) {
 	var changes governance.FieldChanges
@@ -440,14 +427,10 @@ func (w *Writer) ClaimCorrections(ctx context.Context, run string, claims []Corr
 			return nil, err
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `UPDATE curation_correction_scopes s SET
+	claimed, err := modelStrings(tx.QueryContext(ctx, `UPDATE curation_correction_scopes s SET
  status=CASE WHEN status='waiting' THEN 'in_progress' ELSE status END, run_id=$3,claimed_at=now()
  FROM unnest($1::text[],$2::text[]) p(key,digest)
- WHERE s.directory_key=p.key AND s.source_digest=p.digest AND `+correctionReady+` RETURNING directory_key`, keys, digests, run)
-	if err != nil {
-		return nil, err
-	}
-	claimed, err := correctionIDs(rows)
+ WHERE s.directory_key=p.key AND s.source_digest=p.digest AND `+correctionReady+` RETURNING directory_key`, keys, digests, run))
 	if err != nil {
 		return nil, err
 	}

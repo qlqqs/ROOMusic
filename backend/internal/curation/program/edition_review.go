@@ -20,7 +20,7 @@ const editionReviewInterval = 90 * 24 * time.Hour
 var errUnverifiedEdition = errors.New("本地编号未能确认同组版本")
 
 // 先用真实本地编号查候选；只有完整查询中唯一的同组精确命中才可接管对应。
-func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.ReleaseFinder) (*sources.Release, string, error) {
+func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.ReleaseFinder, sameGroup groupCheck) (*sources.Release, string, error) {
 	group := e.ExternalGroupID
 	if group == "" {
 		return nil, "", nil
@@ -66,8 +66,12 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 			return nil, "", nil
 		}
 		for _, r := range uniqueReleases(list.items) {
-			if r.Group.ID != "" && r.Group.ID != group {
-				continue
+			if r.Group.ID != "" {
+				if same, err := sameGroup(group, r.Group.ID); err != nil {
+					return nil, "", err
+				} else if !same {
+					continue
+				}
 			}
 			if detail, ok := details[r.ID]; ok {
 				r = detail
@@ -86,7 +90,12 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 			}
 			details[r.ID] = r
 			hits, method := identifierHits(q, []sources.Release{r})
-			if r.Group.ID != group || len(hits) == 0 {
+			if len(hits) == 0 {
+				continue
+			}
+			if same, err := sameGroup(group, r.Group.ID); err != nil {
+				return nil, "", err
+			} else if !same {
 				continue
 			}
 			if method == "barcode" {
@@ -136,7 +145,7 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 	return nil, "", nil
 }
 
-func (w *Worker) reviewExactEdition(ctx context.Context, u *unit, e catalog.CurationEvidence, f sources.ReleaseFinder, modelUpgrade bool) (bool, string, error) {
+func (w *Worker) reviewExactEdition(ctx context.Context, u *unit, e catalog.CurationEvidence, f sources.ReleaseFinder, sameGroup groupCheck, modelUpgrade bool) (bool, string, error) {
 	var owner string
 	err := w.db.QueryRowContext(ctx, `SELECT operation_id FROM curation_edition_matches WHERE release_id=$1 AND (level='release_group' OR version_uncertain)`, e.ID).Scan(&owner)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -147,7 +156,7 @@ func (w *Worker) reviewExactEdition(ctx context.Context, u *unit, e catalog.Cura
 	}
 	// 从普通识别的断点恢复时，换版复核已经完成。
 	if u.matchCursor.resume == "" {
-		candidate, method, err := exactEdition(ctx, e, f)
+		candidate, method, err := exactEdition(ctx, e, f, sameGroup)
 		if err != nil {
 			return false, "", err
 		}
@@ -241,7 +250,7 @@ func (w *Worker) blockedOnlyByEdition(ctx context.Context, e catalog.CurationEvi
 }
 
 // 按同一份输入重新识别后才改动旧对应。未读全或无法区分的候选继续保留原对应。
-func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.CurationEvidence, owner string, m MatchResult) error {
+func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.CurationEvidence, owner string, m MatchResult, sameGroup groupCheck) error {
 	if err := w.ready(ctx); err != nil {
 		return err
 	}
@@ -262,7 +271,16 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 		return false
 	})
 	exact := m.Status == "matched" && m.Level == "release" && m.Release != nil
-	if !inconclusive && exact && e.ExternalID == "" && e.ReleaseGroupMatchID != "" && m.Release.Group.ID == e.ReleaseGroupMatchID {
+	inGroup := false
+	if !inconclusive && exact && m.Release.ID != e.ExternalID {
+		if inGroup, err = sameGroup(e.ExternalGroupID, m.Release.Group.ID); err != nil {
+			return err
+		}
+	}
+	if inGroup && e.ExternalID != "" {
+		// 版本存疑的发行认到同组另一版，算没有结论。
+		inconclusive = true
+	} else if inGroup {
 		replaced, err := w.tryReplaceEdition(ctx, u, e, owner, m)
 		if err != nil {
 			return err
@@ -272,9 +290,6 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 		}
 		// 换版受阻时事务已回滚，沿用原对应和原版次差异，安排下次复核。
 		same, inconclusive = false, true
-	}
-	if exact && e.ExternalID != "" && m.Release.ID != e.ExternalID && m.Release.Group.ID != "" && m.Release.Group.ID == e.ExternalGroupID {
-		inconclusive = true
 	}
 	state := u.releaseState
 	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
@@ -396,21 +411,20 @@ func (w *Worker) tryReplaceEdition(ctx context.Context, u *unit, e catalog.Curat
 	return committed, err
 }
 
+// 调用方已确认 m 里的版本与现有对应同组。
 func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.CurationEvidence, owner string, m MatchResult, batch, key string) error {
 	edition := m.Release
 	// 升级重查已有完整识别结论；精确编号查询得到的候选需要在撤回旧对应后核对。
 	verified := m.Status == "matched"
-	groupID := previous.ExternalGroupID
 	scope, basis := "exact-edition", i18n.T("本地编号精确命中同组版本", "The local ID matches an edition in the same release group.")
 	if verified {
-		groupID = previous.ReleaseGroupMatchID
 		scope, basis = "edition-upgrade-match", i18n.T("规则升级后认到确切版本", "The updated rules identified the exact edition.")
 		review, err := previousReview(u.releaseState)
 		if err != nil {
 			return err
 		}
 		if stateFullRequery(u.releaseState, review) {
-			groupID, scope, basis = existingMatchGroup(previous, u.releaseState), "full-requery-edition", i18n.T("全部重新查询后认到同组确切版本", "A full lookup identified the exact edition in the same release group.")
+			scope, basis = "full-requery-edition", i18n.T("全部重新查询后认到同组确切版本", "A full lookup identified the exact edition in the same release group.")
 		} else if review.VersionCluesChanged {
 			basis = i18n.T("本地版本线索变化后认到确切版本", "Updated local edition information identified the exact edition.")
 		}
@@ -424,9 +438,6 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 		load := func() (catalog.CurationEvidence, error) {
 			entries, err := catalog.LoadCurationEvidence(ctx, tx, []string{id}, writer.ArtworkExists)
 			return entries[id], err
-		}
-		if groupID != edition.Group.ID {
-			return errUnverifiedEdition
 		}
 		if err := writer.WithdrawEditionMatch(ctx, tx, owner, scope, basis); err != nil {
 			return err

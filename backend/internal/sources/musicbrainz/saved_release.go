@@ -48,10 +48,9 @@ func (c *Client) LookupRelease(ctx context.Context, id string, fields []string, 
 			return false
 		}
 		var entity Entity
-		if json.Unmarshal(raw, &entity) != nil || !entityIDValid(id, entity.ID) || !releaseFieldsPresent(entity, fields) {
+		if json.Unmarshal(raw, &entity) != nil || !adoptRequestedID(&entity, id) || !releaseFieldsPresent(entity, fields) {
 			return false
 		}
-		entity.ID = id
 		if len(held) != len(fields) || slices.ContainsFunc(fields, func(wanted string) bool { return !slices.Contains(held, wanted) }) {
 			selectReleaseFields(&entity, fields)
 		}
@@ -94,10 +93,9 @@ func (c *Client) LookupRelease(ctx context.Context, id string, fields []string, 
 		return false
 	}, func(body []byte) (bool, bool) {
 		var entity Entity
-		if json.Unmarshal(body, &entity) != nil || !entityIDValid(id, entity.ID) {
+		if json.Unmarshal(body, &entity) != nil || !adoptRequestedID(&entity, id) {
 			return false, false
 		}
-		entity.ID = id
 		if slices.Contains(fields, "recordings") && !completeReleaseTracks(entity) {
 			incomplete = true
 			return false, false

@@ -47,24 +47,20 @@ func serviceRedirect(base string) func(*url.URL) bool {
 	if err != nil {
 		return nil
 	}
-	port := func(u *url.URL) string {
-		if p := u.Port(); p != "" {
-			return p
-		}
-		if u.Scheme == "https" {
-			return "443"
-		}
-		return "80"
-	}
 	return func(u *url.URL) bool {
-		return u.Scheme == service.Scheme && strings.EqualFold(u.Hostname(), service.Hostname()) && port(u) == port(service) &&
+		return u.Scheme == service.Scheme && sources.SameHostPort(u, service) &&
 			strings.HasPrefix(u.Path, strings.TrimRight(service.Path, "/")+"/")
 	}
 }
 
-// 合并后旧编号读到的正文是现用编号。正文编号合法就视为合并，不合法仍是坏响应。
-func entityIDValid(requested, got string) bool {
-	return strings.EqualFold(got, requested) || uuid.Valid(got)
+// 合并后旧编号读到的正文是现用编号。正文编号合法就视为合并，条目沿用请求的编号，与本地登记和快照保持一致；
+// 不合法返回 false，仍是坏响应。
+func adoptRequestedID(e *Entity, requested string) bool {
+	if !strings.EqualFold(e.ID, requested) && !uuid.Valid(e.ID) {
+		return false
+	}
+	e.ID = strings.ToLower(requested)
+	return true
 }
 
 // WithReleaseSnapshots 让整理查找保存原文；客户端副本共用限流器和响应缓存。
@@ -120,8 +116,16 @@ func (c *Client) Lookup(ctx context.Context, entity, mbid string, inc []string) 
 	var result Entity
 	err := c.get(ctx, entity+"/"+strings.ToLower(mbid), params, func(body []byte) (bool, bool) {
 		var item Entity
-		if json.Unmarshal(body, &item) != nil || !entityIDValid(mbid, item.ID) {
+		if json.Unmarshal(body, &item) != nil {
 			return false, false
+		}
+		current := item.ID
+		if !adoptRequestedID(&item, mbid) {
+			return false, false
+		}
+		if entity == "release-group" {
+			// 发行组返回现用编号，调用方用它核对发行里嵌套的组。
+			item.ID = current
 		}
 		if entity == "release" && slices.Contains(inc, "recordings") && slices.Contains(inc, "discids") && !completeReleaseTracks(item) {
 			return false, false
@@ -129,11 +133,6 @@ func (c *Client) Lookup(ctx context.Context, entity, mbid string, inc []string) 
 		result = item
 		return false, true
 	})
-	// 发行、录音、艺人沿用请求的编号，与本地登记和快照保持一致；发行组返回现用编号，
-	// 调用方用它核对发行里嵌套的组。
-	if err == nil && entity != "release-group" {
-		result.ID = strings.ToLower(mbid)
-	}
 	return result, err
 }
 

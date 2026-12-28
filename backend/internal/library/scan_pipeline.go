@@ -180,7 +180,6 @@ func (pipeline *scanPipeline) prepareCue(slot scanSlot, path string) (scanSlot, 
 	}
 	if due := pipeline.youngUntil(slot.relative, before, writebackBaseline{}); !due.IsZero() {
 		slot.waitUntil, slot.heldKind = due, ingest.HeldCueSheet
-		slot.changedCueParents = []string{}
 		return slot, nil
 	}
 	document, err := parser.ParseCueSheet(path, pipeline.root.Path)
@@ -299,7 +298,7 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 			if !audio.waitUntil.IsZero() || errors.Is(audio.err, parser.ErrIncompleteFile) {
 				pipeline.waitingDirs[ingest.DirectoryOf(slot.relative)] = true
 				pipeline.feedback.observeHeld(pipeline.root.ID, slot.relative, slot.observedSize, ingest.HeldCueSheet, true)
-				return pipeline.hold(ingest.HeldCueSheet, slot.relative)
+				return pipeline.hold(ingest.HeldCueSheet, slot.relative, nil)
 			}
 		}
 		return pipeline.applyCue(slot)
@@ -336,7 +335,7 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 				return err
 			}
 			pipeline.feedback.observeHeld(pipeline.root.ID, slot.relative, slot.observedSize, ingest.HeldFile, false)
-			return pipeline.hold(ingest.HeldFile, slot.relative)
+			return pipeline.hold(ingest.HeldFile, slot.relative, nil)
 		}
 	}
 	for _, diagnostic := range slot.diagnostics {
@@ -345,15 +344,10 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 		}
 	}
 	if slot.heldKind != "" {
-		if slot.changedCueParents != nil {
-			if err := pipeline.holdCueParents(slot.relative, slot.changedCueParents); err != nil {
-				return err
-			}
-		}
 		// 文件刚写入不久或读取期间变化时等它稳定；其余读不了的来源不挡专辑确认。
 		waiting := !slot.waitUntil.IsZero() || slot.changedCueParents != nil
 		pipeline.feedback.observeHeld(pipeline.root.ID, slot.relative, slot.observedSize, slot.heldKind, waiting)
-		return pipeline.hold(slot.heldKind, slot.relative)
+		return pipeline.hold(slot.heldKind, slot.relative, slot.changedCueParents)
 	}
 	return slot.terminalError
 }
@@ -482,7 +476,7 @@ func (pipeline *scanPipeline) applyCue(slot scanSlot) error {
 	}
 	if cueFailed {
 		pipeline.feedback.observeHeld(pipeline.root.ID, slot.relative, slot.observedSize, ingest.HeldCueSheet, parentChanged)
-		return pipeline.hold(ingest.HeldCueSheet, slot.relative)
+		return pipeline.hold(ingest.HeldCueSheet, slot.relative, nil)
 	}
 	for _, cue := range document.Tracks {
 		if err := pipeline.ctx.Err(); err != nil {
@@ -512,7 +506,7 @@ func (pipeline *scanPipeline) applyCue(slot scanSlot) error {
 				return err
 			}
 			pipeline.feedback.observeHeld(pipeline.root.ID, slot.relative, slot.observedSize, ingest.HeldCueSheet, false)
-			return pipeline.hold(ingest.HeldCueSheet, slot.relative)
+			return pipeline.hold(ingest.HeldCueSheet, slot.relative, nil)
 		}
 	}
 	return nil
@@ -529,13 +523,14 @@ func (pipeline *scanPipeline) diagnose(relative, kind, message string) error {
 	return pipeline.service.recordDiagnosticWith(pipeline.ctx, pipeline.executor, pipeline.scanID, relative, kind, message)
 }
 
-func (pipeline *scanPipeline) hold(kind, relative string) error {
+// hold 保住读不了的来源；cueParents 是这次从 CUE 里解析出的父音频，没有就传 nil。
+func (pipeline *scanPipeline) hold(kind, relative string, cueParents []string) error {
 	switch kind {
 	case ingest.HeldFile:
 		relative = ingest.NormalizedPath(relative)
 	case ingest.HeldCueSheet:
 		// 保住库里原有的分轨时，整轨不能再另算一首歌；没有分轨时不影响整轨入库。
-		if err := pipeline.holdCueParents(relative, nil); err != nil {
+		if err := pipeline.holdCueParents(relative, cueParents); err != nil {
 			return err
 		}
 	}
