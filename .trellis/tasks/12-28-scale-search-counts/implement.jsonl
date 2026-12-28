@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/backend/search-contracts.md", "reason": "有界计数、稀疏与密集两路、原始命中探测阈值、旧两路由的计数口径"}
+{"file": ".trellis/spec/backend/catalog-rest-contracts.md", "reason": "发行列表、专辑页、歌曲页、播放全部的 pagination 与排序合同"}
+{"file": ".trellis/spec/backend/steward-tool-contracts.md", "reason": "管家 list_albums 的输出与说明"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "只读快照、jit 与查询写法规则"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码要求"}
+{"file": ".trellis/spec/frontend/state-management.md", "reason": "列表查询与分页状态"}
+{"file": ".trellis/spec/frontend/component-catalog-features.md", "reason": "专辑页、歌曲页组件"}
+{"file": ".trellis/spec/frontend/i18n-guidelines.md", "reason": "数量文字与复数"}
+{"file": ".trellis/spec/frontend/ui-copy-guidelines.md", "reason": "界面文字"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端代码要求"}

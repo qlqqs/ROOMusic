@@ -27,7 +27,8 @@
     "12-28-scale-browse-cache",
     "12-28-scale-curation-progress",
     "12-28-scale-curation-queue",
-    "12-28-scale-catalog-queries"
+    "12-28-scale-catalog-queries",
+    "12-28-scale-search-counts"
   ],
   "parent": null,
   "relatedFiles": [],
