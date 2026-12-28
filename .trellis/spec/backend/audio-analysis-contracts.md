@@ -56,12 +56,18 @@
 
 `track_display_durations(track_id, duration_seconds)` 由 `tracks` 左联 `track_analyses`。扫描时长为 S，解码时长 D = `duration_ms / 1000.0`；
 只有可用结果且 `duration_ms > 0` 时，S 未知（NULL、≤ 0、NaN、无穷）或 `ABS(D-S) > max(1 秒, 1% × D)` 才取 D，否则保持 S。
-阈值只在视图定义，读取代码不重复判断，不写回扫描拥有的 `tracks.duration_seconds`。相差恰好阈值时保留扫描时长。
+阈值只在 SQL 函数 `catalog_scanned_duration_seconds` 定义（0197），视图与读取版本触发器都调用它；读取代码不重复判断，不写回扫描拥有的 `tracks.duration_seconds`。相差恰好阈值时保留扫描时长。
+函数参数全用标量、不设 `STRICT`、函数体是单个表达式，规划器才能展开它；改动后用 `EXPLAIN VERBOSE` 确认视图里没有函数调用。0123 起该视图名为 `track_scanned_durations`，`track_display_durations` 在它之上按字段层覆盖。
 CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到父文件结尾，逐轨使用同一规则。
 
 发行详情、批量曲目摘要、个人曲目事实、版本总时长、曲目集合统计和 `LoadTrackDuration` 均联此视图，只换时长来源，JSON 形状不变。
 播放器进度和拖动仍用浏览器 `audio.duration`；无 Xing 头的 VBR MP3 可能与列表不同，不做前端时间轴换算。
 0036 只加两个可空列和视图，不改写数据；down 先删视图再删两列，0033 的 down 才删整表。
+
+### 读取版本 `merge`（0197）
+
+合并巡检、队列投影、整理分类与收件箱的缓存以 `catalog_read_versions.merge_inputs` 为键，它们只经上面两个视图读取分析结果。`track_analyses` 的插入、更新只在本语句让某首曲目的扫描时长改变时推进 `merge`：更新按曲目比较前后两行，插入与“没有分析结果”比较，不看字段层。删除、清空照常推进，标签改基不推进。
+以 `merge` 为键的读取要用到响度、波形等其他列时，先把那些列加进触发器函数 `catalog_queue_analysis_read_change` 的比较，否则缓存不会失效。
 
 ## 3. 工作者
 
@@ -74,6 +80,10 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
 - 显式优先队列由 `AnalysisWorker.Prioritize(trackIDs ...string)` 接收相似查询的起点，位于播放队列优先级之后、全库之前。内存中忽略空 ID、按加入次序去重，最多保留 50 首，满时移除最早加入项。新请求唤醒派发，分析完成或显式查询判定已无候选时移除对应 ID。
 - `ListAnalysisCandidates(ctx, version, limit, filter)` 与 `NextAnalysisRetry(ctx, version, filter)` 共用 `AnalysisCandidateFilter`。仅 `Loudness=true` 时选响度缺项并计算响度重试，`Model` 非空时按模型和 `TagsVersion` 选声音缺项。全库两项都不派时直接 `idle`，不查扫描状态或全库候选。
 - `Only` 按传入顺序取候选，`Exclude` 排除在途曲目。全库先派两项都缺的，再按有无可用响度（无者优先）、是否 CUE 虚拟轨（非 CUE 优先）、`release_id, disc_number, position, id` 排序。
+- 全库候选每次取一页 2000 首（`backgroundPageSize`），取一页要整体读曲目与两张分析表。先后次序在一次取页的快照内成立。分析器版本、分析设置（`modeVersion`）或扫描标记（`ChangedScanTimeSQL`）变化、扫描进行中都丢弃余下的页；手里有页时扫描标记每分钟最多读一次，页用完时必读。
+- `ListAnalysisCandidates`、`NextAnalysisRetry` 与 `AnalysisProgress` 经覆盖索引 `track_analyses_state_idx`、`track_embeddings_state_idx`（0197）读分析状态，不读带波形、标签的主表；剩余时间估算也用后者。各索引的列要与这三条查询从该表读到的列保持一致，多读一列就会退回整表扫描。
+- 两个索引的键都只用 `analyzed_at`，其余列放 `INCLUDE`：它与主表写入顺序一致，分析进行中回主表核对可见性时是顺序读。换成 `track_id`，或键多于一列（如 `(model, analyzed_at)`，规划器会低估顺序一致性），分析进行中就会放弃索引。按 240 万行推算，向量表的索引约 470 MB，建索引约 25–70 秒。
+- 每次派发全库曲目前，页首不超过工作位数的一批用 `Only` 按主键复核，派发复核读到的快照。已分析或已缺失的从页里去掉，不派发、不记失败、不进入退避。
 - 每次只执行本首所缺的分析。两项均缺时先做响度，再重新安全打开来源做向量。两项共用 CUE 起止定位、DSD 解码路径和同一个并发槽位。
 - 派发前查“扫描在运行”：在运行时只派优先曲目，没有优先曲目进入 `waiting_for_scan`，每 30 秒再查（正在跑的让它跑完）。
 - 没有候选进入 `idle`，等 1 分钟再查（新扫描的曲目最迟 1 分钟后开始）；任一首分析完成会提前唤醒派发。数据库或读取扫描状态失败：记日志，派发暂停 1 分钟，已在跑的各自跑完。
@@ -89,7 +99,7 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
 | `playback.analysis.ready`、`playback.analysis.unavailable` | 响度启动检查，分别带 `ffmpeg_version` 或 `reason`（`disabled`、`not_found`、`version_failed`、`selftest_failed`、`unsupported_platform`） |
 | `playback.sonic.unavailable` | 向量关闭、工作者不可用或自检失败时记一条，`reason` 为 `disabled`、`worker_unavailable`、分析失败类别或 `selftest_failed` |
 | `playback.analysis.failed`、`playback.sonic.failed` | 单首响度或向量失败行写入后，带 `track_id`、`category` |
-| `playback.analysis.progress` | 每处理 100 首且进度查询成功时记录响度单项 `analyzed`、`total` 和 `sonic_analyzed`、`sonic_failed`、`sonic_total` |
+| `playback.analysis.progress` | 每处理 1000 首且进度读取成功时记录响度单项 `analyzed`、`total` 和 `sonic_analyzed`、`sonic_failed`、`sonic_total` |
 | `playback.analysis.scan_state_failed`、`playback.analysis.catalog_failed`、`playback.analysis.save_failed` | 扫描状态、目录读取或写入失败，派发进入数据库退避。有涉及的曲目时，单首读写事件带 `track_id` |
 | `playback.analysis.shutdown_timeout` | 关闭等待超时 |
 
@@ -158,7 +168,7 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 
 响度范围（LU）和分贝值一位小数；`waveform.peaks` 是标准 base64，解码长度等于 `points`（1–1000）。
 
-**`GET /api/v1/audio-analysis/progress`**（所有登录用户）返回 200 和 `{total, analyzed, failed, state, sonic: {total, analyzed, failed, state, remaining_seconds}}`，查询失败返回 503 `database_unavailable`。由 `backend/internal/playback/analysis_worker.go` 的 `LoadProgress` 提供，两个口径用同一次目录查询。计数经进程内共享的 `catalog.AnalysisProgressCache`：参数相同时 30 秒内复用上次的全库聚合，并发读取等同一次查询（2026-12-20）；状态（`state`、`sonic.state`）每次按当前设置计算，所以“相似曲目”等入口的显示判定不滞后，只有计数最多滞后 30 秒。分析工作者每处理 100 项写日志时直接查询，不经缓存。
+**`GET /api/v1/audio-analysis/progress`**（所有登录用户）返回 200 和 `{total, analyzed, failed, state, sonic: {total, analyzed, failed, state, remaining_seconds}}`，查询失败返回 503 `database_unavailable`。由 `backend/internal/playback/analysis_worker.go` 的 `LoadProgress` 提供，两个口径用同一次目录查询。计数经进程内共享的 `catalog.AnalysisProgressCache`：参数相同时 2 分钟内复用上次的全库聚合，并发读取等同一次查询；状态（`state`、`sonic.state`）每次按当前设置计算，所以“相似曲目”等入口的显示判定不滞后，只有计数最多滞后 2 分钟。分析工作者的进度日志与接口共用工作者持有的同一份缓存。
 
 | 字段 | 统计口径 |
 | --- | --- |
@@ -169,7 +179,7 @@ ffmpeg -nostdin -hide_banner -nostats -loglevel info -threads 1 -protocol_whitel
 | `sonic.analyzed`、`sonic.failed` | 声音分析的单项完成与失败计数。当前模型的成功行须同时有当前 `tags_version` 才计完成。失败按当前模型和失败重试判定计数。功能不可用时仍返回已存结果对应的计数 |
 | `library` 顶层 `state` | 工作者状态 `running`、`waiting_for_scan`、`idle`。声音暂停、没有分析在运行、响度已全部结束而向量仍有剩余时为 `paused` |
 | `sonic.state` | 声音开启时取工作者状态，暂停且没有优先曲目在做向量分析时为 `paused`。声音关闭或不可用时为 `unavailable` |
-| `sonic.remaining_seconds` | 预计剩余整数秒。声音分析为 `running` 时，统计当前模型最近 60 分钟写入的成功与失败行。至少 10 行时，用剩余曲目数乘以最早一行距今的秒数，除以行数，向上取整。其他情况返回 `null` |
+| `sonic.remaining_seconds` | 预计剩余整数秒。声音分析为 `running` 时，统计当前模型最近 60 分钟写入的成功与失败行（索引 `track_embeddings_state_idx`）。至少 10 行时，用剩余曲目数乘以最早一行距今的秒数，除以行数，向上取整。其他情况返回 `null` |
 
 `LoadQueueProgress` 另返响度单项计数。部署不可用时为 `unavailable`，`library` 取工作者状态，其他挡位为 `off`。后台页将 `off` 映射为 `disabled`，按同一份设置中的 `playback`、`off` 分别给出 `loudness_playback`、`loudness_off`。
 

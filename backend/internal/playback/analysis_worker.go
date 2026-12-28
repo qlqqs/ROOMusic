@@ -21,6 +21,11 @@ const (
 	analysisIdleDelay = time.Minute
 	analysisScanDelay = 30 * time.Second
 	analysisDBDelay   = time.Minute
+	// 取一页要整体读一遍曲目与两张分析表，页越大读得越少。
+	backgroundPageSize = 2000
+	// 手里有页时，隔这么久核对一次扫描标记。
+	scanMarkerInterval = time.Minute
+	progressLogEvery   = 1000
 )
 
 var (
@@ -37,12 +42,16 @@ type analysisRunner interface {
 // AnalysisWorker 在配置的并发数内优先分析播放队列中的曲目。
 type AnalysisWorker struct {
 	// 候选页只由调度循环读写，优先曲目仍在每个空位重新选择。
-	page          []catalog.TrackAnalysisCandidate
-	pageVersion   int16
-	pageMode      uint64
-	scanMarker    sql.NullTime
-	nextRetry     sql.NullTime
-	exhausted     bool
+	page            []catalog.TrackAnalysisCandidate
+	pageSize        int
+	pageVersion     int16
+	pageMode        uint64
+	scanMarker      sql.NullTime
+	markerCheckedAt time.Time
+	nextRetry       sql.NullTime
+	exhausted       bool
+	// 进度聚合与进度接口共用一份缓存。
+	counts        catalog.AnalysisProgressCache
 	store         *catalog.Store
 	database      catalog.Queryer
 	reservedPaths []string
@@ -68,7 +77,7 @@ func AnalysisPriorityQueue(upcoming func(int) []string) func() []string {
 // NewAnalysisWorker 装配分析调度器及并行执行分析的工作者。
 func NewAnalysisWorker(database catalog.Queryer, reservedPaths []string, analyzer analysisRunner,
 	activeScan func(context.Context) (bool, error), settings *AnalysisSettings, upcoming func() []string, logger *slog.Logger) *AnalysisWorker {
-	w := &AnalysisWorker{store: catalog.NewStore(database), database: database, reservedPaths: reservedPaths, analyzer: analyzer,
+	w := &AnalysisWorker{pageSize: backgroundPageSize, store: catalog.NewStore(database), database: database, reservedPaths: reservedPaths, analyzer: analyzer,
 		activeScan: activeScan, settings: settings, embeddings: make(map[string]embeddingJob), upcoming: upcoming, logger: logger, waitingState: "idle", priorityWake: make(chan struct{}, 1)}
 	settings.onModeChange = w.cancelEmbeddings
 	return w
@@ -243,14 +252,21 @@ func (w *AnalysisWorker) Run(ctx context.Context) {
 				continue
 			}
 			processed++
-			if processed%100 == 0 {
-				progress, err := w.store.AnalysisProgress(ctx, w.analyzer.Version(), sonic.Model, sonic.TagsVersion, false)
-				if err == nil {
-					w.logger.InfoContext(ctx, "音频分析进度", "event", "playback.analysis.progress", "analyzed", progress.Analyzed, "total", progress.Total, "sonic_analyzed", progress.SonicAnalyzed, "sonic_failed", progress.SonicFailed, "sonic_total", progress.Total)
-				}
+			if processed%progressLogEvery == 0 {
+				w.logProgress(ctx, settings)
 			}
 		}
 	}
+}
+
+func (w *AnalysisWorker) logProgress(ctx context.Context, settings AudioAnalysisSettings) {
+	// 声音分析进行时进度接口要估算剩余时间；按同样的参数读取，两边才命中同一份缓存。
+	estimateSonic := settings.SonicStatus == "enabled" && !settings.SonicPaused
+	progress, err := w.counts.Load(ctx, w.store, w.analyzer.Version(), sonic.Model, sonic.TagsVersion, estimateSonic)
+	if err != nil {
+		return
+	}
+	w.logger.InfoContext(ctx, "音频分析进度", "event", "playback.analysis.progress", "analyzed", progress.Analyzed, "total", progress.Total, "sonic_analyzed", progress.SonicAnalyzed, "sonic_failed", progress.SonicFailed, "sonic_total", progress.Total)
 }
 
 func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (*analysisCandidate, string, error) {
@@ -302,7 +318,7 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 			w.page = nil
 			return nil, "waiting_for_scan", nil
 		}
-		candidates, err = w.backgroundCandidates(ctx, background)
+		candidates, err = w.backgroundCandidates(ctx, background, settings.Workers)
 	}
 	if err != nil {
 		w.logger.ErrorContext(ctx, "读取待分析曲目失败", "event", "playback.analysis.catalog_failed", "error", err)
@@ -314,30 +330,75 @@ func (w *AnalysisWorker) nextCandidate(ctx context.Context, inflight []string) (
 	return &analysisCandidate{candidates[0], priority}, "", nil
 }
 
-func (w *AnalysisWorker) backgroundCandidates(ctx context.Context, filter catalog.AnalysisCandidateFilter) ([]catalog.TrackAnalysisCandidate, error) {
+// backgroundCandidates 返回当前页余下的候选，页首不超过 workers 首已按主键复核。
+// 分析器版本或扫描标记变化时丢页重查；分析设置变化和扫描进行中由 nextCandidate 丢页。
+func (w *AnalysisWorker) backgroundCandidates(ctx context.Context, filter catalog.AnalysisCandidateFilter, workers int) ([]catalog.TrackAnalysisCandidate, error) {
 	version := w.analyzer.Version()
-	if len(w.page) > 0 && w.pageVersion == version {
-		return w.page, nil
+	for {
+		if version != w.pageVersion {
+			w.page, w.exhausted = nil, false
+		}
+		if len(w.page) == 0 || time.Since(w.markerCheckedAt) >= scanMarkerInterval {
+			var marker sql.NullTime
+			if err := w.database.QueryRowContext(ctx, "SELECT ("+catalog.ChangedScanTimeSQL+")").Scan(&marker); err != nil {
+				return nil, err
+			}
+			w.markerCheckedAt = time.Now()
+			if marker != w.scanMarker {
+				w.page, w.exhausted = nil, false
+			}
+			if len(w.page) == 0 {
+				if w.exhausted && (!w.nextRetry.Valid || time.Now().Before(w.nextRetry.Time)) {
+					return nil, nil
+				}
+				if err := w.loadPage(ctx, version, marker, filter); err != nil || len(w.page) == 0 {
+					return nil, err
+				}
+			}
+		}
+		if err := w.confirmPageHead(ctx, version, filter, workers); err != nil {
+			return nil, err
+		}
+		if len(w.page) > 0 {
+			return w.page, nil
+		}
 	}
-	var marker sql.NullTime
-	if err := w.database.QueryRowContext(ctx, "SELECT ("+catalog.ChangedScanTimeSQL+")").Scan(&marker); err != nil {
-		return nil, err
-	}
-	if w.exhausted && marker == w.scanMarker && version == w.pageVersion && (!w.nextRetry.Valid || time.Now().Before(w.nextRetry.Time)) {
-		return nil, nil
-	}
-	page, err := w.store.ListAnalysisCandidates(ctx, version, 100, filter)
+}
+
+func (w *AnalysisWorker) loadPage(ctx context.Context, version int16, marker sql.NullTime, filter catalog.AnalysisCandidateFilter) error {
+	page, err := w.store.ListAnalysisCandidates(ctx, version, w.pageSize, filter)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(page) == 0 && len(filter.Exclude) == 0 {
 		w.nextRetry, err = w.store.NextAnalysisRetry(ctx, version, filter)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 	w.page, w.pageVersion, w.scanMarker, w.exhausted = page, version, marker, len(page) == 0
-	return page, nil
+	return nil
+}
+
+// confirmPageHead 从页首去掉取页之后已分析或已缺失的曲目，直到复核出仍需分析的一批或整页用完。
+// 一页要用几个小时，不复核的话，已删除的曲目会在保存结果时违反外键，让全部派发停一分钟。
+func (w *AnalysisWorker) confirmPageHead(ctx context.Context, version int16, filter catalog.AnalysisCandidateFilter, workers int) error {
+	for len(w.page) > 0 {
+		n := min(workers, len(w.page))
+		filter.Only = make([]string, n)
+		for i := range n {
+			filter.Only[i] = w.page[i].TrackID
+		}
+		confirmed, err := w.store.ListAnalysisCandidates(ctx, version, n, filter)
+		if err != nil {
+			return err
+		}
+		w.page = slices.Replace(w.page, 0, n, confirmed...)
+		if len(confirmed) > 0 {
+			return nil
+		}
+	}
+	return nil
 }
 
 func (w *AnalysisWorker) explicitCandidates(ctx context.Context, filter catalog.AnalysisCandidateFilter) ([]catalog.TrackAnalysisCandidate, error) {
@@ -551,13 +612,17 @@ type analysisProgressProvider struct {
 	store   *catalog.Store
 	version int16
 	worker  *AnalysisWorker
-	// counts 让所有用户的进度读取（含“相似曲目”入口的判定）共用一次全库聚合。
-	counts catalog.AnalysisProgressCache
+	// counts 让所有用户的进度读取（含“相似曲目”入口的判定）与工作者的进度日志共用一次全库聚合。
+	counts *catalog.AnalysisProgressCache
 }
 
 // NewAnalysisProgressProvider 提供进度计数；分析未运行时仍返回真实计数与 unavailable 状态。
 func NewAnalysisProgressProvider(database catalog.Queryer, version int16, worker *AnalysisWorker) AnalysisProgressProvider {
-	return &analysisProgressProvider{store: catalog.NewStore(database), version: version, worker: worker}
+	counts := &catalog.AnalysisProgressCache{}
+	if worker != nil {
+		counts = &worker.counts
+	}
+	return &analysisProgressProvider{store: catalog.NewStore(database), version: version, worker: worker, counts: counts}
 }
 
 func (p *analysisProgressProvider) LoadProgress(ctx context.Context) (AnalysisProgress, error) {
