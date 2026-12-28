@@ -17,6 +17,7 @@
 | R18（报告 18） | 中 | 插件请求成功后，失败等级归零 | `plugins/fetch.go:30`、`program/queue_worker.go:502-512` |
 | R20（报告 20） | 中 | 模型写一条结论，只重算受影响的专辑和艺人 | `curation/work_states.go:43-48`、`program/queue_worker.go:58-117` |
 | R26（报告 26） | 低 | 匹配名巡检遇到读不回的对应时跳过，继续下一张 | `program/name_verification.go:385-404,452-460` |
+| R40（模型任务审查时发现） | 低 | 识别队列还很长时，改过标签的专辑也能马上在本地复核旧修正，旧值不长时间消失，单张手动重试不用等队列走完 | `program/queue_worker.go:162,227-233`、`curation/correction_reverify.go` |
 
 ## 不做
 
@@ -36,6 +37,7 @@
 - [ ] iTunes 示例插件与识别队列同时使用时，封面调用不因排队而超时。
 - [ ] 插件上游成功一次后，失败等级回到 0。
 - [ ] 模型写 5 条结论，不触发全库重算；受影响的专辑、艺人在下一轮更新。
+- [ ] 识别队列还有几百张没处理时，改一张已有修正的专辑的标签：旧修正在下一轮取项前复核完并重新显示；对它点“重新修正”，模型随后就能领取。
 - [ ] 巡检遇到结构不符、找不到的对应时，一次巡检走完全部专辑，不出现 1 分钟停顿。
 - [ ] 进度接口在等待来源时，任何队列都能给出来源和下次重试时间。
-- [ ] 合同同步：`curation-contracts.md` 第 4.2、4.3 节，`curation-identification-contracts.md` 的状态表与第 95 行（查询出错何时再查），`plugin-contracts.md`，插件开发文档里的超时说明。
+- [ ] 合同同步：`curation-contracts.md` 第 4.2、4.3 节，ADR 0009 第 4.4、4.6、5 节里“查询出错”何时再查的三处，`curation-identification-contracts.md` 的状态表与第 95 行（查询出错何时再查），`plugin-contracts.md`，插件开发文档里的超时说明。
