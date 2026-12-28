@@ -72,9 +72,9 @@ func waitAnalysisProgress(t *testing.T, provider AnalysisProgressProvider, want 
 	}
 }
 
-// expireAnalysisProgress 清空提供者的进程内进度缓存。计数最多滞后 30 秒，用例在数据变化后要立即读到新计数，不等缓存过期。
+// expireAnalysisProgress 清空提供者的进程内进度缓存。计数最多滞后 2 分钟，用例在数据变化后要立即读到新计数，不等缓存过期。
 func expireAnalysisProgress(provider AnalysisProgressProvider) {
-	provider.(*analysisProgressProvider).counts = catalog.AnalysisProgressCache{}
+	provider.(*analysisProgressProvider).counts = &catalog.AnalysisProgressCache{}
 }
 
 func requireNoEmbeddings(t *testing.T, f *playbackFixture) {

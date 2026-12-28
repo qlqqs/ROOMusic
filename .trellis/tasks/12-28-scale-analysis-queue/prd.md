@@ -48,6 +48,8 @@
 | --- | --- | --- |
 | AQ-A1 | 默认工作位仍为 1，单趟解码与常驻推理进程不做（父任务 A13） | 改默认会改变 NAS 的 CPU 占用；设置页已能调；后两项改动面大 |
 | AQ-A2 | 进度计数最多滞后 2 分钟（父任务 A14） | 分析要跑几个月；状态仍现算 |
+| AQ-A3 | R4 不用 `toast_tuple_target`，改为 `track_analyses` 覆盖索引 `track_analyses_state_idx`，首列 `analyzed_at` | 行约 1 KB，低于约 2 KB 的 TOAST 阈值，调参数无效（实测）；覆盖索引让取候选、进度与重试期限不读带波形的主表。首列 `analyzed_at` 与写入顺序一致，分析进行中（未清理）也走 Index Only Scan；首列 `track_id` 时规划器退回顺序扫描。代价：240 万行约 310–400 MB，升级时建索引约 20–60 秒 |
+| AQ-A4 | `track_embeddings` 的 `(model, analyzed_at)` 索引换成覆盖索引 `track_embeddings_state_idx`，键只用 `analyzed_at`，`model` 放进 `INCLUDE`；只留这一个 | 声音开启时候选与进度原要整读约 2.9 GB 的向量主表。键 `(model, analyzed_at)` 加 `INCLUDE` 时分析进行中只有 8/18 次走 Index Only Scan（多列键的顺序相关性被打折），单列键 32/32 次；剩余时间查询不变差。代价：240 万行约 470 MB（普通索引约 140 MB），建索引约 25–70 秒 |
 
 ## 验收
 
