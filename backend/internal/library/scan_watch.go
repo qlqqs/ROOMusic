@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"sync"
@@ -21,6 +22,15 @@ type directoryBatch struct {
 	due          time.Time
 	whole        bool
 	waiting      bool
+	// 已交给扫描的批次不再改动，新事件带上它的内容另起一批，提交成功后按指针只移除旧批次。
+	claimed bool
+}
+
+// watchShortage 记录一次放弃注册所依据的目录数和系统上限。
+type watchShortage struct{ directories, limit int }
+
+func (e watchShortage) Error() string {
+	return fmt.Sprintf("监视 %d 个目录会超出系统上限 %d 的可用部分", e.directories, e.limit)
 }
 
 type watchedRoot struct {
@@ -29,6 +39,17 @@ type watchedRoot struct {
 	network bool
 	cancel  context.CancelFunc
 	pending []*directoryBatch
+	// 已通过名额检查的目录数，改为定时扫描后归零。
+	reserved int
+	shortage watchShortage
+}
+
+// needsRegistration 判断是否要（重新）注册：首次、版本或排除变更，以及降级后又完成了整根扫描。
+func (r *watchedRoot) needsRegistration(root registeredRoot) bool {
+	if r == nil || r.cancel == nil || r.root.revision != root.revision || !slices.Equal(r.root.Exclusions, root.Exclusions) {
+		return true
+	}
+	return r.mode == "scheduled" && !r.network && root.baseline.Time.After(r.root.baseline.Time)
 }
 
 type directoryWatcher struct {
@@ -108,31 +129,31 @@ func (w *directoryWatcher) waitForFiles(root registeredRoot, dirs []string, due 
 	}
 }
 
+// 待处理批次的目录互不相交，新事件只可能把它碰到的几个批次连起来。
+// 合并时留下目录最多的一个，其余并入，复制量不随已积累的目录数增长。
 func (w *directoryWatcher) recordLocked(root *watchedRoot, event watchEvent, due time.Time, waiting bool) {
-	batch := &directoryBatch{removedTrees: map[string]bool{}, directories: map[string]bool{}, cookies: map[uint32]bool{}, due: due, waiting: waiting, whole: event.overflow}
+	dirs := make([]string, 0, 2*len(event.dirs))
 	for _, dir := range event.dirs {
-		batch.directories[dir] = true
-		batch.directories[dependentAlbumDirectory(dir)] = true
+		dirs = append(dirs, dir, dependentAlbumDirectory(dir))
 	}
-	if event.removedTree != "" {
-		batch.removedTrees[event.removedTree] = true
-	}
-	if event.move != 0 {
-		batch.cookies[event.move] = true
-	}
+	var batch *directoryBatch
+	var merged []*directoryBatch
 	keep := root.pending[:0]
 	for _, old := range root.pending {
-		merge := old.whole || batch.whole || old.cookies[event.move]
-		if !merge {
-			for dir := range batch.directories {
-				if old.directories[dir] {
-					merge = true
-					break
-				}
-			}
-		}
-		if !merge {
+		if !event.overflow && !old.whole && !old.cookies[event.move] && !slices.ContainsFunc(dirs, func(dir string) bool { return old.directories[dir] }) {
 			keep = append(keep, old)
+			continue
+		}
+		merged = append(merged, old)
+		if !old.claimed && (batch == nil || len(old.directories) > len(batch.directories)) {
+			batch = old
+		}
+	}
+	if batch == nil {
+		batch = &directoryBatch{removedTrees: map[string]bool{}, directories: map[string]bool{}, cookies: map[uint32]bool{}, due: due}
+	}
+	for _, old := range merged {
+		if old == batch {
 			continue
 		}
 		if old.due.After(batch.due) {
@@ -144,16 +165,58 @@ func (w *directoryWatcher) recordLocked(root *watchedRoot, event watchEvent, due
 		maps.Copy(batch.directories, old.directories)
 		maps.Copy(batch.cookies, old.cookies)
 	}
+	if due.After(batch.due) {
+		batch.due = due
+	}
+	batch.waiting = batch.waiting || waiting
+	batch.whole = batch.whole || event.overflow
+	for _, dir := range dirs {
+		batch.directories[dir] = true
+	}
+	if event.removedTree != "" {
+		batch.removedTrees[event.removedTree] = true
+	}
+	if event.move != 0 {
+		batch.cookies[event.move] = true
+	}
 	root.pending = append(keep, batch)
 	wakeWatch(w.wake)
 }
 
+// watchCapacity 给同一用户的其他程序留出 10% 且不少于 8192 个监视，上限本身很小时最多留一半。
+func watchCapacity(limit int) int {
+	return limit - max(limit/10, min(8192, limit/2))
+}
+
+// reserve 在注册前核对名额。上限按用户计，本进程其他根已占的目录数一并算入。
+func (w *directoryWatcher) reserve(root *watchedRoot, directories int) error {
+	limit, ok := w.system.maxWatches()
+	if !ok {
+		return nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	total := directories
+	for _, other := range w.roots {
+		if other != root {
+			total += other.reserved
+		}
+	}
+	if total > watchCapacity(limit) {
+		return watchShortage{directories: total, limit: limit}
+	}
+	root.reserved = directories
+	return nil
+}
+
 // 各读循环只拥有自己的 fd。根被停用、改址或重建时，旧回调因不再对应当前登记而失效。
-func (s *Service) attachWatch(ctx context.Context, r *watchedRoot, opened []string) {
+func (s *Service) attachWatch(ctx context.Context, r *watchedRoot, directories int, opened []string) {
 	w := &s.watch
 	watchCtx, cancel := context.WithCancel(ctx)
 	r.cancel = cancel
 	root := r.root
+	system := w.system
+	system.reserve = func() error { return w.reserve(r, directories) }
 	w.workers.Add(1)
 	go func() {
 		defer w.workers.Done()
@@ -165,23 +228,33 @@ func (s *Service) attachWatch(ctx context.Context, r *watchedRoot, opened []stri
 			w.mu.Unlock()
 			wakeWatch(w.wake)
 		}
-		err := w.system.watch(watchCtx, root, ready, func(event watchEvent) { w.record(r, event) }, opened)
+		err := system.watch(watchCtx, root, ready, func(event watchEvent) { w.record(r, event) }, opened)
 		if watchCtx.Err() != nil {
 			return
 		}
+		var shortage watchShortage
+		short := errors.As(err, &shortage)
 		w.mu.Lock()
+		// 目录数和上限都没变时结论照旧，不必每次整根扫描后重复记录。
+		repeated := short && r.shortage == shortage
 		if w.roots[root.ID] == r {
 			r.mode = "scheduled"
+			r.reserved = 0
+			r.shortage = shortage
 			r.network = errors.Is(err, errNetworkMount)
 			r.pending = slices.DeleteFunc(r.pending, func(b *directoryBatch) bool { return !b.waiting })
 		}
 		w.mu.Unlock()
-		if s.logger != nil {
+		if s.logger != nil && !repeated {
 			reason := "registration_failed"
 			if errors.Is(err, errNetworkMount) {
 				reason = "network_mount"
 			}
-			s.logger.Info("曲库目录切换至定时扫描", "event", "library.scan.watch_fallback", "root_id", root.ID, "reason", reason)
+			fields := []any{"event", "library.scan.watch_fallback", "root_id", root.ID, "reason", reason}
+			if short {
+				fields = append(fields, "directories", shortage.directories, "max_user_watches", shortage.limit)
+			}
+			s.logger.Info("曲库目录切换至定时扫描", fields...)
 		}
 		wakeWatch(w.refresh)
 	}()
@@ -193,6 +266,18 @@ func (s *Service) refreshWatches(ctx context.Context) error {
 		return err
 	}
 	w := &s.watch
+	var joining []string
+	w.mu.Lock()
+	for _, root := range roots {
+		if root.baseline.Valid && w.roots[root.ID].needsRegistration(root) {
+			joining = append(joining, root.ID)
+		}
+	}
+	w.mu.Unlock()
+	directories, err := s.countDirectories(ctx, joining)
+	if err != nil {
+		return err
+	}
 	active := map[string]bool{}
 	w.mu.Lock()
 	for _, root := range roots {
@@ -202,13 +287,12 @@ func (s *Service) refreshWatches(ctx context.Context) error {
 			continue
 		}
 		active[root.ID] = true
+		if !slices.Contains(joining, root.ID) {
+			prev.root = root
+			continue
+		}
 		var opened []string
 		if prev != nil {
-			reprobe := prev.mode == "scheduled" && !prev.network && root.baseline.Time.After(prev.root.baseline.Time)
-			if prev.cancel != nil && root.revision == prev.root.revision && slices.Equal(root.Exclusions, prev.root.Exclusions) && !reprobe {
-				prev.root = root
-				continue
-			}
 			for _, path := range prev.root.Exclusions {
 				if !slices.Contains(root.Exclusions, path) {
 					opened = append(opened, path)
@@ -221,9 +305,13 @@ func (s *Service) refreshWatches(ctx context.Context) error {
 		current := &watchedRoot{root: root}
 		if prev != nil && root.Path == prev.root.Path {
 			current.pending = prev.pending
+			// 上次因名额不足改为定时扫描的，重新核对期间仍按定时扫描显示和运行。
+			if prev.shortage != (watchShortage{}) {
+				current.mode, current.shortage = prev.mode, prev.shortage
+			}
 		}
 		w.roots[root.ID] = current
-		s.attachWatch(ctx, current, opened)
+		s.attachWatch(ctx, current, directories[root.ID], opened)
 	}
 	for id, r := range w.roots {
 		if !active[id] {
@@ -235,6 +323,28 @@ func (s *Service) refreshWatches(ctx context.Context) error {
 	}
 	w.mu.Unlock()
 	return nil
+}
+
+// countDirectories 用上次整根扫描登记的目录状态估计监视数，免得为了比较上限再遍历一次整棵树。
+func (s *Service) countDirectories(ctx context.Context, rootIDs []string) (map[string]int, error) {
+	counts := map[string]int{}
+	if len(rootIDs) == 0 {
+		return counts, nil
+	}
+	rows, err := s.database.QueryContext(ctx, `SELECT root_id::text,count(*) FROM library_directory_states WHERE root_id=ANY($1::uuid[]) GROUP BY root_id`, rootIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var count int
+		if err := rows.Scan(&id, &count); err != nil {
+			return nil, err
+		}
+		counts[id] = count
+	}
+	return counts, rows.Err()
 }
 
 func (s *Service) startRootPoll(ctx context.Context, r registeredRoot, now time.Time) (StartResult, error) {
@@ -297,6 +407,7 @@ func (s *Service) handleWatchedRoot(ctx context.Context, id string, now time.Tim
 			continue
 		}
 		if !batch.due.After(now) {
+			batch.claimed = true
 			due = append(due, batch)
 		} else {
 			delay = min(delay, batch.due.Sub(now))

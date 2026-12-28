@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,10 +27,25 @@ type watchEvent struct {
 type watchSystem struct {
 	network func(string) (bool, error)
 	add     func(int, string, uint32) (int, error)
+	// limitFile 是系统监视上限的路径，读不到时不做名额检查。
+	limitFile string
+	// overflowQuiet 是最后一次队列溢出到重新注册之间的等待时间。
+	overflowQuiet time.Duration
+	// reserve 由调度按根设置，在注册第一个目录前核对名额。
+	reserve func() error
 }
 
 func defaultWatchSystem() watchSystem {
-	return watchSystem{network: networkMount, add: unix.InotifyAddWatch}
+	return watchSystem{network: networkMount, add: unix.InotifyAddWatch, limitFile: "/proc/sys/fs/inotify/max_user_watches", overflowQuiet: 10 * time.Second}
+}
+
+func (system watchSystem) maxWatches() (int, bool) {
+	data, err := os.ReadFile(system.limitFile)
+	if err != nil {
+		return 0, false
+	}
+	limit, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	return limit, err == nil
 }
 
 func networkMount(path string) (bool, error) {
@@ -44,7 +60,7 @@ func networkMount(path string) (bool, error) {
 	return false, nil
 }
 
-// 一个根一个 fd，目录映射只在本读循环内修改。溢出后重新比对实际目录与 wd。
+// 一个根一个 fd，目录映射只在本读循环内修改。溢出平息后重新比对实际目录与 wd。
 func (system watchSystem) watch(ctx context.Context, root registeredRoot, ready func(), notify func(watchEvent), opened []string) error {
 	if !registeredRootAvailable(root.Path) {
 		return fs.ErrNotExist
@@ -56,6 +72,11 @@ func (system watchSystem) watch(ctx context.Context, root registeredRoot, ready 
 	if network {
 		return errNetworkMount
 	}
+	if system.reserve != nil {
+		if err := system.reserve(); err != nil {
+			return err
+		}
+	}
 	fd, err := unix.InotifyInit1(unix.IN_NONBLOCK | unix.IN_CLOEXEC)
 	if err != nil {
 		return err
@@ -65,7 +86,8 @@ func (system watchSystem) watch(ctx context.Context, root registeredRoot, ready 
 	stop := context.AfterFunc(ctx, func() { _ = file.SetReadDeadline(time.Now()) })
 	defer stop()
 	dirs := map[int]string{}
-	const mask = unix.IN_CREATE | unix.IN_DELETE | unix.IN_MODIFY | unix.IN_ATTRIB | unix.IN_CLOSE_WRITE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO | unix.IN_MOVE_SELF | unix.IN_DELETE_SELF | unix.IN_ONLYDIR | unix.IN_DONT_FOLLOW
+	// 写入中的文件在关闭时才触发一次，不监听逐次写入的 IN_MODIFY。
+	const mask = unix.IN_CREATE | unix.IN_DELETE | unix.IN_ATTRIB | unix.IN_CLOSE_WRITE | unix.IN_MOVED_FROM | unix.IN_MOVED_TO | unix.IN_MOVE_SELF | unix.IN_DELETE_SELF | unix.IN_ONLYDIR | unix.IN_DONT_FOLLOW
 	register := func(start string, seen map[int]bool, added func(string)) error {
 		return filepath.WalkDir(filepath.Join(root.Path, start), func(path string, entry fs.DirEntry, walkErr error) error {
 			if err := ctx.Err(); err != nil {
@@ -131,9 +153,35 @@ func (system watchSystem) watch(ctx context.Context, root registeredRoot, ready 
 		notify(watchEvent{dirs: additions})
 	}
 	ready()
+	resync := func() error {
+		seen := map[int]bool{}
+		if err := register("", seen, nil); err != nil {
+			return err
+		}
+		for old := range dirs {
+			if !seen[old] {
+				delete(dirs, old)
+				_, _ = unix.InotifyRmWatch(fd, uint32(old))
+			}
+		}
+		notify(watchEvent{overflow: true})
+		return nil
+	}
+	overflowed := false
 	buffer := make([]byte, 64*1024)
+	// 停机同样靠读期限唤醒。每次改期限后都回到循环条件核对 ctx，不会盖掉已发出的停机信号。
 	for ctx.Err() == nil {
 		n, err := file.Read(buffer)
+		if overflowed && errors.Is(err, os.ErrDeadlineExceeded) && ctx.Err() == nil {
+			if err := resync(); err != nil {
+				return err
+			}
+			overflowed = false
+			if err := file.SetReadDeadline(time.Time{}); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -147,17 +195,11 @@ func (system watchSystem) watch(ctx context.Context, root registeredRoot, ready 
 			name := string(bytes.TrimRight(buffer[pos:pos+size], "\x00"))
 			pos += size
 			if flags&unix.IN_Q_OVERFLOW != 0 {
-				seen := map[int]bool{}
-				if err := register("", seen, nil); err != nil {
+				// 事件风暴中会连续溢出。先把队列读空，平息后只重新注册一次并通知一次整根扫描。
+				overflowed = true
+				if err := file.SetReadDeadline(time.Now().Add(system.overflowQuiet)); err != nil {
 					return err
 				}
-				for old := range dirs {
-					if !seen[old] {
-						delete(dirs, old)
-						_, _ = unix.InotifyRmWatch(fd, uint32(old))
-					}
-				}
-				notify(watchEvent{overflow: true})
 				continue
 			}
 			parent, ok := dirs[wd]
