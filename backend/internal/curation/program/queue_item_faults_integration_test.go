@@ -404,7 +404,7 @@ func TestPostgreSQLQueueReverifiesBeforeNextItem(t *testing.T) {
 	}
 }
 
-// 模型写入只更新受影响的专辑；用户和管家写同样的内容仍触发全库重算。
+// 模型、用户和管家的写入都只更新受影响的专辑。
 func TestPostgreSQLQueueModelWritesStayLocal(t *testing.T) {
 	const albums = 5
 	f := enabledRefreshFixture(t)
@@ -457,9 +457,10 @@ func TestPostgreSQLQueueModelWritesStayLocal(t *testing.T) {
 		requirePendingRefreshOK(t, err)
 	}
 	edit("用户填写的版本", nil)
-	refresh(true, append(slices.Clone(ids), other)...)
+	refresh(false, ids[0])
 	edit("管家填写的版本", &operations.Origin{Source: "steward", Mode: "operator"})
-	refresh(true, append(slices.Clone(ids), other)...)
+	refresh(false, ids[0])
+	refresh(false)
 }
 
 // backfillFinder 在读取一张专辑的 MusicBrainz 详情时先执行 read，用来安排请求途中发生的事。
