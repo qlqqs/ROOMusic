@@ -646,6 +646,7 @@ export const curationMessages = defineMessages({
     stateUnidentified: "线索不足",
     // 出错的就是这一行的来源时不再写名字（null）。
     reasonUnavailable: (source: string | null) => (source === null ? "无法连接" : `无法连接 ${source}`),
+    reasonRequestFailed: (source: string | null) => (source === null ? "请求失败" : `${source} 请求失败`),
     reasonRateLimited: (source: string | null) => (source === null ? "限流" : `${source} 限流`),
     reasonInvalidResponse: (source: string | null) => (source === null ? "返回的内容无效" : `${source} 返回的内容无效`),
     reasonInvalidQuery: (source: string | null) => (source === null ? "不接受此次查询" : `${source} 不接受此次查询`),
@@ -1369,6 +1370,7 @@ export const curationMessages = defineMessages({
     stateTryLater: "Waiting to retry",
     stateUnidentified: "Not enough clues",
     reasonUnavailable: (source) => (source === null ? "Unreachable" : `Can't reach ${source}`),
+    reasonRequestFailed: (source) => (source === null ? "Request failed" : `${source} request failed`),
     reasonRateLimited: (source) => (source === null ? "Rate-limited" : `Rate-limited by ${source}`),
     reasonInvalidResponse: (source) => (source === null ? "Returned invalid data" : `${source} returned invalid data`),
     reasonInvalidQuery: (source) => (source === null ? "Rejected this lookup" : `${source} rejected this lookup`),

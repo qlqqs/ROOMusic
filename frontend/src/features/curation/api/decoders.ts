@@ -157,10 +157,12 @@ export const QUEUE_PAUSE_REASONS = [
   "source_disabled",
   "rate_limited",
   "source_unavailable",
-  // 识别队列只剩等重试的专辑时，写那张专辑的出错原因（专辑专属错误，第三次记为查询出错）。
+  // 队列里只剩等重试的项时，写那一项的出错原因；来源本身是正常的。
+  "request_failed",
   "invalid_response",
   "invalid_query",
   "fingerprint_failed",
+  "internal_error",
 ] as const;
 const rate = () => d.nullable(d.number({ min: 0 }));
 const queueDecoder = d.object({
@@ -331,7 +333,8 @@ const matchResultDecoder = d.object({
 });
 /** 来源为什么还没有结论：查询出错（已停下，每天再试一次）、失败后在等重试、本地线索不足没法查。 */
 export const UNRESOLVED_STATES = ["query_error", "try_later", "unidentified"] as const;
-export const UNRESOLVED_REASONS = ["source_unavailable", "rate_limited", "invalid_response", "invalid_query", "fingerprint_failed", "internal_error"] as const;
+// source_unavailable：来源整个连不上；request_failed：来源正常，只有这张专辑的请求总是失败。
+export const UNRESOLVED_REASONS = ["source_unavailable", "request_failed", "rate_limited", "invalid_response", "invalid_query", "fingerprint_failed", "internal_error"] as const;
 // source 是真正出错的来源：识别 MusicBrainz 时可能是 AcoustID。线索不足时没有原因和时间。
 const unresolvedDecoder = d.object({
   state: d.oneOf(UNRESOLVED_STATES),

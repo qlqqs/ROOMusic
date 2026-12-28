@@ -69,6 +69,8 @@ function unresolvedReasonText({ reason, source, source_name }: UnresolvedDTO, ro
   switch (reason) {
     case "source_unavailable":
       return m.reasonUnavailable(name);
+    case "request_failed":
+      return m.reasonRequestFailed(name);
     case "rate_limited":
       return m.reasonRateLimited(name);
     case "invalid_response":

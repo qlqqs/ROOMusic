@@ -71,6 +71,8 @@ describe("为什么还没有结论", () => {
     ["出错的是别的来源，写出名字", { source: "acoustid", source_name: "AcoustID" }, `AcoustID 返回的内容无效 · ${retry}`],
     ["连不上", { reason: "source_unavailable" }, `无法连接 · ${retry}`],
     ["连不上别的来源", { reason: "source_unavailable", source: "acoustid", source_name: "AcoustID" }, `无法连接 AcoustID · ${retry}`],
+    ["来源正常，只有这张的请求失败", { reason: "request_failed" }, `请求失败 · ${retry}`],
+    ["在别的来源那里请求失败", { reason: "request_failed", source: "acoustid", source_name: "AcoustID" }, `AcoustID 请求失败 · ${retry}`],
     ["限流", { reason: "rate_limited" }, `限流 · ${retry}`],
     ["声纹没有来源名", { reason: "fingerprint_failed", source: "acoustid", source_name: "AcoustID", retry_at: null }, "无法计算声纹"],
     ["不认识的原因只写时间", { reason: "other" }, retry],
