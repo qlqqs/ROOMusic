@@ -64,7 +64,7 @@ func requireSubsonicEntityRating(t *testing.T, id string, rating *int, want int)
 	}
 }
 
-func TestSubsonicBrowseRatings(t *testing.T) {
+func TestPostgreSQLSubsonicBrowseRatings(t *testing.T) {
 	f := newSubsonicBrowseFixture(t)
 	f.publish(t)
 	const listener = "subsonic-rating-listener"
@@ -180,7 +180,7 @@ func TestSubsonicBrowseRatings(t *testing.T) {
 	t.Run("OtherUser", func(t *testing.T) { check(t, listener, 0) })
 }
 
-func TestSubsonicBrowseMergedArtistRating(t *testing.T) {
+func TestPostgreSQLSubsonicBrowseMergedArtistRating(t *testing.T) {
 	f := newSubsonicBrowseFixture(t)
 	f.publish(t)
 	target, source := f.artists["Atlas Collective"], f.artists["Cedar Band"]
@@ -212,7 +212,7 @@ func TestSubsonicBrowseMergedArtistRating(t *testing.T) {
 	}
 }
 
-func TestSubsonicBrowseHighestRatedAlbums(t *testing.T) {
+func TestPostgreSQLSubsonicBrowseHighestRatedAlbums(t *testing.T) {
 	f := newSubsonicBrowseFixture(t)
 	const listener = "subsonic-highest-listener"
 	otherID := createSubsonicMember(t, f.app, &f.admin, listener)

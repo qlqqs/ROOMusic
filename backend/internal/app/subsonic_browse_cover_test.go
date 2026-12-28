@@ -38,7 +38,7 @@ func subsonicBrowsePNG(t *testing.T, width, height int, shade uint8, alpha bool)
 
 const subsonicCoverCacheControl = "private, max-age=31536000, immutable"
 
-func TestSubsonicBrowseCoverArt(t *testing.T) {
+func TestPostgreSQLSubsonicBrowseCoverArt(t *testing.T) {
 	f := newSubsonicBrowseFixture(t)
 	f.publish(t)
 	release := f.albums[subsonicZebra]

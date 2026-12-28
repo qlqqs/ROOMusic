@@ -205,13 +205,13 @@ Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该�
 | `TestPostgreSQLSubsonicJukeboxRetriesWithLatestIndex`、`…RejectsPersistentRevisionConflicts` | 冲突后按新下标重试；持续冲突返回 0 且没有部分写入 |
 | `TestPostgreSQLSubsonicJukeboxMigrationRoundTrip` | 0084 往返 |
 | `TestSubsonicBrowseEntityMapping`、`TestSubsonicBrowseWireEncoding` | 实体映射、可选字段省略、XML/JSON 编码 |
-| `TestSubsonicBrowseProtocol` | 合成曲库（多碟、CUE、多艺人、有无封面与流派）上 [§4.1](./subsonic-endpoints-contracts.md#41-浏览与搜索) 各接口的 XML 与 JSON |
-| `TestSubsonicBrowseAlbumLists`、`TestSubsonicBrowsePersonalAlbumLists` | 各 `type` 的顺序、分页、500 截断、参数错误；收藏、最近、最常播放的用户隔离与不可用过滤 |
-| `TestSubsonicBrowseSearchPagination` | 三栏分页、艺人索引未就绪时艺人栏为空 |
+| `TestPostgreSQLSubsonicBrowseProtocol` | 合成曲库（多碟、CUE、多艺人、有无封面与流派）上 [§4.1](./subsonic-endpoints-contracts.md#41-浏览与搜索) 各接口的 XML 与 JSON |
+| `TestPostgreSQLSubsonicBrowseAlbumLists`、`TestPostgreSQLSubsonicBrowsePersonalAlbumLists` | 各 `type` 的顺序、分页、500 截断、参数错误；收藏、最近、最常播放的用户隔离与不可用过滤 |
+| `TestPostgreSQLSubsonicBrowseSearchPagination` | 三栏分页、艺人索引未就绪时艺人栏为空 |
 | 浏览缓存（2026-12-28） | [§4.1.1](./subsonic-endpoints-contracts.md#411-浏览缓存)：首次构建共用、写入后立即读取在等待期内拿到新数据、间隔下限、大曲库等不及时用旧缓存、失败保留旧缓存；各顺序与逐条 SQL 的结果一致。用例：`TestBrowseCacheFirstBuild`、`TestBrowseCacheRefresh`、`TestBrowseCacheShutdown`、`TestBrowseLibraryCompactMemory`、`TestPostgreSQLBrowseCacheMatchesLegacyQueries`、`TestPostgreSQLBrowseCacheReadAfterWrite`、`TestPostgreSQLBrowseCacheSlowRebuildServesStale`、`TestPostgreSQLBrowseCacheSharedAcrossEntrypoints` |
-| `TestSubsonicBrowseRandomTracks` | 流派、年份、在场过滤 |
-| `TestSubsonicBrowseCoverArt` | 五档、透明 PNG、缓存命中、ETag/304、艺人图回退、歌单隔离、70 |
-| `TestSubsonicBrowseScale` | 一万个可见专辑组下 `getAlbumList2` 与 `search3` 单次 p95 < 300ms；需 `ROOMUSIC_SUBSONIC_BROWSE_SCALE=1`，夹具 `testdata/subsonic-browse-scale.sql` |
+| `TestPostgreSQLSubsonicBrowseRandomTracks` | 流派、年份、在场过滤 |
+| `TestPostgreSQLSubsonicBrowseCoverArt` | 五档、透明 PNG、缓存命中、ETag/304、艺人图回退、歌单隔离、70 |
+| `TestPostgreSQLSubsonicBrowseScale` | 一万个可见专辑组下 `getAlbumList2` 与 `search3` 单次 p95 < 300ms；需 `ROOMUSIC_SUBSONIC_BROWSE_SCALE=1`，夹具 `testdata/subsonic-browse-scale.sql` |
 | `TestPostgreSQLSubsonicPlayQueueSync` | [§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)：跨客户端保存与读取、网页后改动成为最新、ByIndex 一致、显式空 `id` 与省略 `id` 都清空、没有队列时为空、扩展声明 |
 | `TestPostgreSQLSubsonicLegacyBrowse` | [§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)：索引→艺人目录→专辑目录走通，ID 用于 `stream`、`star`、`getAlbum`；旧版列表、搜索、收藏、资料与 ID3 版一致 |
 | `TestPostgreSQLSubsonicSongsByGenrePagination`、`…ScanStatusAndPermissions` | [§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)：流派分页；扫描状态；管理员触发、普通成员 50 |
