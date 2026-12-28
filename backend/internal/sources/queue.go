@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -63,14 +64,17 @@ type QueuePolicy struct {
 	sources          map[string]queueSourceState
 	changed          chan struct{}
 	recoveredSources map[string]bool
-	succeeded        map[string]time.Time
+	checks           map[string]SourceCheck
 }
+
+// SourceCheck 把来源最近一次成功的请求或插件调用再做一遍，返回这次有没有成功。
+type SourceCheck func(context.Context) bool
 
 func NewQueuePolicy(now func() time.Time) *QueuePolicy {
 	if now == nil {
 		now = time.Now
 	}
-	return &QueuePolicy{now: now, sources: make(map[string]queueSourceState), changed: make(chan struct{}, 1), recoveredSources: make(map[string]bool), succeeded: make(map[string]time.Time)}
+	return &QueuePolicy{now: now, sources: make(map[string]queueSourceState), changed: make(chan struct{}, 1), recoveredSources: make(map[string]bool), checks: make(map[string]SourceCheck)}
 }
 
 // Context 将限速优先级与实际出站成功的回调附在本次工作上，保留原有来源闸门。
@@ -156,7 +160,8 @@ func SourceRetryDelay(previous int) time.Duration {
 	return min(10*time.Minute, 5*time.Second<<min(previous, 7))
 }
 
-func (q *QueuePolicy) recovered(source string) {
+// recovered 记一次真实成功。check 供以后核对来源，为空时沿用上一次记下的。
+func (q *QueuePolicy) recovered(source string, check SourceCheck) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if s := q.sources[source]; !s.pause.RetryAt.IsZero() {
@@ -167,7 +172,9 @@ func (q *QueuePolicy) recovered(source string) {
 		}
 	}
 	delete(q.sources, source)
-	q.succeeded[source] = q.now()
+	if check != nil {
+		q.checks[source] = check
+	}
 }
 
 // Abandon 清掉已停用来源的失败记录：它不会再有成功的请求，等它的工作要按恢复处理，重新排队后跳过它。
@@ -178,11 +185,43 @@ func (q *QueuePolicy) Abandon(source string) {
 	q.recoveredSources[source] = true
 }
 
-// SucceededSince 判断来源在 at 之后有没有成功过。成功时间只记在内存里，重启后从头算。
-func (q *QueuePolicy) SucceededSince(source string, at time.Time) bool {
+type sourceCheckKey struct{}
+
+// Works 核对来源：把它最近一次成功的请求再发一次。known 为假表示启动以来还没有成功过的请求。
+// 成功按恢复处理；失败不再加长来源的退避，引起核对的那次失败已经加过。
+func (q *QueuePolicy) Works(ctx context.Context, source string) (works, known bool) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.succeeded[source].After(at)
+	check := q.checks[source]
+	q.mu.Unlock()
+	if check == nil {
+		return false, false
+	}
+	if !check(context.WithValue(ctx, sourceCheckKey{}, true)) {
+		return false, true
+	}
+	q.recovered(source, nil)
+	return true, true
+}
+
+// QueueRecovered 供一次调用发多个上游请求的来源（插件）宣布恢复：成败看整次调用，不看单个请求。
+func QueueRecovered(ctx context.Context, source string, check SourceCheck) {
+	if queue, ok := ctx.Value(queueKey{}).(queueRequest); ok {
+		queue.policy.recovered(source, check)
+	}
+}
+
+type outboundKey struct{}
+
+// TrackOutbound 返回的 answered 报告 ctx 上有没有真正出站并成功的请求（2xx 或 404），命中缓存不算。
+func TrackOutbound(ctx context.Context) (tracked context.Context, answered func() bool) {
+	var seen atomic.Bool
+	return context.WithValue(ctx, outboundKey{}, &seen), seen.Load
+}
+
+func markOutbound(ctx context.Context) {
+	if seen, ok := ctx.Value(outboundKey{}).(*atomic.Bool); ok {
+		seen.Store(true)
+	}
 }
 
 // Unrecovered 列出还没恢复的来源，expired 是其中窗口已过、可以试探的。

@@ -146,7 +146,8 @@ func (p *Source) DownloadImage(ctx context.Context, raw string) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	res, err := p.get(ctx, selected, path, query, "image/*")
+	tracked, answered := sources.TrackOutbound(ctx)
+	res, err := p.get(tracked, selected, path, query, "image/*")
 	if err != nil {
 		return nil, err
 	}
@@ -155,6 +156,10 @@ func (p *Source) DownloadImage(ctx context.Context, raw string) ([]byte, error) 
 	}
 	if res.Status != 200 {
 		return nil, sources.ErrTryLater
+	}
+	if answered() {
+		// 图片下载不经过插件函数，本身就是一次完整的成功；与内置来源一样不留作核对用的请求。
+		sources.QueueRecovered(ctx, "plugin:"+p.Manifest.ID, nil)
 	}
 	return res.Body, nil
 }

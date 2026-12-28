@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +23,10 @@ var errWaitingForPrints = errors.New("等待抽样曲目的声纹")
 type queueAttempt struct {
 	item   queueItem
 	worker *Worker
+	// ownFault 是资料科目上次已经算到本项头上的来源。
+	ownFault string
+	// sourceDown 记本次已经核对过、确认是来源问题的暂停，同一个窗口不再核对。
+	sourceDown map[string]time.Time
 }
 
 type attemptKey struct{}
@@ -262,8 +267,7 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 		}
 		if ids := w.policy.RecoveredSources(); len(ids) > 0 {
 			clear(w.candidates)
-			if _, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE status='try_later'
-                AND result->'retry'->>'kind'='source' AND result->'retry'->>'source'=ANY($2::text[]) AND next_attempt_at>$1`, w.opts.Now(), ids); err != nil {
+			if err := w.wakeSourceWaits(ctx, ids); err != nil {
 				return err
 			}
 		}
@@ -466,6 +470,7 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 			return err
 		}
 		state := states[item.TargetID]
+		a.ownFault = savedOwnFault(state)
 		if err := w.processArtistMedia(ctx, rows[0], providers, state); err != nil {
 			return err
 		}
@@ -516,6 +521,7 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 			return err
 		}
 		previous = m[item.TargetID].UpdatedAt
+		a.ownFault = savedOwnFault(m[item.TargetID])
 		if item.Subject == "lyrics" {
 			states.lyrics = m
 		} else if item.Subject == "album_description" {
@@ -546,10 +552,25 @@ func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
 	return w.checkItemCompletion(ctx, item, previous)
 }
 
-// 保留真正失败的上游，媒体回退成功时不阻塞其它项。
+// wakeSourceWaits 让等这些来源的行全部到期，包括到期重试时碰上来源断开、仍停在查询出错的。
+func (w *Worker) wakeSourceWaits(ctx context.Context, ids []string) error {
+	now := w.opts.Now()
+	if _, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE status='try_later'
+ AND result->'retry'->>'kind'='source' AND result->'retry'->>'source'=ANY($2::text[]) AND next_attempt_at>$1`, now, ids); err != nil {
+		return err
+	}
+	_, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE next_attempt_at>$1 AND (
+ subject='release' AND status='query_error' AND result->'retry'->>'kind'='source' AND result->'retry'->>'source'=ANY($2::text[])
+ OR subject='plugin_release' AND status IN ('query_error','conflict') AND EXISTS (SELECT FROM unnest($2::text[]) source(id)
+ WHERE result->'plugins'->source.id->>'status'='query_error' AND result->'plugins'->source.id->'retry'->>'kind'='source'))`, now, ids)
+	return err
+}
+
+// 保留真正失败的上游，媒体回退成功时不阻塞其它项。插件超时可能是上游慢，也可能只是本项的数据，与来源不可用走同一个判断。
 func sourceFailure(ctx context.Context, id string, err error) error {
 	a := currentAttempt(ctx)
-	if a == nil || !curation.IsSourceUnavailable(err) {
+	timeout := strings.HasPrefix(id, "plugin:") && errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil
+	if a == nil || !timeout && !curation.IsSourceUnavailable(err) {
 		return err
 	}
 	var pause *sources.QueuePause

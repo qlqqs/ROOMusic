@@ -37,12 +37,30 @@ func (p *Source) call(ctx context.Context, name string, input any, out any) erro
 	return p.callDecoded(ctx, name, input, func(b []byte) bool { return strict(b, out) })
 }
 
+// callDecoded 调用插件函数。来源恢复与否看整次调用：有结果或明确没有匹配，并且真的向上游请求成功过才算。
+// 上游返回 200、插件却要求稍后再试时不算，等待时间照常加长。
 func (p *Source) callDecoded(ctx context.Context, name string, input any, decode func([]byte) bool) error {
+	b, err := json.Marshal(input)
+	if err != nil {
+		return err
+	}
+	answered, err := p.invoke(ctx, name, b, decode)
+	if answered {
+		sources.QueueRecovered(ctx, "plugin:"+p.Manifest.ID, func(ctx context.Context) bool {
+			answered, _ := p.invoke(ctx, name, b, func([]byte) bool { return true })
+			return answered
+		})
+	}
+	return err
+}
+
+// invoke 执行一次调用。answered 表示调用得出了结果，并且这次真的向上游请求成功过。
+func (p *Source) invoke(ctx context.Context, name string, input []byte, decode func([]byte) bool) (answered bool, err error) {
 	s := p.store
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if !p.current() {
-		return sources.ErrNotFound
+		return false, sources.ErrNotFound
 	}
 	var loadErr error
 	load := func(ctx context.Context) ([]byte, error) {
@@ -53,39 +71,38 @@ func (p *Source) callDecoded(ctx context.Context, name string, input any, decode
 		wasm, loadErr = p.verified(ctx)
 		return wasm, loadErr
 	}
-	b, err := json.Marshal(input)
-	if err != nil {
-		return err
-	}
-	r, err := s.engine.Call(ctx, p.Manifest.ID, load, name, b, p.fetch)
+	tracked, upstreamAnswered := sources.TrackOutbound(ctx)
+	r, err := s.engine.Call(tracked, p.Manifest.ID, load, name, input, p.fetch)
 	if errors.Is(loadErr, ErrInvalid) {
-		return sources.ErrNotFound
+		return false, sources.ErrNotFound
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return err
+		return false, err
 	}
 	if loadErr != nil {
-		return loadErr
+		return false, loadErr
 	}
 	if err == nil {
+		// 只用缓存得出的结果说明不了上游现在怎样；没有声明上游的插件只看调用本身。
+		answered = upstreamAnswered() || len(p.Manifest.Upstreams) == 0
 		switch r.Code {
 		case 0:
 			if decode(r.Output) {
-				return nil
+				return answered, nil
 			}
 		case 1:
 			if name == string(sources.FileIDLookup) {
-				return errNoFileIDMatch
+				return answered, errNoFileIDMatch
 			}
-			return sources.ErrNotFound
+			return answered, sources.ErrNotFound
 		case 2:
-			return sources.ErrTryLater
+			return false, sources.ErrTryLater
 		}
 	}
-	return p.invalid(ctx, name)
+	return false, p.invalid(ctx, name)
 }
 
 func (p *Source) invalid(ctx context.Context, name string) error {
