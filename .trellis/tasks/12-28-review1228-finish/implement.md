@@ -2,7 +2,7 @@
 
 通用约定见父任务的 `agent-guide.md`。
 
-依赖：等“识别”“调度”合入集成分支后开始。“识别”改同一份识别合同，“调度”也改 `curation/artist_link.go`。
+依赖：无，与“调度”并行。`curation/artist_link.go` 分函数改，见父任务 `implement.md` 的重叠表；`curation-identification-contracts.md` 第 93 行由主代理合并时改。
 
 ## 顺序
 

@@ -11,7 +11,7 @@
 | 3 | 实现代理，随后测试代理 | 调度 | “识别”合入集成分支后开始 |
 | 4 | 实现代理，随后测试代理 | 看得见（后端） | “调度”“扫描”合入后开始 |
 | 4 | 主代理 | 看得见（前端、管家说明） | 后端接口定下来后并行 |
-| 4 | 实现代理，随后测试代理 | 收尾 | “调度”合入后开始，可与“看得见”并行 |
+| 2 | 实现代理，随后测试代理 | 收尾 | 有空位就开始，与其他任务并行；重叠处见下表 |
 | 5 | 主代理 | 整体核对 | 跨任务用例、门禁、推分支跑 CI |
 
 同时运行的子代理最多 3 个，多的排队。
@@ -23,9 +23,9 @@
 | `curation/program/pass.go`、`program/name_verification.go`、`program/queue_projection.go` | 识别、调度 | 调度等识别合入 |
 | `curation/unlisted.go`、`curation/redo_stages.go` | 扫描、模型、看得见 | 扫描先合入；模型只改修正范围的剩余数 |
 | `curation/work_states.go`、`stewardtools/verification.go`、`curation/release_merge*.go` | 模型、调度 | 调度等模型合入 |
-| `curation/artist_link.go` | 调度、收尾 | 收尾等调度合入 |
+| `curation/artist_link.go` | 调度、收尾 | 分函数：调度只改 `applyArtistLink`（登记受影响的发行），收尾只改 `writeArtistLinks` 以后和撤销 |
 | `catalog/ingest/staging.go` | 扫描（38–92 行）、模型（278–320 行） | 不重叠，合并时核对 |
-| `curation-identification-contracts.md` | 识别、调度、收尾 | 按合入次序改 |
+| `curation-identification-contracts.md` | 识别、调度、收尾 | 按合入次序改；收尾要改的第 93 行由主代理合并时改 |
 
 ## 集成分支的起点
 
