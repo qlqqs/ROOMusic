@@ -700,7 +700,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if lifecycle != nil {
 		lifecycleDone = lifecycle.Done()
 	}
-	return &App{curation: curationHandlers, trial: trial, steward: supervisor, mux: mux, handler: web.WithAPIBuildHeader(httpserver.Middleware(logger, mux)), library: libraryService,
+	return &App{curation: curationHandlers, trial: trial, steward: supervisor, mux: mux, handler: web.WithAPIBuildHeader(httpserver.Compress(httpserver.Middleware(logger, mux))), library: libraryService,
 		catalogDone: catalogDone, catalogOrderDone: catalogOrderDone, lifecycleDone: lifecycleDone,
 		analysisDone: analysisDone, redoDone: redoDone, tagDone: tagDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, recommendationDone: recommendationDone, zonesDone: zonesDone}, nil
 }

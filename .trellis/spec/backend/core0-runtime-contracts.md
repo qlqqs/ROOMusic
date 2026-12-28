@@ -103,6 +103,7 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
 | 曲目原文件音频 200/206/HEAD | `private, no-store` | 已验证媒体类型、强 ETag、`nosniff`，无 `Last-Modified`；先鉴权与核对来源 |
 | 封面带匹配的 `If-None-Match` | `private, no-cache` | `304`，同一个 `ETag`，没有响应体，不读文件 |
 
+- 响应压缩只改变传输编码，不改变上表的缓存头，规则见下文“响应压缩”。
 - 请求路径先经 `path.Clean`，再判断是否在 `assets/` 下：`/assets/../licenses/x.txt` 清理后不在 `assets/` 里，不会因为字面上带着
   `assets/` 就被长期缓存。
 - `immutable` 只能给带哈希的文件。`cmd/roomusic` 的测试断言内嵌 `assets/` 下每个文件名都含哈希段；给名字固定的文件加
@@ -117,9 +118,22 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
   [ADR 0004](../../../docs/architecture/adr/0004-media-delivery.md)另行约束。
 - 浏览器端的缓存行为（重新验证、退出后的封面）由响应头合同与集成测试保证；Playwright 跑在 `vite preview` 上，不经过 Go 服务。
 
+### 响应压缩
+
+- `httpserver.Compress`（`compress.go`）包在 `Middleware` 外层，对完整应用的全部路由生效；启动处理器与数据库不可用时的降级处理器不包。
+- 同时满足才按 gzip（级别 5）传输：`Accept-Encoding` 列出 `gzip` 且 q 不为 0；不是 HEAD，不带 `Range`；状态为 200；没有 `Content-Encoding`、`Content-Range`；
+  类型在白名单（JSON、XML、HTML、CSS、JavaScript、纯文本、SVG、`application/manifest+json`，忽略参数）；长度不小于 1 KiB，长度未知时攒到 1 KiB 再决定，处理函数先调用 `Flush` 时直接开始压缩。
+- 白名单类型的响应不论是否压缩都带 `Vary: Accept-Encoding`。压缩时去掉 `Content-Length` 与 `Accept-Ranges`，强 `ETag` 改为 `W/"…"`；`IfNoneMatchHits` 本来就是弱比较。
+- `Flush` 先刷 gzip 再刷下层，客户端能立即解出已写部分。处理函数 panic 时不写 gzip 结尾，客户端按中断处理。
+- `compress.go` 的 `uncompressedRoutes` 登记永不压缩的路由：播放事件流、管家对话的流式接口、播放区与 Sonos、UPnP 的流、`/rest/` 的 `stream`、`download`、`getCoverArt`、封面、备份下载。
+  它们的类型本来就不在白名单里，这一层防止以后改了类型。新增事件流、音频、图片或文件下载路由时一并登记。HLS 列表由处理函数自己 gzip。
+- `assets/` 下白名单类型且不小于 1 KiB 的文件在 `Frontend()` 启动时用最高级别压好放进内存，接受 gzip 且不带 `Range` 的请求直接得到压缩内容，带准确的 `Content-Length`。
+  入口页不预压缩，与其他文本响应一样由 `Compress` 处理。
+
 ### 数据库与迁移
 
 - PostgreSQL 是 Core 0 唯一业务权威，连接实现为 `database/sql + pgx/v5`。
+- 连接池最多 32 个连接，空闲上限同为 32；空闲满 5 分钟或存在满 30 分钟的连接关闭。取值写在启动日志“数据库连接池已就绪”里。
 - 启动迁移由 `backend/internal/platform/postgres`（`migrate.go`）负责：嵌入的
   `backend/migrations/*.sql` 必须从版本 1 连续排序，原始字节使用 lowercase
   SHA-256；执行器在一个事务中持有 `pg_advisory_xact_lock(0x524f4f4d55534943)`，
@@ -161,7 +175,7 @@ CI 作业与隔离规则见[部署环境与 CI 合同](./ci-quality-gates.md#ci-
 | `method` | HTTP 方法 |
 | `route_template` | ServeMux 注册的路由模板；未匹配或落入 `/api` 兜底时为 `<unmatched>` |
 | `status` | 最终状态码；隐式响应默认为 200 |
-| `response_bytes` | 实际写入字节数 |
+| `response_bytes` | 处理函数写出的字节数，即 gzip 压缩前的大小；直接返回预压缩的 `assets/` 文件时为压缩后的大小 |
 | `duration_ms` | 非负耗时（毫秒） |
 | `actor_id` | 可选稳定用户 ID，仅认证成功时出现 |
 
@@ -193,6 +207,7 @@ Authorization/session token、密码、数据库 URL、完整 NAS 路径或音�
 | 已注册的 `/api/` 路径使用未注册方法 | `405 method_not_allowed`，`Allow` 头列出该路径注册的方法（注册 `GET` 时含 `HEAD`） |
 | 启动阶段（已监听，数据库启动、恢复、迁移或装配未完成） | `/healthz` 200；`/readyz` 503 `{"status":"not_ready","phase":…}`；`/api` 请求 `503 database_unavailable` 并带 `Retry-After: 5`；其他路径 503 内联中英说明页（5 秒自动刷新）。详见[部署环境合同](./deployment-environment-contracts.md)“先监听后迁移” |
 | 启动时数据库不可用（降级 handler） | 所有 `/api` 请求返回 `503 database_unavailable`；`/healthz`、`/readyz` 与前端页面照常 |
+| 不接受 gzip（没有该请求头、`gzip;q=0`）、HEAD 或带 `Range` | 返回原文，白名单类型仍带 `Vary: Accept-Encoding` |
 | 前端非 2xx 或 malformed JSON | `ApiRequestError` 安全回退并保留 request ID |
 
 ## 5. 正确、基准与错误案例

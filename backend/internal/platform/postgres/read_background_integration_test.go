@@ -174,11 +174,12 @@ func TestPostgreSQLReadBackgroundConnectionPool(t *testing.T) {
 	var config struct {
 		MaxOpen  int    `json:"max_open"`
 		MaxIdle  int    `json:"max_idle"`
+		IdleTime int64  `json:"idle_time"`
 		Lifetime int64  `json:"lifetime"`
 		ExecMode string `json:"exec_mode"`
 	}
-	if err := json.Unmarshal(log.Bytes(), &config); err != nil || config.MaxOpen != 32 || config.MaxIdle != 8 ||
-		time.Duration(config.Lifetime) != 30*time.Minute || config.ExecMode != pgx.QueryExecModeDescribeExec.String() {
+	if err := json.Unmarshal(log.Bytes(), &config); err != nil || config.MaxOpen != 32 || config.MaxIdle != 32 ||
+		time.Duration(config.IdleTime) != 5*time.Minute || time.Duration(config.Lifetime) != 30*time.Minute || config.ExecMode != pgx.QueryExecModeDescribeExec.String() {
 		t.Fatalf("连接池启动参数不符：%s，%v", log.String(), err)
 	}
 	if got := pool.Stats().MaxOpenConnections; got != 32 {
@@ -207,7 +208,7 @@ func TestPostgreSQLReadBackgroundConnectionPool(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if stats := pool.Stats(); stats.Idle != 8 || stats.MaxIdleClosed != 2 {
+	if stats := pool.Stats(); stats.Idle != 10 || stats.MaxIdleClosed != 0 {
 		t.Fatalf("归还十条连接后的池状态 %+v", stats)
 	}
 }

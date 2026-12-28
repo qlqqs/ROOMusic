@@ -71,6 +71,7 @@ func runServer() int {
 	startedAt := time.Now()
 	diagnosticLogs := diagnostics.NewLogRing()
 	logger := processLogger(diagnosticLogs, os.Stdout)
+	configureMemoryLimit(logger)
 	build := buildinfo.Current()
 	version := build.Version
 	if version == "" {
