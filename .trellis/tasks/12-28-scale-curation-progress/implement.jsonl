@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/curation-admin-contracts.md", "reason": "整理进度、后台队列与管理页的合同"}
+{"file": ".trellis/spec/backend/curation-match-results-contracts.md", "reason": "未匹配、冲突列表的分页、筛选与总数"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "整理工作状态与队列的总合同"}
+{"file": ".trellis/spec/backend/sources-contracts.md", "reason": "外部来源请求与文件缓存"}
+{"file": ".trellis/spec/backend/database-migration-guidelines.md", "reason": "迁移、回退 SQL 与大表索引规则"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "查询与事务规则"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

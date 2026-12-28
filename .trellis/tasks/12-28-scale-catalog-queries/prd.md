@@ -1,0 +1,51 @@
+# 目录查询收窄
+
+父任务：`.trellis/tasks/12-28-scale-200k`（目标、口径和约束见父任务 prd.md 与 agent-guide.md）。
+
+## 目标
+
+20 万张专辑时，概览统计、扫描状态、歌曲页总数不再每次整库计数；Subsonic 旧版取歌词不再为常见歌名算全部命中；大作曲家页不再把参与集算两遍。结果不变。
+
+## 依赖
+
+在 `12-28-scale-browse-cache` 合入集成分支之后开工，复用它的“按修订号缓存、后台重建、请求最多等 1 s”的通用缓存（R1），不另写一份。
+
+## 现状（快照 0197dae7，路径省略 `backend/internal/catalog/`）
+
+- `stats.go:23-55` `ReadCatalogStats`：物化 240 万在场曲目，再与有效署名（估 500 万行以上）两次哈希连接，最后 `count(DISTINCT)`；估 5–10 s，可能落盘。`httpapi/catalog_stats.go:12-32` 写死 `no-store`，没有缓存。概览页每次打开、诊断页都调用。
+- `stats.go:57-61` `PresentTrackCount`：Subsonic `getScanStatus`（`subsonic/httpapi/library.go:52-67`）不在扫描时每次 `count(*)` 240 万曲目。
+- `library_tracks.go:77-79`：歌曲页不带筛选词时每页 `SELECT count(*) FROM tracks WHERE source_status='present'`。
+- `lyrics.go:33-90`：Subsonic `getLyrics(artist,title)` 用包含匹配求出全部命中、排序、拉回 Go，再每 50 首补一次摘要直到找到完全相等的那首；`Intro`、`Track 1` 这类歌名每次 1–5 s。
+- `artists_collections.go:13-112`：艺人页专辑列表的计数（`count(*) FROM selected`）和取页各执行一遍完整的 `artistAlbumsSQL` 前缀；大作曲家每次各 0.3–0.5 s。
+
+## 要求
+
+### R1 计数按修订号缓存
+
+- `ReadCatalogStats`、`PresentTrackCount`（扫描状态用）、歌曲页无筛选词的总数，按对应修订号（统计用 `catalog+indexes`，曲目数用 `catalog`）缓存，沿用 browse-cache 的通用缓存规则（后台重建、请求最多等 1 s、重建间隔下限）。
+- 概览统计接口的 `Cache-Control: no-store` 保留（浏览器不缓存，服务端缓存）。
+
+### R2 旧版取歌词先查完全相等
+
+- 先只取原值相同、去标点相同两层（走现有 `md5(normalized_value)` 一类的精确索引，`field='track_title'`）的命中，在 Go 里按现有规则比对艺人；两层都没有命中时退回现有的包含匹配路径。返回结果与现在一致（包括规范化差异下的边界情况，以退回路径兜住）。
+
+### R3 艺人页专辑列表一次取页带总数
+
+- 计数与取页合成一条语句（取页加 `count(*) OVER ()`），页越过末尾时再单独计数一次。返回内容、顺序、总数不变。
+
+## 核实中否掉或暂缓的项
+
+- 歌曲页按艺人排序的“缺投影”分支（`library_tracks.go:141-151`）：这一路还包含本来就没有首位艺人的曲目，不能在投影发布后跳过；要省掉反连接需要在投影里新增排序列，暂缓。
+- 歌曲页“随机播放全部”（`library_tracks.go:44-66`）：低频手动操作，2–4 s 可接受；均匀抽样又不扫全表的写法不简单，暂缓。
+
+## 验收
+
+- 单测：R1 缓存命中、修订号变化后重建、并发只算一次。
+- 集成：R2——常见歌名、完全相等、只差标点、只差大小写、艺人不符、没有命中各情况与改前结果一致；R3——作曲家与普通艺人、各参与类型、越过末页，与改前一致。
+- 规范：`catalog-rest-contracts.md`、`subsonic-endpoints-contracts.md`、`lyrics-contracts.md` 中对应读法的描述。
+
+## 规划决定
+
+- 路线：父任务 D7，用户授权主代理自定。选定者：主代理。
+- 选定结果：按 R1–R3 实施，两项暂缓。
+- 理由：都只改读法，结果不变；暂缓项投入大、收益低。

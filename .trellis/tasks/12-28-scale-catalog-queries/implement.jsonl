@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/catalog-rest-contracts.md", "reason": "概览统计、歌曲页、艺人专辑列表的读法"}
+{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "getScanStatus、getLyrics 的返回合同"}
+{"file": ".trellis/spec/backend/lyrics-contracts.md", "reason": "歌词查找与匹配规则"}
+{"file": ".trellis/spec/backend/search-contracts.md", "reason": "精确层、去标点层与包含匹配的检索层次"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "查询与事务规则"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}
