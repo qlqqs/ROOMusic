@@ -83,3 +83,5 @@
 | `12-28-scale-search-counts` | 歌曲命中按集合判断、计数从命中传播；三个列表带词时有界计数；筛选加入时间排序按探测分两路；稀疏阈值放大（在 browse-cache 之后） |
 | `12-28-scale-platform-runtime` | 按可用内存设 GOMEMLIMIT、接口与静态资源压缩、连接池空闲连接 |
 | `12-28-scale-analysis-queue` | 后台分析候选按大页取、分析写入只在显示时长变化时推进合并修订号、进度省读、波形改外置存储 |
+| `12-28-scale-zones-queue` | 队列摘要按读取修订号复用；客户端保存同一队列不整队替换；只改位置时不重写历史与随机袋 |
+| `12-28-scale-personal-reads` | getStarred2、getPlaylists 一个快照内大批读取；歌单封面只找第一张；播放流只读必要的曲目事实（在 browse-cache 之后） |
