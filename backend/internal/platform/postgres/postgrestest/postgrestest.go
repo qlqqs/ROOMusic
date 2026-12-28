@@ -30,6 +30,7 @@ func BaseURL(t testing.TB) string {
 }
 
 // ScopedURL 返回把 search_path 固定到 schema 的连接 URL。
+// application_name 也设为 schema 名，清理时据此认出属于该 schema 的会话。
 func ScopedURL(databaseURL, schema string) (string, error) {
 	parsed, err := url.Parse(databaseURL)
 	if err != nil {
@@ -37,6 +38,7 @@ func ScopedURL(databaseURL, schema string) (string, error) {
 	}
 	query := parsed.Query()
 	query.Set("search_path", schema)
+	query.Set("application_name", schema)
 	parsed.RawQuery = query.Encode()
 	return parsed.String(), nil
 }
@@ -65,6 +67,11 @@ func NewSchema(t testing.TB, prefix string) string {
 		defer admin.Close()
 		cleanupContext, cleanupCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cleanupCancel()
+		// 上下文取消后 pgx 异步断开连接，数据库端会话可能仍在执行并持锁，直接 DROP 会与它互锁。
+		if _, err := admin.ExecContext(cleanupContext, `SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity
+ WHERE datname=current_database() AND application_name=$1 AND pid<>pg_backend_pid()`, schema); err != nil {
+			t.Errorf("terminate isolated integration schema sessions: %v", err)
+		}
 		if _, err := admin.ExecContext(cleanupContext, `DROP SCHEMA IF EXISTS `+schema+` CASCADE`); err != nil {
 			t.Errorf("drop isolated integration schema: %v", err)
 		}

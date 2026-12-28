@@ -89,11 +89,20 @@ func newConfiguredIntegrationTestApplication(t *testing.T, logger *slog.Logger, 
 		cancelScans()
 		waitContext, cancelWait := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancelWait()
+		if err := application.ShutdownSteward(waitContext); err != nil {
+			t.Errorf("等待管家运行收尾：%v", err)
+		}
+		if err := application.WaitForZones(waitContext); err != nil {
+			t.Errorf("等待播放区退出：%v", err)
+		}
 		if err := application.WaitForScanScheduler(waitContext); err != nil {
 			t.Errorf("等待定时扫描调度器退出：%v", err)
 		}
 		if err := application.WaitForScans(waitContext); err != nil {
 			t.Errorf("wait for scan workers: %v", err)
+		}
+		if err := application.WaitForAnalysis(waitContext); err != nil {
+			t.Errorf("等待音频分析工作者退出：%v", err)
 		}
 		if err := application.WaitForCurationProgram(waitContext); err != nil {
 			t.Errorf("等待整理后台退出：%v", err)
