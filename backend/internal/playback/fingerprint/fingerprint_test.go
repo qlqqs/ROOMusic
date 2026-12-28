@@ -78,7 +78,7 @@ func exited(want int) func(error) bool {
 func fakeFingerprinter(t *testing.T, ffmpeg, fpcalc string) *Fingerprinter {
 	t.Helper()
 	dir := t.TempDir()
-	f := &Fingerprinter{ffmpeg: filepath.Join(dir, "ffmpeg"), fpcalc: filepath.Join(dir, "fpcalc")}
+	f := &Fingerprinter{Timeout: 60 * time.Second, ffmpeg: filepath.Join(dir, "ffmpeg"), fpcalc: filepath.Join(dir, "fpcalc")}
 	for path, script := range map[string]string{f.ffmpeg: ffmpeg, f.fpcalc: fpcalc} {
 		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
 			t.Fatal(err)

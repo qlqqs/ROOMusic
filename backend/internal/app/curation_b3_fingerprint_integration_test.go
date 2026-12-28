@@ -288,7 +288,13 @@ echo '{"duration":12,"fingerprint":"AQAA"}'`))
 			}
 			b3TrackSnapshot(t, app, tracks[i], relative, 12)
 			set(tc.mode)
+			// 只有要等到超时的一首把时限调短，其余保持默认，机器慢时不会误判。
+			limit := tool.Timeout
+			if tc.category == "timeout" {
+				tool.Timeout = time.Second
+			}
 			got, status, err := cache.Fingerprint(t.Context(), tracks[i])
+			tool.Timeout = limit
 			if err != nil || got.Value != "" || status != tc.status {
 				t.Fatalf("指纹 %+v 状态 %v 错误 %v，期望状态 %v", got, status, err, tc.status)
 			}

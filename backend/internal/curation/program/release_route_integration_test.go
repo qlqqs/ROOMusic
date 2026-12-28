@@ -2,13 +2,17 @@ package program
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -16,11 +20,16 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
 
-// linkReviewFinder 的名字查询每次给出完整的一页，failure 用来模拟来源临时出错。
+// linkReviewFinder 的名字查询每次给出完整的一页 search，条码查询给出登记过的同条码版本。
+// failure 用来模拟来源临时出错，failAt 只让第几次查询出错，linkedFailure 只让按编号读原对应出错。
+// merged 登记已被合并的发行组：按旧编号读到的是现用组的内容，编号也是现用的。
 type linkReviewFinder struct {
 	b3MatchFinder
-	failure error
-	queries []curation.ReleaseSearch
+	failure, linkedFailure error
+	failAt                 int
+	queries                []curation.ReleaseSearch
+	merged                 map[string]string
+	groupReads             []string
 }
 
 func (f *linkReviewFinder) SearchReleasePage(_ context.Context, q curation.ReleaseSearch) (curation.ReleasePage, error) {
@@ -29,7 +38,38 @@ func (f *linkReviewFinder) SearchReleasePage(_ context.Context, q curation.Relea
 	if f.failure != nil {
 		return curation.ReleasePage{}, f.failure
 	}
-	return curation.ReleasePage{Items: f.search, PageInfo: curation.PageInfo{Complete: true}}, nil
+	if f.searches == f.failAt {
+		return curation.ReleasePage{}, sources.ErrInvalidResponse
+	}
+	items := f.search
+	if len(q.Barcodes) > 0 {
+		items = nil
+		for _, r := range f.releases {
+			if slices.Contains(q.Barcodes, r.Barcode) {
+				items = append(items, r)
+			}
+		}
+	}
+	return curation.ReleasePage{Items: items, PageInfo: curation.PageInfo{Complete: true}}, nil
+}
+
+func (f *linkReviewFinder) ReleaseByID(ctx context.Context, id string) (sources.Release, error) {
+	r, err := f.b3MatchFinder.ReleaseByID(ctx, id)
+	if f.linkedFailure != nil {
+		return sources.Release{}, f.linkedFailure
+	}
+	return r, err
+}
+
+func (f *linkReviewFinder) ReleaseGroupDetails(ctx context.Context, id string) (curation.ReleaseGroupDetails, error) {
+	f.groupReads = append(f.groupReads, id)
+	if f.linkedFailure != nil {
+		return curation.ReleaseGroupDetails{}, f.linkedFailure
+	}
+	if current := f.merged[id]; current != "" {
+		id = current
+	}
+	return f.b3MatchFinder.ReleaseGroupDetails(ctx, id)
 }
 
 type linkReviewFixture struct {
@@ -53,13 +93,30 @@ func newLinkReviewFixture(t *testing.T, count int) *linkReviewFixture {
 	requirePendingRefreshOK(t, testsupport.SetArtistProjectionVersionCurrent(ctx, f.db))
 	_, err := f.writer.SetSettings(ctx, f.adminID, true)
 	requirePendingRefreshOK(t, err)
+	f.addAlbum(t, count)
+	return f
+}
+
+// next 在同一个库里换一张新专辑接着测，来源的登记和计数从头开始；前一张不再在库，它的工作状态、结论和对应都清掉。
+func (f *linkReviewFixture) next(t *testing.T, count int) {
+	t.Helper()
+	f.exec(t, `UPDATE tracks SET source_status='missing'`)
+	f.exec(t, `DELETE FROM curation_work_states`)
+	f.exec(t, `DELETE FROM curation_release_match_results`)
+	f.exec(t, `DELETE FROM external_links`)
+	f.finder, f.seen = &linkReviewFinder{}, nil
+	f.finder.releases = map[string]sources.Release{}
+	f.addAlbum(t, count)
+}
+
+func (f *linkReviewFixture) addAlbum(t *testing.T, count int) {
+	t.Helper()
 	f.id, _ = f.release(t, "合成专辑", "乐队")
 	f.addTracks(t, 3, count)
 	f.exec(t, `UPDATE releases SET curation_confirmed=true WHERE id=$1`, f.id)
 	f.refreshLayers(t, f.id)
 	f.loadTracks(t)
 	f.newWorker()
-	return f
 }
 
 func (f *linkReviewFixture) newWorker() {
@@ -123,6 +180,48 @@ func (f *linkReviewFixture) link(t *testing.T, r sources.Release, provider, conf
 		Key: uuid.New(), Source: curation.Source{Kind: "source", Provider: provider, Basis: "合成对应"}, ConfirmedBy: confirmedBy, Links: links})
 	requirePendingRefreshOK(t, err)
 	return out.OperationID
+}
+
+// linkGroup 直接写一条只到发行组的对应；viaHint 表示靠模型线索查到。
+func (f *linkReviewFixture) linkGroup(t *testing.T, group, provider, confirmedBy string, viaHint bool) string {
+	t.Helper()
+	method, source := "search", curation.Source{Kind: "source", Provider: provider, Basis: "合成组级对应"}
+	if viaHint {
+		method, source = "model", curation.Source{Kind: "model", Provider: provider, Basis: "按合成线索查证"}
+	}
+	out, err := f.writer.ApplyLinks(t.Context(), curation.LinkRequest{ReleaseID: f.id, ExternalSource: "musicbrainz", Method: method, Confidence: "certain",
+		Key: uuid.New(), Source: source, ConfirmedBy: confirmedBy, Links: []curation.LinkIntent{{ObjectType: "release_group_match", ObjectID: f.id, ExternalID: group}},
+		RequireAll: provider == "steward", CheckEvidence: func(context.Context, *sql.Tx) error { return nil }})
+	requirePendingRefreshOK(t, err)
+	return out.OperationID
+}
+
+// merge 相当于 MusicBrainz 把发行组 from 并入 to：来源只给现用编号，本地登记的仍是 from。
+func (f *linkReviewFixture) merge(from, to string) {
+	f.finder.merged = map[string]string{from: to}
+	for id, r := range f.finder.releases {
+		if r.Group.ID == from {
+			r.Group.ID = to
+			f.finder.releases[id] = r
+		}
+	}
+}
+
+// watchStatuses 记下工作状态经过的每个取值，包括一轮之内的中间状态。
+func (f *linkReviewFixture) watchStatuses(t *testing.T) func() []string {
+	t.Helper()
+	f.exec(t, `CREATE TABLE IF NOT EXISTS synthetic_status_log(id bigserial PRIMARY KEY,status text NOT NULL)`)
+	f.exec(t, `TRUNCATE synthetic_status_log`)
+	f.exec(t, `CREATE OR REPLACE FUNCTION synthetic_log_status() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO synthetic_status_log(status) VALUES(NEW.status); RETURN NULL; END $$`)
+	f.exec(t, `CREATE OR REPLACE TRIGGER synthetic_log_status AFTER UPDATE ON curation_work_states FOR EACH ROW WHEN (NEW.subject='release') EXECUTE FUNCTION synthetic_log_status()`)
+	return func() []string {
+		t.Helper()
+		var raw []byte
+		requirePendingRefreshOK(t, f.db.QueryRowContext(t.Context(), `SELECT coalesce(jsonb_agg(status ORDER BY id),'[]') FROM synthetic_status_log`).Scan(&raw))
+		var statuses []string
+		requirePendingRefreshOK(t, json.Unmarshal(raw, &statuses))
+		return statuses
+	}
 }
 
 // settle 登记对应已处理完的工作状态和来源结论。
@@ -189,6 +288,18 @@ func (f *linkReviewFixture) requireLinked(t *testing.T, r sources.Release) {
 	f.count(t, 1, `SELECT count(*) FROM curation_work_states s JOIN curation_release_match_results m ON m.release_id=s.target_id AND m.source='musicbrainz'
 		WHERE s.subject='release' AND s.target_id=$1 AND s.status='matched' AND NOT s.needs_work AND s.match_rule_version=$2
 		AND m.status='matched' AND m.conflicts='{}' AND m.candidates='[]'`, f.id, MatchRuleVersion)
+	f.requireConflictList(t, 0)
+}
+
+// requireGroupLinked 要求专辑已匹配，只对应到发行组 group。
+func (f *linkReviewFixture) requireGroupLinked(t *testing.T, group string) {
+	t.Helper()
+	if e := f.evidence(t); e.ExternalID != "" || e.ReleaseGroupMatchID != group {
+		t.Fatalf("对应到发行 %q、发行组 %q，期望只对应到发行组 %q；经过的状态 %v", e.ExternalID, e.ReleaseGroupMatchID, group, f.seen)
+	}
+	f.count(t, 1, `SELECT count(*) FROM curation_work_states s JOIN curation_release_match_results m ON m.release_id=s.target_id AND m.source='musicbrainz'
+		WHERE s.subject='release' AND s.target_id=$1 AND s.status='matched' AND NOT s.needs_work AND s.match_rule_version=$2
+		AND m.status='matched' AND m.conflicts='{}'`, f.id, MatchRuleVersion)
 	f.requireConflictList(t, 0)
 }
 
@@ -580,5 +691,390 @@ func TestPostgreSQLPlaceholderIdentifiersAreIgnored(t *testing.T) {
 	f.refreshLayers(t, f.id)
 	if e := f.evidence(t); !slices.Equal(e.Barcodes, []string{"4006381333931"}) || e.CatalogNumber != "NONE-001" || e.Label != "None Records" {
 		t.Errorf("真实编号不应被当作占位写法：条码 %q，目录号 %q，厂牌 %q", e.Barcodes, e.CatalogNumber, e.Label)
+	}
+}
+
+// 换版夹具的四种触发方式；补上条码的一种在旧对应登记之后才写条码。
+const (
+	triggerRequery = "全部重新查询"
+	triggerRecheck = "手动复核"
+	triggerDue     = "到期复核"
+	triggerClues   = "版本线索变化"
+)
+
+// mergedEdition 换一张登记着发行组 linked 的专辑（版本存疑的发行对应，或只到发行组），
+// 来源里另有一个组内的确切版本 edition，它的现用组是 found。返回后已按 trigger 排好队。
+func (f *linkReviewFixture) mergedEdition(t *testing.T, trigger string, releaseLevel bool, linked, found string) (old, edition sources.Release, owner string) {
+	t.Helper()
+	const barcode = "4006381333931"
+	f.next(t, 6)
+	old, edition = f.edition(6, linked), f.edition(6, found)
+	edition.Barcode = barcode
+	f.finder.releases[edition.ID] = edition
+	setBarcode := func() {
+		f.exec(t, `UPDATE releases SET barcode=$2 WHERE id=$1`, f.id, barcode)
+		f.refreshLayers(t, f.id)
+	}
+	if trigger != triggerClues {
+		setBarcode()
+	}
+	result := curation.ReleaseMatchResult{AcceptedDifferences: []string{"barcode_mismatch"}}
+	if releaseLevel {
+		owner = f.link(t, old, "musicbrainz", "")
+	} else {
+		owner = f.linkGroup(t, linked, "musicbrainz", "", false)
+		result = curation.ReleaseMatchResult{MultipleEditions: true}
+	}
+	f.settle(t, "matched", MatchRuleVersion, result)
+	f.count(t, 1, `SELECT count(*) FROM curation_edition_matches WHERE release_id=$1 AND operation_id=$2 AND (level='release_group' OR version_uncertain)`, f.id, owner)
+	switch trigger {
+	case triggerRequery:
+		queueRequeryForTest(t, f.pendingRefreshFixture, apicontract.RequeryAll, f.now, 1)
+	case triggerRecheck:
+		requirePendingRefreshOK(t, f.writer.RecheckUnlisted(t.Context(), f.id))
+	case triggerDue:
+		f.exec(t, `UPDATE curation_work_states SET next_attempt_at=$2 WHERE subject='release' AND target_id=$1`, f.id, f.now.Add(-time.Minute))
+	case triggerClues:
+		setBarcode()
+		tx, err := f.db.BeginTx(t.Context(), nil)
+		requirePendingRefreshOK(t, err)
+		defer tx.Rollback()
+		requirePendingRefreshOK(t, governance.RequeueCorrectionEvidence(t.Context(), tx, f.id, true))
+		requirePendingRefreshOK(t, tx.Commit())
+	}
+	// 排队时刻取自数据库，程序时钟要走到它之后。
+	f.now = f.now.Add(time.Minute)
+	return old, edition, owner
+}
+
+// linkedReads 是为了判断同组读了几次原对应。
+func (f *linkReviewFixture) linkedReads(old sources.Release, linked string) int {
+	reads := 0
+	for _, id := range slices.Concat(f.finder.releaseReads, f.finder.groupReads) {
+		if id == old.ID || id == linked {
+			reads++
+		}
+	}
+	return reads
+}
+
+// 登记的组被 MusicBrainz 合并后，认到现用组里的确切版本照样换过去；候选真在另一个组时不换。原对应最多多读一次，编号相同时不读。
+func TestPostgreSQLEditionReviewFollowsMergedGroup(t *testing.T) {
+	f := newLinkReviewFixture(t, 6)
+	for _, tc := range []struct {
+		trigger      string
+		releaseLevel bool
+	}{
+		{triggerRequery, true}, {triggerRequery, false},
+		{triggerRecheck, true}, {triggerRecheck, false},
+		{triggerDue, false},
+		{triggerClues, false},
+	} {
+		level := map[bool]string{true: "版本存疑", false: "只到发行组"}[tc.releaseLevel]
+		for _, group := range []string{"组已合并", "没有合并", "另一个组"} {
+			t.Run(tc.trigger+"/"+level+"/"+group, func(t *testing.T) {
+				linked, found, wantReads := uuid.New(), uuid.New(), 1
+				if group == "没有合并" {
+					found, wantReads = linked, 0
+				}
+				old, edition, owner := f.mergedEdition(t, tc.trigger, tc.releaseLevel, linked, found)
+				switch group {
+				case "组已合并":
+					f.merge(linked, found)
+				case "另一个组":
+					// 原来的组也合并过，但并入的不是候选所在的组。
+					f.merge(linked, uuid.New())
+				}
+				f.round(t)
+				if reads := f.linkedReads(old, linked); reads != wantReads {
+					t.Errorf("读了 %d 次原对应，期望 %d：发行 %v，发行组 %v", reads, wantReads, f.finder.releaseReads, f.finder.groupReads)
+				}
+				if group != "另一个组" {
+					f.requireLinked(t, edition)
+					f.count(t, 1, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, owner)
+					f.count(t, 0, `SELECT count(*) FROM external_links WHERE operation_id=$1`, owner)
+					return
+				}
+				e := f.evidence(t)
+				if tc.releaseLevel && e.ExternalID != old.ID || !tc.releaseLevel && (e.ExternalID != "" || e.ReleaseGroupMatchID != linked) {
+					t.Fatalf("应保留旧对应，实际发行 %q、发行组 %q", e.ExternalID, e.ReleaseGroupMatchID)
+				}
+				f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, owner)
+				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND status='matched' AND NOT needs_work`, f.id)
+				disagrees := 0
+				if tc.trigger == triggerRequery {
+					disagrees = 1
+				}
+				f.count(t, disagrees, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND reason='requery_disagrees'`, f.id)
+				f.requireConflictList(t, disagrees)
+			})
+		}
+	}
+}
+
+// 没有条码时版本线索变化按名字重新识别，认到现用组里的唯一版本也要换过去。
+func TestPostgreSQLVersionCluesByNameFollowMergedGroup(t *testing.T) {
+	linked, found := uuid.New(), uuid.New()
+	f := newLinkReviewFixture(t, 6)
+	old, edition, owner := f.mergedEdition(t, triggerClues, false, linked, found)
+	f.exec(t, `UPDATE releases SET barcode=NULL WHERE id=$1`, f.id)
+	f.refreshLayers(t, f.id)
+	f.merge(linked, found)
+	f.finder.search = []sources.Release{edition}
+	f.round(t)
+	f.requireLinked(t, edition)
+	f.count(t, 1, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, owner)
+	if reads := f.linkedReads(old, linked); reads != 1 {
+		t.Errorf("读了 %d 次原对应，期望一次", reads)
+	}
+}
+
+// 读现用的组时来源出错：不落结论，旧对应留着，来源恢复后换过去。
+func TestPostgreSQLMergedGroupReadFailureRetries(t *testing.T) {
+	f := newLinkReviewFixture(t, 6)
+	for _, tc := range []struct {
+		trigger      string
+		releaseLevel bool
+	}{{triggerRequery, true}, {triggerRequery, false}, {triggerRecheck, true}, {triggerRecheck, false}, {triggerClues, false}} {
+		t.Run(fmt.Sprintf("%s/发行对应=%t", tc.trigger, tc.releaseLevel), func(t *testing.T) {
+			linked, found := uuid.New(), uuid.New()
+			old, edition, owner := f.mergedEdition(t, tc.trigger, tc.releaseLevel, linked, found)
+			f.merge(linked, found)
+			f.finder.linkedFailure = sources.ErrInvalidResponse
+			if status := f.round(t); status != "try_later" {
+				t.Fatalf("来源出错应稍后重试，状态 %s", status)
+			}
+			if e := f.evidence(t); tc.releaseLevel && e.ExternalID != old.ID || !tc.releaseLevel && e.ReleaseGroupMatchID != linked {
+				t.Fatalf("没有结果前应保留旧对应，实际发行 %q、发行组 %q", e.ExternalID, e.ReleaseGroupMatchID)
+			}
+			f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, owner)
+			f.count(t, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND status='matched' AND coalesce(reason,'')='' AND match_operation_id=$2 AND checked_at<$3`,
+				f.id, owner, f.now.Add(-time.Hour))
+			f.requireConflictList(t, 0)
+			f.finder.linkedFailure = nil
+			f.now = f.now.Add(time.Hour)
+			f.round(t)
+			f.requireLinked(t, edition)
+		})
+	}
+}
+
+// 只对应到发行组的专辑，文件重写后先带着原对应识别：程序写的跟着组合并走或换到新的专辑，别人选定的不再查询。
+func TestPostgreSQLGroupLinkSurvivesFileChange(t *testing.T) {
+	f := newLinkReviewFixture(t, 6)
+	const (
+		same, exact, other, nothing = "只认到同组", "认到组内确切版本", "认到另一个组", "没认到"
+		program, hint               = "程序", "模型线索"
+	)
+	for _, tc := range []struct {
+		owner, found string
+		merged       bool
+	}{
+		{program, same, true},
+		{program, exact, true},
+		{program, same, false},
+		{program, other, true},
+		{program, other, false},
+		{program, nothing, true},
+		{hint, nothing, true},
+		{hint, other, false},
+		{"人工", nothing, true},
+		{"管家", nothing, true},
+	} {
+		t.Run(fmt.Sprintf("%s/%s/合并=%t", tc.owner, tc.found, tc.merged), func(t *testing.T) {
+			f.next(t, 6)
+			linked := uuid.New()
+			current := linked
+			first, second := f.edition(6, linked), f.edition(6, linked)
+			var operation string
+			switch tc.owner {
+			case program:
+				operation = f.linkGroup(t, linked, "musicbrainz", "", false)
+			case hint:
+				operation = f.linkGroup(t, linked, "synthetic", "", true)
+			case "人工":
+				operation = f.linkGroup(t, linked, "musicbrainz", f.adminID, false)
+			case "管家":
+				operation = f.linkGroup(t, linked, "steward", f.adminID, false)
+			}
+			f.settle(t, "matched", MatchRuleVersion, curation.ReleaseMatchResult{MultipleEditions: true, FoundViaHint: tc.owner == hint})
+			if tc.merged {
+				current = uuid.New()
+				f.merge(linked, current)
+				first, second = f.finder.releases[first.ID], f.finder.releases[second.ID]
+			}
+			switch tc.found {
+			case same:
+				f.finder.search = []sources.Release{first, second}
+			case exact:
+				f.finder.search = []sources.Release{first}
+			case other:
+				first = f.edition(6, uuid.New())
+				f.finder.search = []sources.Release{first}
+			}
+			statuses := f.watchStatuses(t)
+			f.changeFiles(t)
+			f.rounds(t, 3)
+			if tc.owner != program {
+				f.requireGroupLinked(t, linked)
+				if f.finder.searches != 0 || len(f.finder.releaseReads)+len(f.finder.groupReads) != 0 {
+					t.Fatalf("选定的对应不应查询来源：搜索 %d 次，读发行 %v，读发行组 %v", f.finder.searches, f.finder.releaseReads, f.finder.groupReads)
+				}
+				f.count(t, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND found_via_hint=$2 AND match_operation_id=$3`, f.id, tc.owner == hint, operation)
+				f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, operation)
+			} else if tc.found == nothing {
+				if got := f.evidence(t).ReleaseGroupMatchID; got != linked {
+					t.Fatalf("什么都没认到时应保留对应，实际 %q", got)
+				}
+				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND status='unmatched' AND NOT needs_work`, f.id)
+				f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, operation)
+				f.requireConflictList(t, 0)
+				return
+			} else if tc.found == same {
+				f.requireGroupLinked(t, current)
+			} else {
+				f.requireLinked(t, first)
+			}
+			if seen := statuses(); slices.Contains(seen, "unmatched") || slices.Contains(seen, "conflict") {
+				t.Fatalf("途中不应变成未匹配或冲突：%v", seen)
+			}
+		})
+	}
+}
+
+// 旧版本把组已合并的专辑停在未匹配；规则升级重新排队后自己恢复。
+func TestPostgreSQLUpgradeRestoresRevokedGroupLink(t *testing.T) {
+	f := newLinkReviewFixture(t, 6)
+	for _, viaHint := range []bool{false, true} {
+		for _, exact := range []bool{false, true} {
+			t.Run(fmt.Sprintf("模型线索=%t/认到确切版本=%t", viaHint, exact), func(t *testing.T) {
+				f.next(t, 6)
+				linked, current := uuid.New(), uuid.New()
+				first, second := f.edition(6, current), f.edition(6, current)
+				f.merge(linked, current)
+				f.finder.search = []sources.Release{first, second}
+				if exact {
+					f.finder.search = f.finder.search[:1]
+				}
+				provider := "musicbrainz"
+				if viaHint {
+					provider = "synthetic"
+				}
+				f.linkGroup(t, linked, provider, "", viaHint)
+				// 停在未匹配时，来源结论里“靠线索找到”的标记已被覆盖。
+				f.settle(t, "unmatched", MatchRuleVersion-1, curation.ReleaseMatchResult{Reason: "candidates_revoked", Conflicts: []string{"existing_link"},
+					Candidates: jsonValue([]Candidate{releaseCandidate("search", first)})})
+				f.rounds(t, 2)
+				if exact {
+					f.requireLinked(t, first)
+				} else {
+					f.requireGroupLinked(t, current)
+				}
+			})
+		}
+	}
+}
+
+// 放开原对应再认一次时来源出错：下次从第二次识别接着做，结论与一次走完相同，之后不再查询。
+func TestPostgreSQLGroupLinkSecondPassResumes(t *testing.T) {
+	f := newLinkReviewFixture(t, 6)
+	for _, found := range []string{"只认到同组", "认到组内确切版本", "两个组分不出"} {
+		t.Run(found, func(t *testing.T) {
+			run := func(failAt int) (string, []curation.ReleaseSearch) {
+				f.next(t, 6)
+				linked, current := uuid.New(), uuid.New()
+				first, second := f.edition(6, current), f.edition(6, current)
+				if found == "两个组分不出" {
+					second = f.edition(6, uuid.New())
+				}
+				f.linkGroup(t, linked, "musicbrainz", "", false)
+				f.settle(t, "matched", MatchRuleVersion, curation.ReleaseMatchResult{MultipleEditions: true})
+				f.merge(linked, current)
+				f.finder.search = []sources.Release{first, second}
+				if found == "认到组内确切版本" {
+					f.finder.search = f.finder.search[:1]
+				}
+				f.finder.failAt = failAt
+				f.changeFiles(t)
+				if status := f.round(t); failAt > 0 {
+					if status != "try_later" {
+						t.Fatalf("来源出错应稍后重试，状态 %s", status)
+					}
+					f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1 AND result->'retry' ? 'linked'`, f.id)
+				}
+				f.now = f.now.Add(time.Hour)
+				f.rounds(t, 3)
+				var raw string
+				requirePendingRefreshOK(t, f.db.QueryRowContext(t.Context(), `SELECT jsonb_build_object('status',s.status,'needs_work',s.needs_work,'method',s.result->'method','level',s.result->'level','retry',s.result->'retry',
+					'result',m.status,'reason',m.reason,'conflicts',m.conflicts,'multiple',m.multiple_editions,
+					'candidates',(SELECT jsonb_agg(jsonb_build_array(c->'external_id',c->'conflicts') ORDER BY n) FROM jsonb_array_elements(m.candidates) WITH ORDINALITY x(c,n)),
+					'links',(SELECT jsonb_agg(jsonb_build_array(object_type,external_id) ORDER BY object_type) FROM external_links WHERE object_id=s.target_id))::text
+					FROM curation_work_states s JOIN curation_release_match_results m ON m.release_id=s.target_id AND m.source='musicbrainz'
+					WHERE s.subject='release' AND s.target_id=$1`, f.id).Scan(&raw))
+				// 编号每次新建，换成固定的名字再比。
+				return strings.NewReplacer(linked, "登记的组", current, "现用的组", first.ID, "版本一", second.ID, "版本二").Replace(raw), f.finder.queries
+			}
+			want, queries := run(0)
+			key := func(q curation.ReleaseSearch) string { return string(jsonValue(q)) }
+			second := 1 + slices.IndexFunc(queries[1:], func(q curation.ReleaseSearch) bool { return key(q) == key(queries[0]) })
+			if second < 1 {
+				t.Fatalf("没有放开原对应再认一次，用例没有测到：%+v", queries)
+			}
+			got, resumed := run(second + 1)
+			if got != want {
+				t.Fatalf("中途出错后的结论不同：\n一次走完 %s\n接着做   %s", want, got)
+			}
+			if len(resumed) != len(queries)+1 {
+				t.Fatalf("应只多出失败的那一次查询：一次走完 %d 次，接着做 %d 次", len(queries), len(resumed))
+			}
+		})
+	}
+}
+
+// 规则升级时复核靠模型线索建立的组级对应：组里还有合适的版本就原样保留，没有才撤回重新识别，与组有没有合并无关。
+func TestPostgreSQLModelRecheckFollowsMergedGroup(t *testing.T) {
+	f := newLinkReviewFixture(t, 6)
+	for _, merged := range []bool{true, false} {
+		for _, fits := range []bool{true, false} {
+			t.Run(fmt.Sprintf("合并=%t/还有合适的版本=%t", merged, fits), func(t *testing.T) {
+				f.next(t, 6)
+				linked := uuid.New()
+				r := f.edition(6, linked)
+				if !fits {
+					length := int64(300000)
+					for i := range r.Media[0].Tracks {
+						r.Media[0].Tracks[i].LengthMS = &length
+					}
+				}
+				owner := f.linkGroup(t, linked, "synthetic", "", true)
+				f.settle(t, "matched", MatchRuleVersion-1, curation.ReleaseMatchResult{FoundViaHint: true})
+				f.exec(t, `UPDATE curation_work_states SET result=result||'{"method":"model","level":"release_group"}' WHERE subject='release' AND target_id=$1`, f.id)
+				if merged {
+					f.merge(linked, uuid.New())
+				}
+				before := testQueueWorkState(t, f.worker, "release", f.id)
+				f.rounds(t, 2)
+				after := testQueueWorkState(t, f.worker, "release", f.id)
+				if len(f.finder.groupReads) != 1 || f.finder.groupReads[0] != linked {
+					t.Fatalf("应按登记的编号复核一次，实际读发行组 %v", f.finder.groupReads)
+				}
+				if fits {
+					f.requireGroupLinked(t, linked)
+					f.count(t, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND found_via_hint AND match_operation_id=$2`, f.id, owner)
+					f.count(t, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, owner)
+					if after.Generation != before.Generation || matchMethod(after) != "model" || f.finder.searches != 0 {
+						t.Fatalf("复核通过不应重新排队：代次 %d → %d，方法 %q，搜索 %d 次", before.Generation, after.Generation, matchMethod(after), f.finder.searches)
+					}
+					return
+				}
+				if got := f.evidence(t); got.ReleaseGroupMatchID != "" || got.ExternalID != "" {
+					t.Fatalf("应撤回对应，实际发行 %q、发行组 %q", got.ExternalID, got.ReleaseGroupMatchID)
+				}
+				f.count(t, 1, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, owner)
+				if after.Generation <= before.Generation || after.Status != "unmatched" || f.finder.searches == 0 {
+					t.Fatalf("撤回后应重新识别：代次 %d → %d，状态 %s，搜索 %d 次", before.Generation, after.Generation, after.Status, f.finder.searches)
+				}
+			})
+		}
 	}
 }

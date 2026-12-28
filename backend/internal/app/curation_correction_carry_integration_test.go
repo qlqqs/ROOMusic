@@ -71,7 +71,12 @@ func TestPostgreSQLCorrectionStateSurvivesTextChange(t *testing.T) {
 	const unanswered = `,operation_id=NULL,result='[]'`
 	const shelved = `status='shelved',attempts=3,last_error='missing_row'`
 	const retag, merge, addTrack = "原地改标签", "并入新范围", "原地加一首"
-	for _, c := range []struct {
+	// 所有情形共用一个应用，各用自己的上级目录，修正范围互不相连。
+	f := newCurationFixture(t)
+	f.enable(t)
+	app := f.application
+	mustExec(t, app, `UPDATE tracks SET source_status='missing'`)
+	for i, c := range []struct {
 		change, name, set       string
 		projected, verified     string
 		requested, stillAsked   bool // 投影后、复核后是否仍带请求时间
@@ -96,11 +101,9 @@ func TestPostgreSQLCorrectionStateSurvivesTextChange(t *testing.T) {
 		{change: merge, name: "没有答案的全库重做", set: `status='done'` + unanswered + manual, projected: "waiting", verified: "waiting", ready: true, silent: true},
 	} {
 		t.Run(c.change+"/"+c.name, func(t *testing.T) {
-			f := newCurationFixture(t)
-			f.enable(t)
-			app := f.application
-			mustExec(t, app, `UPDATE tracks SET source_status='missing'`)
-			release, track := seedCorrectionRelease(t, app, f.rootID, "合成艺人/合成专辑 甲", "扫描专辑")
+			parent := fmt.Sprintf("合成艺人%02d/", i)
+			release, track := seedCorrectionRelease(t, app, f.rootID, parent+"合成专辑 甲", "扫描专辑")
+			own := []string{release}
 			tagCorrectionAlbum(t, app, track, "同名标签")
 			refreshFixtureLayers(t, app, release)
 			projectCorrections(t, app, release)
@@ -112,10 +115,12 @@ func TestPostgreSQLCorrectionStateSurvivesTextChange(t *testing.T) {
 			case retag:
 				mustExec(t, app, `UPDATE track_observations SET value='改过的标签' WHERE track_id=$1`, track)
 			case addTrack:
-				_, added := seedCorrectionRelease(t, app, f.rootID, "合成艺人/合成专辑 甲", "新增曲目")
+				emptied, added := seedCorrectionRelease(t, app, f.rootID, parent+"合成专辑 甲", "新增曲目")
+				own = append(own, emptied)
 				mustExec(t, app, `UPDATE media SET release_id=$1,position=2 WHERE id=(SELECT medium_id FROM tracks WHERE id=$2)`, release, added)
 			case merge:
-				added, addedTrack := seedCorrectionRelease(t, app, f.rootID, "合成艺人/合成专辑 乙", "扫描专辑")
+				added, addedTrack := seedCorrectionRelease(t, app, f.rootID, parent+"合成专辑 乙", "扫描专辑")
+				own = append(own, added)
 				tagCorrectionAlbum(t, app, addedTrack, "同名标签")
 				refreshFixtureLayers(t, app, added)
 				project = added
@@ -131,18 +136,21 @@ func TestPostgreSQLCorrectionStateSurvivesTextChange(t *testing.T) {
 						programString(t, app, `SELECT json_agg(to_jsonb(s)-'result')::text FROM curation_correction_scopes s WHERE $1=ANY(release_ids)`, release))
 				}
 			}
-			ready := func() []curation.CorrectionClaim {
+			mine := func(members []string) bool {
+				return slices.ContainsFunc(members, func(id string) bool { return slices.Contains(own, id) })
+			}
+			ready := func() int {
 				t.Helper()
 				claims, err := f.writer.ReadyCorrections(t.Context(), time.Now(), nil)
 				requireCurationOK(t, err)
-				return claims
+				return len(slices.DeleteFunc(claims, func(claim curation.CorrectionClaim) bool { return !mine(claim.Releases) }))
 			}
 			version := 0
 			if c.silent {
 				version = curation.FillVerifyVersion
 			}
 			check("投影后", c.projected, c.requested, version)
-			if n := len(ready()); (n == 1) != c.silent {
+			if n := ready(); (n == 1) != c.silent {
 				t.Errorf("投影后可领取 %d 个范围，期望可领取=%t", n, c.silent)
 			}
 			requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
@@ -150,13 +158,13 @@ func TestPostgreSQLCorrectionStateSurvivesTextChange(t *testing.T) {
 			if c.answered {
 				requireCorrectionTitle(t, app, release, "合成专辑 甲")
 			}
-			claims := ready()
-			if (len(claims) == 1) != c.ready {
-				t.Fatalf("复核后可领取 %d 个范围，期望可领取=%t", len(claims), c.ready)
+			if n := ready(); (n == 1) != c.ready {
+				t.Fatalf("复核后可领取 %d 个范围，期望可领取=%t", n, c.ready)
 			}
 			if c.ready {
 				// 请求没有丢：模型真的再答一次，答完请求时间清掉。
-				if asked := answerCorrections(t, f, answerPathAlbum); len(asked) != 1 {
+				asked := slices.DeleteFunc(answerCorrections(t, f, answerPathAlbum), func(members []string) bool { return !mine(members) })
+				if len(asked) != 1 {
 					t.Errorf("应只再问一次，实际 %v", asked)
 				}
 				check("模型答完后", "done", false, curation.FillVerifyVersion)
@@ -348,7 +356,7 @@ func TestPostgreSQLCorrectionArtistScopesSplitOnUpgrade(t *testing.T) {
 	projectCorrections(t, app, all...)
 	b3RequireCount(t, app, len(all), `SELECT count(*) FROM curation_correction_scopes`)
 
-	// 先按单张做完，再把每位艺人的五张改写成旧版的样子：一个范围、一次操作。
+	// 先按单张做完，再把每位艺人的三张改写成旧版的样子：一个范围、一次操作。
 	files := map[string][]string{}
 	fileSource := func(file curation.FillFile) string {
 		return operations.Fingerprint([]any{file.ID, file.Path, file.Cue, file.Tags, file.CueTags})
