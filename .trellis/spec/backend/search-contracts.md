@@ -72,6 +72,8 @@ CATM 会话租约与 CATP 事务写锁均使用 `(命名空间, hashtext(current
 
 最终在短 gate 中校验 build/目标代次、封闭清单、当前对象覆盖和 revision；仅全部满足才原子更新 published 版本/代次、ready 与 epoch。开始构建和发布递增 epoch，批次不递增。查询只在目标/发布元组全部相等、当前二进制版本相等且 ready 时读取新投影，否则完整走 legacy；不拼接半成品。
 
+旧构建清理：搜索和艺人投影都已发布后，同一维护连接删除不属于任何当前构建（`catalog_projection_state` 各行的 `build_id`）的工作行和阶段行，当前构建的行不动。旧构建从 `catalog_projection_phases` 找，工作行的外键保证它们都有阶段行，没有旧构建时不读工作表。每批在 CATP 内按对象编号次序删至多 1 万行，提交后按 `batchYield` 让出；一个阶段的工作行删光后再删阶段行，记事件 `catalog_projection_stale_phase_purged`。中断后重启继续，失败按维护循环退避重试，不影响已发布的投影。
+
 逐批日志事件 `catalog_projection_backfill_batch`，包含 build_id、目标代次/版本、phase、completed/total、batch_size、written、skipped_current、batch_ms、elapsed_ms。禁止原文、路径或凭据。失败退避重试，不把失败伪装为发布成功。进程取消后等待 worker 退出，再关闭 DB。
 
 ## REST

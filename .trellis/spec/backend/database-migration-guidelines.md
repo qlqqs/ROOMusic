@@ -67,6 +67,7 @@
 | `0179_read_background` | 加入读取版本与提交发布触发器、队列分类版本、合并巡检记录、待办运行标识及索引 | 删除本版派生数据、版本机制与索引，保留业务记录 |
 | `0180_scan_directories` | 目录函数 `scan_path_directory`/`scan_track_directory`/`scan_same_directory`，曲目音频、sheet、扫描目录与缺失目录的 md5 摘要部分索引，`scan_track_paths`、`scan_replaced_tracks` 视图（替代者须已绑定身份） | 删除新增函数、索引与视图，恢复 0179 的两个视图和音频目录索引 |
 | `0181_attention_refresh` | 关注项全库刷新请求代次与进度表、`catalog_refresh_attention_page()`；模型设置语句级触发器只递增代次，停用旧 BEFORE 触发器 | 补齐未完成的刷新，恢复原触发器，删除两表与分页函数 |
+| `0196_large_table_maintenance` | 17 张大表设置 autovacuum 比例（清理、分析 0.02，插入 0.05）；删除与唯一约束前导列重复的 `catalog_search_values_release_idx` | `RESET` 表参数，重建该索引 |
 
 0177 起六个关注项来源表改用语句级触发器：每张表的 BEFORE 语句触发器在 `roomusic.attention_<表 oid>` 事务设置里计数加一，AFTER 语句触发器从转换表取受影响的发行编号并减一，计数未归零时把编号暂存到 `roomusic.attention_<表 oid>_ids`。最后一个 AFTER 合并去重后调用一次 `catalog_refresh_attention`，因此 UPSERT 拆成的插入与更新、级联写入都只刷新一次。0176 的散列桶锁仍在刷新函数内按桶号升序取得。
 
@@ -123,6 +124,15 @@
 6. `.sql` 与 `.down.sql` 一旦进入任何 `vX.Y.Z` 标签都不得修改；回退写错时在之后的版本加修正迁移，并在发布说明写明从受影响版本降级要用备份。
 7. `/data` 目录格式变化要版本化：封面（`<DATA_DIR>/artwork/`）与外部源的响应缓存（`<DATA_DIR>/sources/cache/`）换新的版本子目录或新文件名，
    不原地改写旧版本会读的文件。
+
+### 大库规则（2026-12-28 起）
+
+按 20 万张专辑、约 240 万首曲目的库衡量每条迁移。
+
+1. 迁移里不调用随曲库线性增长的全库计算函数。全库计算做成后台分页任务，迁移只登记请求，写法见 0181 的 `catalog_refresh_attention_page()`。
+2. `tracks`、`catalog_field_layers`、`track_observations`、`catalog_search_values`、`library_parse_cache` 不加 STORED 生成列，它会在升级时重写整表。
+3. 给大表新增索引的任务，在设计里写明 20 万张专辑时的建索引代价（行数、索引大小、升级停顿时间）。
+4. 对已有表执行 `ALTER TABLE` 的迁移和回退先写 `SET CONSTRAINTS ALL IMMEDIATE;`：待执行的迁移共用一个事务，前面留下的延迟外键检查会让 `ALTER TABLE` 报“pending trigger events”。
 
 ### M5 ⑤迁移与解析缓存
 

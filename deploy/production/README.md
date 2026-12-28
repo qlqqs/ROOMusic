@@ -82,10 +82,10 @@ Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`p
 | `ROOMUSIC_TIMEZONE` | `Asia/Shanghai` | 自动备份使用的时区 |
 | `ROOMUSIC_BACKUP_KEEP_DAYS` | `14` | 网页上从未设置过自动清理时，备份保留几天 |
 | `ROOMUSIC_ALLOWED_ORIGINS` | 空 | 反向代理改写了 Host 时使用，见第 5 节 |
-| `ROOMUSIC_PG_SHARED_BUFFERS` | `512MB` | 数据库缓存。内存 2 GB 以下的机器可改为 `256MB` |
+| `ROOMUSIC_PG_SHARED_BUFFERS` | 自动 | 数据库缓存。不填时取可用内存（容器设了内存上限时取较小者）的八分之一，范围 256MB–2GB；要固定时填具体值，例如 `1GB` |
 | `ROOMUSIC_PG_WORK_MEM` | `16MB` | 数据库单个排序、连接可用的内存 |
 | `ROOMUSIC_PG_MAINTENANCE_WORK_MEM` | `256MB` | 数据库建索引、清理时可用的内存 |
-| `ROOMUSIC_PG_MAX_WAL_SIZE` | `2GB` | 两次检查点之间允许的预写日志量，大曲库扫描时减少整页写入 |
+| `ROOMUSIC_PG_MAX_WAL_SIZE` | `4GB` | 两次检查点之间允许的预写日志量，只占磁盘，大曲库扫描时减少整页写入 |
 | `COMPOSE_PROJECT_NAME` | `roomusic-server` | 项目名；同机多个实例分别设置 |
 
 指定其他备份目录时，在 `.env` 写 `ROOMUSIC_BACKUP_DIR=/srv/roomusic-backups`。
@@ -174,7 +174,7 @@ docker compose pull && docker compose up -d --wait
 
 暂时不换的，照常执行上面的升级命令：Compose 里配置了 `ROOMUSIC_DATABASE_URL`，应用就连接外部数据库，不会启动内置数据库。两容器的部署文件在移除前保留为 [`deploy/production/compose.external-db.yaml`](compose.external-db.yaml)，`ROOMUSIC_POSTGRES_CONTAINER_NAME`、`ROOMUSIC_DB_PORT` 在这份文件里仍然可用；取新版部署文件时下载这一份，不要下载 `compose.prod.yaml`。
 
-两容器部署的曲库在 8 千个发行以上、又要从 v0.8.17 及更早版本直接升级时，先把数据库的 `max_locks_per_transaction` 调到 512：在 `compose.external-db.yaml` 的 postgres 启动命令末尾加上 `-c max_locks_per_transaction=512`，再执行升级命令。不调的话，迁移会报 `out of shared memory`（53200）并回滚，每次启动都失败。内置数据库已默认使用 512。
+两容器部署的曲库在 8 千个发行以上、又要从 v0.8.17 及更早版本直接升级时，先把数据库的 `max_locks_per_transaction` 调到 512：在 `compose.external-db.yaml` 的 postgres 启动命令末尾加上 `-c max_locks_per_transaction=512`，再执行升级命令；6 万个发行以上调到 2048。不调的话，迁移会报 `out of shared memory`（53200）并回滚，每次启动都失败。内置数据库已默认使用 2048。
 
 ### 局域网设备所需入站端口
 
