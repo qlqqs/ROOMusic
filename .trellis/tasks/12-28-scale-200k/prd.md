@@ -89,3 +89,4 @@
 | `12-28-scale-personal-reads` | getStarred2、getPlaylists 一个快照内大批读取；歌单封面只找第一张；播放流只读必要的曲目事实（在 browse-cache 之后） |
 | `12-28-scale-frontend-loading` | 队列抽屉行不全部重绘、大套装曲目行延后渲染、回到前台只失效一次个人数据、管理员面板代码移出首屏 |
 | `12-28-scale-artwork-thumbs` | 网页封面按尺寸取缩略图并与 Subsonic 共用缓存；解码名额按像素加权；缓存目录分片并随原图清理 |
+| `12-28-scale-listening-stats` | 播放记录按用户与曲目汇总，历史页、最近播放、常听改读汇总表 |
