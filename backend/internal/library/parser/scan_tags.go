@@ -118,8 +118,7 @@ func splitAlbumTypeTag(value string) []string {
 }
 
 func scanInt(raw string) (int, bool) {
-	n, err := strconv.Atoi(strings.ReplaceAll(strings.TrimSpace(raw), ",", ""))
-	return n, err == nil
+	return tagInt(strings.ReplaceAll(strings.TrimSpace(raw), ",", ""))
 }
 
 func scanTotal(number, fallback, canonical string) int {

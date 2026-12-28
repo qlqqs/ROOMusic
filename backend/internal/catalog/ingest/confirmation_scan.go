@@ -4,15 +4,18 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strconv"
 )
 
 // ConfirmationFile 补充曲目表未记录的 CUE 文件、未读来源和变化中的成员。
+// Unread 的来源算作成员，进入签名；只有 Waiting（还会自己变的未读来源）和 Moving 挡住确认。
 type ConfirmationFile struct {
 	Root      string `json:"root"`
 	Path      string `json:"path"`
 	Size      int64  `json:"size"`
 	Directory string `json:"directory"`
 	Unread    bool   `json:"unread"`
+	Waiting   bool   `json:"waiting"`
 	Moving    bool   `json:"moving"`
 	Tree      bool   `json:"tree"`
 	Scope     string `json:"scope"`
@@ -38,9 +41,9 @@ type ConfirmationScan struct {
 
 // 局部失败时没有缺失对账，要求展示发行的所有现存曲目本轮都被看到。
 const localConfirmationEvidence = `WITH failed AS MATERIALIZED (
- SELECT * FROM jsonb_to_recordset($7::jsonb) AS x(root uuid,path text)
+ SELECT * FROM jsonb_to_recordset($6::jsonb) AS x(root uuid,path text)
 ), observed AS (
- SELECT m.release_id,bool_and(t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$4::uuid)
+ SELECT m.release_id,bool_and(t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$3::uuid)
    AND audio.root IS NULL AND sheet.root IS NULL) AS usable
  FROM media m JOIN tracks t ON t.medium_id=m.id
  LEFT JOIN failed audio ON audio.root=t.source_root_id AND audio.path=coalesce(t.cue_parent_relative_path,t.relative_path)
@@ -62,8 +65,9 @@ func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationSc
 	if err != nil {
 		return err
 	}
-	args := []any{string(data), scan.RootIDs, scan.Succeeded, scan.ID, scan.Coverage, scan.AffectedReleases}
-	evidence := `SELECT s.*,$3::boolean AS usable FROM signatures s`
+	// 整次扫描的证据是否可用由扫描结果决定；局部失败时逐个发行判断。
+	args := []any{string(data), scan.RootIDs, scan.ID, scan.Coverage, scan.AffectedReleases}
+	evidence := `SELECT s.*,` + strconv.FormatBool(scan.Succeeded) + ` AS usable FROM signatures s`
 	if !scan.Succeeded && scan.LocalFailure {
 		if scan.FailedFiles == nil {
 			scan.FailedFiles = []ConfirmationSource{}
@@ -76,49 +80,49 @@ func FinishScanConfirmation(ctx context.Context, tx *sql.Tx, scan ConfirmationSc
 		evidence = localConfirmationEvidence
 	}
 	_, err = tx.ExecContext(ctx, `WITH extras AS MATERIALIZED (
- SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(root uuid,path text,size bigint,directory text,unread bool,moving bool,tree bool,scope text)
+ SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(root uuid,path text,size bigint,directory text,unread bool,waiting bool,moving bool,tree bool,scope text)
 ), selected_releases(id) AS (
- SELECT unnest($6::uuid[])
+ SELECT unnest($5::uuid[])
  UNION
  SELECT release_id FROM media WHERE id=ANY(ARRAY(
    SELECT DISTINCT t.medium_id FROM tracks t WHERE t.source_root_id=ANY($2::uuid[]) AND t.source_status='present'
-     AND t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$4::uuid)))
+     AND t.observed_at>=(SELECT started_at FROM scan_runs WHERE id=$3::uuid)))
 ), files AS MATERIALIZED (
  SELECT f.*,regexp_replace(f.path,'[^/]*$','') AS directory_prefix FROM curation_scan_files f
  WHERE f.release_id=ANY(ARRAY(SELECT id FROM selected_releases))
 ), held AS (
  -- 路径和目录分别按等值键连接，树前缀只检查暂缓目录。
- SELECT f.release_id,x.root AS root_id,x.path,x.size,x.moving
+ SELECT f.release_id,x.root AS root_id,x.path,x.size,x.waiting,x.moving
  FROM extras x JOIN files f ON f.root_id=x.root AND f.path=x.path
  WHERE x.unread
  UNION
- SELECT f.release_id,x.root,x.path,x.size,x.moving
+ SELECT f.release_id,x.root,x.path,x.size,x.waiting,x.moving
  FROM extras x JOIN files f ON f.root_id=x.root AND f.directory_prefix=x.directory||'/'
  JOIN releases r ON r.id=f.release_id
  WHERE x.unread AND NOT x.tree AND x.directory<>'' AND r.candidate_kind IS DISTINCT FROM 'loose_unknown'
  UNION
- SELECT f.release_id,x.root,x.path,x.size,x.moving
+ SELECT f.release_id,x.root,x.path,x.size,x.waiting,x.moving
  FROM extras x JOIN files f ON f.root_id=x.root AND starts_with(f.path,x.path||'/')
  WHERE x.unread AND x.tree
  UNION
- SELECT DISTINCT m.release_id,x.root,x.path,x.size,x.moving
+ SELECT DISTINCT m.release_id,x.root,x.path,x.size,x.waiting,x.moving
  FROM extras x JOIN releases origin ON origin.source_root_id=x.root
   AND origin.candidate_kind='strict_multidisc' AND x.scope='disc-parent:'||origin.relative_directory
  JOIN media m ON COALESCE(m.origin_release_id,m.release_id)=origin.id
  WHERE x.unread AND EXISTS (SELECT FROM files f WHERE f.release_id=m.release_id)
 ), observations AS (
  SELECT f.release_id,f.root_id,f.path,coalesce(b.original_size,x.size,f.size) AS size,
-   coalesce(x.unread OR x.moving,false) AS blocked,coalesce(x.moving,false) AS moved
+   coalesce(x.waiting OR x.moving,false) AS blocked,coalesce(x.moving,false) AS moved
  FROM files f LEFT JOIN extras x ON x.root=f.root_id AND x.path=f.path
  LEFT JOIN tag_writeback_baselines b ON b.root_id=f.root_id AND b.relative_path=f.path AND b.physical_size=coalesce(x.size,f.size)
- UNION ALL SELECT release_id,root_id,path,size,true,moving FROM held
+ UNION ALL SELECT release_id,root_id,path,size,waiting OR moving,moving FROM held
 ), members AS (
  SELECT release_id, root_id,path,max(size) AS size,bool_or(blocked) AS blocked,bool_or(moved) AS moved
  FROM observations GROUP BY release_id,root_id,path
 ), signatures AS (
  SELECT release_id,sha256(convert_to(jsonb_agg(jsonb_build_array(root_id,path,size)
  ORDER BY root_id,path COLLATE "C",size)::text,'UTF8')) AS signature,bool_or(blocked) AS blocked,bool_or(moved) AS moved
-  ,bool_and(root_id=ANY($2::uuid[]) AND `+directoryCoveredSQL("$5", "root_id", "regexp_replace(path,'(^|/)[^/]*$','')")+`) AS covered
+  ,bool_and(root_id=ANY($2::uuid[]) AND `+directoryCoveredSQL("$4", "root_id", "regexp_replace(path,'(^|/)[^/]*$','')")+`) AS covered
  FROM members GROUP BY release_id
 ),
 -- 迁移时只能取得父音频大小。按同一份成员和现存音频大小还原旧摘要，
@@ -135,7 +139,7 @@ legacy_cue AS (
 ), evidence AS (
  `+evidence+`
 ), decisions AS (
- SELECT *, $3 OR (usable AND covered) AS decided FROM evidence
+ SELECT *, usable AND covered AS decided FROM evidence
 ), updates AS (
  SELECT r.id,
   CASE WHEN s.usable AND s.covered THEN s.signature ELSE r.curation_member_signature END AS signature,

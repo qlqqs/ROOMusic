@@ -181,9 +181,7 @@ func planCandidateTracks(input CandidateWrite, rootID string, discs []int, mediu
 			} else {
 				tracks.reused = append(tracks.reused, row)
 			}
-			if err := tracks.children.add(row.ID, *o, creditNames); err != nil {
-				return candidateTracks{}, err
-			}
+			tracks.children.add(row.ID, *o, creditNames)
 		}
 	}
 	return tracks, nil

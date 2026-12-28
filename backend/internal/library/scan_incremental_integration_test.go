@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/library/parser"
+	"github.com/qlqq/roomusic/backend/internal/library/parser/parsertest"
 	"github.com/qlqq/roomusic/backend/internal/personal"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
@@ -763,4 +764,39 @@ func TestPostgreSQLIncrementalCandidateStateFormatSplitSkipKeepsVersionGroupAndF
 	if report.Tracks != (ScanReportCounts{Added: 1}) || report.Albums != (ScanReportCounts{Updated: 1}) {
 		t.Fatalf("格式版本补轨不应新建组或报告旧轨变化：%+v", report)
 	}
+}
+
+// 旧版本把超大的编号存进了解析缓存：升级后只重读这些文件，其余文件照常命中缓存。
+func TestPostgreSQLScanReparsesCachedNumbersOutOfRange(t *testing.T) {
+	f := newLibraryFixture(t)
+	root := insertScannerRoot(t, f, "cached-numbers")
+	service, logs := newIncrementalTestService(t, f)
+	stored := map[string]string{
+		"Album/02.flac": `observation || '{"TrackNumber":99999999999}'`, "Album/03.flac": `observation || '{"DiscNumber":2147483648}'`,
+		"Album/04.flac": `jsonb_set(observation,'{ScanTags,track_total}','99999999999')`, "Album/05.flac": `jsonb_set(observation,'{ScanTags,disc_total}','99999999999')`,
+	}
+	for i := 1; i <= 6; i++ {
+		writeFixtureFile(t, root, fmt.Sprintf("Album/%02d.flac", i), parsertest.FLACWithAudio(t, [16]byte{byte(i)}, []byte{byte(i)},
+			"TITLE=Song", "ARTIST=Artist", "ALBUM=Album", fmt.Sprintf("TRACKNUMBER=%d", i), "DISCNUMBER=1", "TRACKTOTAL=6", "DISCTOTAL=1"))
+	}
+	runIncrementalTestScan(t, service, logs, root)
+	before := readIncrementalTestCache(t, f, root)
+	for relative, value := range stored {
+		directoryExec(t, f, `UPDATE library_parse_cache SET observation=`+value+` WHERE root_id=$1 AND relative_path=$2`, root.ID, relative)
+		if entry := readIncrementalTestCache(t, f, root)[relative]; !entry.Observation.NumbersOutOfRange() {
+			t.Fatalf("%s 的缓存夹具没有写入超范围编号：%+v", relative, entry.Observation)
+		}
+	}
+	forgetDirectoryStates(t, f, root.ID)
+	_, stats := runIncrementalTestScan(t, service, logs, root)
+	if stats.FilesParsed != int64(len(stored)) || stats.ParseCacheHits != 2 {
+		t.Fatalf("应只重读 %d 个文件、命中 2 个：%+v", len(stored), stats)
+	}
+	after := readIncrementalTestCache(t, f, root)
+	for relative := range stored {
+		if !reflect.DeepEqual(after[relative].Observation, before[relative].Observation) {
+			t.Errorf("%s 的缓存没有换成重新解析的观察：%+v", relative, after[relative].Observation)
+		}
+	}
+	assertDatabaseCount(t, f, `SELECT count(*) FROM tracks WHERE source_root_id=$1 AND source_status='present' AND position BETWEEN 1 AND 6 AND disc_number=1`, 6, root.ID)
 }

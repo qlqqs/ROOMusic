@@ -102,9 +102,7 @@ func readID3v1(reader io.ReaderAt, size int64, o *AudioObservation, project bool
 	o.Title = text("title", tag[3:33])
 	artist := text("artist", tag[33:63])
 	o.markLatinArtist("ARTIST", artist)
-	if err := captureArtistTag(o, "ARTIST", artist); err != nil {
-		return err
-	}
+	captureArtistTag(o, "ARTIST", artist)
 	o.Album = text("album", tag[63:93])
 	if err := setAudioTag(o, "YEAR", string(tag[93:97])); err != nil {
 		return err
@@ -169,10 +167,7 @@ func (o *AudioObservation) markLatinArtist(key, raw string) {
 	if raw == "" || (role != "track_artist" && role != "album_artist") {
 		return
 	}
-	if o.latinArtistTags == nil {
-		o.latinArtistTags = map[int]bool{}
-	}
-	o.latinArtistTags[len(o.ArtistTagEvidence)] = true
+	o.markLatinEvidence(role, key, raw)
 }
 
 // 同一展示字段可由多条署名组成；只采用实际选中的标签及其编码。
@@ -194,12 +189,12 @@ func (o *AudioObservation) collectLegacyArtists() {
 		var combined []string
 		hasLegacy := false
 		allLatin := true
-		for i, e := range o.ArtistTagEvidence {
+		for _, e := range o.ArtistTagEvidence {
 			if e.Role != role || field == "album_artist" && albumArtistTagPriority(e.TagKey) != priority {
 				continue
 			}
 			part := metadata.LegacyArtistPart{Text: e.RawValue}
-			if o.latinArtistTags[i] {
+			if o.latinArtistTags[artistEvidenceKey{e.Role, e.TagKey, e.OccurrenceIndex}] {
 				raw := latinBytes(e.RawValue)
 				if metadata.SuspectLegacyText(raw) {
 					part = metadata.LegacyArtistPart{Raw: raw, TagKey: e.TagKey, Occurrence: e.OccurrenceIndex}

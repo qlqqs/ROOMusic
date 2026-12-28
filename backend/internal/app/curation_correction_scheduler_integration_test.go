@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/upstreammock"
 )
@@ -43,6 +44,24 @@ func schedulerCorrectionScopes(t *testing.T, f *schedulerFixture, n int) []strin
 	projectCorrections(t, f.application, releases...)
 	b3RequireCount(t, f.application, n, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting'`)
 	return releases
+}
+
+// 旧版本把超大的总曲数存进了库里：读取这类专辑不能报错，其他专辑的待办也照常生成。
+func TestPostgreSQLCorrectionScopesWithStoredHugeTrackTotal(t *testing.T) {
+	f := newCurationFixture(t)
+	huge, _ := seedCorrectionRelease(t, f.application, f.rootID, "合成目录 1", "扫描专辑 1")
+	normal, _ := seedCorrectionRelease(t, f.application, f.rootID, "合成目录 2", "扫描专辑 2")
+	mustExec(t, f.application, `UPDATE tracks SET scan_tags='{"track_total":99999999999}' FROM media m WHERE m.id=medium_id AND m.release_id=$1`, huge)
+	projectCorrections(t, f.application, huge, normal)
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting'`)
+	f.enable(t)
+	claims, err := f.writer.ReadyCorrections(t.Context(), time.Now(), nil)
+	requireCurationOK(t, err)
+	items, err := f.writer.ClaimCorrections(t.Context(), uuid.New(), claims)
+	requireCurationOK(t, err)
+	if len(items) != 2 {
+		t.Fatalf("应领取两张专辑的修正，实际 %+v", items)
+	}
 }
 
 func correctionRequestItems(t *testing.T, req schedulerRequest, want int) []fillModelInput {
