@@ -3,10 +3,12 @@ package parser
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,35 +88,98 @@ func TestArtistEvidenceRetainsRepeatedRawTagsAcrossFormats(t *testing.T) {
 	}
 }
 
-func TestArtistEvidenceLimitsFailWithoutSilentTruncation(t *testing.T) {
+// 署名过多或过长只影响出问题的那一条，文件照常解析。
+func TestArtistEvidenceBoundsKeepFileReadable(t *testing.T) {
 	for _, format := range []string{"flac", "ogg", "opus", "mp3", "m4a", "wav"} {
 		for _, tc := range []struct {
-			name        string
-			count, size int
-			valid       bool
+			name                string
+			value               string
+			count, wantCount    int
+			wantValue, wantName string
 		}{
-			{"最大项目数", 100, 5, true}, {"项目数溢出", 101, 5, false},
-			{"最大原文", 1, 4096, true}, {"原文溢出", 1, 4097, false},
-			{"跨页最大集合", 100, 4096, true},
+			{"最大项目数", "aaaaa", 100, 100, "aaaaa", "aaaaa"},
+			{"多出的项丢弃", "aaaaa", 101, 100, "aaaaa", "aaaaa"},
+			{"最大原文", strings.Repeat("a", 4096), 1, 1, strings.Repeat("a", 4096), ""},
+			{"超长原文截断", strings.Repeat("a", 4097), 1, 1, strings.Repeat("a", 4096), ""},
+			{"按字节在字符边界截断", strings.Repeat("名", 1366), 1, 1, strings.Repeat("名", 1365), ""},
+			{"跨页最大集合", strings.Repeat("a", 4096), 100, 100, strings.Repeat("a", 4096), ""},
 		} {
 			t.Run(format+"/"+tc.name, func(t *testing.T) {
-				values := make([]string, tc.count)
-				for i := range values {
-					values[i] = strings.Repeat("a", tc.size)
+				observation, err := parseArtistFixture(t, format, slices.Repeat([]string{tc.value}, tc.count))
+				if err != nil {
+					t.Fatalf("署名超限不应让文件读不了：%v", err)
 				}
-				observation, err := parseArtistFixture(t, format, values)
-				if (err == nil) != tc.valid {
-					t.Fatalf("valid=%t，err=%v", tc.valid, err)
+				if len(observation.ArtistTagEvidence) != tc.wantCount {
+					t.Fatalf("收下 %d 条原文，期望 %d", len(observation.ArtistTagEvidence), tc.wantCount)
 				}
-				if tc.valid && (len(observation.ArtistTagEvidence) != tc.count || observation.ArtistTagEvidence[0].RawValue != values[0]) {
-					t.Fatal("预算内原文被截断")
+				for i, entry := range observation.ArtistTagEvidence {
+					if entry.RawValue != tc.wantValue || entry.OccurrenceIndex != i {
+						t.Fatalf("第 %d 条原文为 %d 字节、次序 %d，期望 %d 字节", i, len(entry.RawValue), entry.OccurrenceIndex, len(tc.wantValue))
+					}
+				}
+				if observation.Artist == "" || observation.InferredFields["artist"] || tc.wantName != "" && observation.Artist != tc.wantName {
+					t.Fatalf("曲目艺人丢失：%q", observation.Artist)
 				}
 			})
 		}
 	}
-	_, err := parseArtistFixture(t, "flac", []string{strings.Repeat("名", 1366)})
-	if err == nil {
-		t.Fatal("预算必须按字节而非字符校验")
+}
+
+func TestArtistEvidenceKeepsMainArtistsAfterManyPerformers(t *testing.T) {
+	comments := make([]string, 0, 123)
+	for i := range 120 {
+		comments = append(comments, fmt.Sprintf("PERFORMER=合成乐手%03d (小提琴)", i))
+	}
+	comments = append(comments, "ARTIST=合成独奏", "ARTIST=合成乐团", "ALBUMARTIST=合成指挥")
+	observation := parseLyricsFixture(t, "track.flac", repairFLACComments(comments...))
+	if observation.Artist != "合成乐团 / 合成独奏" || observation.AlbumArtist != "合成指挥" {
+		t.Fatalf("主艺人丢失：曲目艺人 %q，专辑艺人 %q", observation.Artist, observation.AlbumArtist)
+	}
+	if len(observation.ArtistTagEvidence) != 100 {
+		t.Fatalf("收下 %d 条原文，期望 100", len(observation.ArtistTagEvidence))
+	}
+	var roles []string
+	for _, entry := range observation.ArtistTagEvidence[97:] {
+		roles = append(roles, entry.Role+"/"+entry.RawValue)
+	}
+	if want := []string{"track_artist/合成独奏", "track_artist/合成乐团", "album_artist/合成指挥"}; !slices.Equal(roles, want) {
+		t.Fatalf("最后三条原文为 %v，期望 %v", roles, want)
+	}
+}
+
+// 零字节按多值分隔；编码错误只替换出错的字节，其他标签照常。
+func TestArtistEvidenceSeparatesNULAndReplacesInvalidBytes(t *testing.T) {
+	observation := parseLyricsFixture(t, "track.flac", repairFLACComments("TITLE=合成曲", "ARTIST=甲\x00乙\x00", "COMPOSER=作曲\x00", "ALBUMARTIST=\xb8\xe8\xca\xd6"))
+	want := []metadata.ArtistTagEvidence{
+		{Role: "track_artist", TagKey: "ARTIST", RawValue: "甲", SourceKind: "flac_vorbis_comment"},
+		{Role: "track_artist", TagKey: "ARTIST", RawValue: "乙", SourceKind: "flac_vorbis_comment", OccurrenceIndex: 1},
+		{Role: "composer", TagKey: "COMPOSER", RawValue: "作曲", SourceKind: "flac_vorbis_comment"},
+		{Role: "album_artist", TagKey: "ALBUMARTIST", RawValue: "\ufffd\ufffd\ufffd\ufffd", SourceKind: "flac_vorbis_comment"},
+	}
+	if !reflect.DeepEqual(observation.ArtistTagEvidence, want) {
+		t.Fatalf("署名原文 %+v，期望 %+v", observation.ArtistTagEvidence, want)
+	}
+	if observation.Title != "合成曲" || observation.Artist != "乙 / 甲" && observation.Artist != "甲 / 乙" {
+		t.Fatalf("曲名 %q，曲目艺人 %q", observation.Title, observation.Artist)
+	}
+}
+
+// 观察以 JSON 存进 jsonb，任何字段留下零字节都会让整首歌存不进去。
+func TestTagValuesNeverKeepNUL(t *testing.T) {
+	keys := []string{"PERFORMER", "PERSONNEL", "INVOLVEDPEOPLE", "COMMENT", "DESCRIPTION", "LYRICS", "SYNCEDLYRICS", "RELEASETYPE",
+		"MUSICBRAINZ_ALBUMID", "ACOUSTID_ID", "BARCODE", "ISRC", "REPLAYGAIN_TRACK_GAIN", "ARTISTS", "ALBUMARTISTS", "CUSTOMTAG"}
+	for key := range audioTagKeys {
+		keys = append(keys, key)
+	}
+	for _, key := range keys {
+		observation := parseLyricsFixture(t, "track.flac", repairFLACComments("TITLE=合成", "ALBUM=合成", key+"=甲\x00乙"))
+		raw, err := json.Marshal(observation)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), `\u0000`) {
+			t.Errorf("标签 %s 的零字节留在观察里", key)
+		}
 	}
 }
 

@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -41,7 +42,8 @@ func AppendArtistTagEvidence(values []ArtistTagEvidence, entry ArtistTagEvidence
 			if last < 0 {
 				continue
 			}
-			values = append(values[:last], values[last+1:]...)
+			// 另建切片：调用方可能还在别处使用挤掉之前的集合。
+			values = slices.Concat(values[:last], values[last+1:])
 		}
 		entry.RawValue = boundedEvidenceText(raw)
 		entry.OccurrenceIndex = 0

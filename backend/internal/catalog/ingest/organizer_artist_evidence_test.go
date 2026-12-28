@@ -3,7 +3,6 @@ package ingest
 import (
 	"context"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -110,20 +109,25 @@ func repeatedComposerEvidence(count int) []metadata.ArtistTagEvidence {
 	return result
 }
 
-func TestSingleCueArtistEvidencePreservesOverflowForCandidateRejection(t *testing.T) {
-	for _, count := range []int{99, 100} {
+// 物理轨的署名已满时，采用的 CUE 主艺人仍要留下。
+func TestSingleCueArtistEvidenceKeepsAdoptedArtistAtItemLimit(t *testing.T) {
+	for _, tc := range []struct{ physical, composers int }{{99, 99}, {100, 99}} {
 		physical, cue := cueMergeArtistInputs()
 		physical.Artist = ""
-		physical.ArtistTagEvidence = repeatedComposerEvidence(count)
+		physical.ArtistTagEvidence = repeatedComposerEvidence(tc.physical)
 		cue.ArtistTagEvidence = cue.ArtistTagEvidence[:1]
 		got := mergeSingleCueEvidence(physical, []SourceObservation{cue})
-		if len(got.ArtistTagEvidence) != count+1 {
-			t.Fatal("合并静默截断或去重了原始证据")
+		want := append(repeatedComposerEvidence(tc.composers), cue.ArtistTagEvidence[0])
+		if !reflect.DeepEqual(got.ArtistTagEvidence, want) {
+			t.Fatalf("物理轨有 %d 条署名时合并为 %d 条，最后一条 %+v", tc.physical, len(got.ArtistTagEvidence), got.ArtistTagEvidence[len(got.ArtistTagEvidence)-1])
+		}
+		if !reflect.DeepEqual(physical.ArtistTagEvidence, repeatedComposerEvidence(tc.physical)) {
+			t.Fatal("合并改动了物理轨的证据")
 		}
 	}
 }
 
-func TestPostgreSQLSingleCueArtistEvidenceOverflowRollsBackCandidate(t *testing.T) {
+func TestPostgreSQLSingleCueArtistEvidenceAtItemLimitPersists(t *testing.T) {
 	db := feedbackDB(t)
 	root := feedbackRoot(t, db)
 	physical, cue := cueMergeArtistInputs()
@@ -136,17 +140,13 @@ func TestPostgreSQLSingleCueArtistEvidenceOverflowRollsBackCandidate(t *testing.
 	cue.ArtistTagEvidence = cue.ArtistTagEvidence[:1]
 	scanID := feedbackRun(t, db)
 	candidate := feedbackCandidate(t, db, scanID, root, release, []string{track}, physical, cue)
-	if _, err := persistFeedbackFixture(context.Background(), db, scanID, root, candidate, nil); err == nil || !strings.Contains(err.Error(), "artist tag evidence exceeds item limit") {
-		t.Fatalf("未将证据溢出传递为候选失败：%v", err)
+	if _, err := persistFeedbackFixture(context.Background(), db, scanID, root, candidate, nil); err != nil {
+		t.Fatalf("署名已满的曲目没有存进去：%v", err)
 	}
-	var artist string
-	if err := db.QueryRow(`SELECT artist FROM tracks WHERE id=$1::uuid`, track).Scan(&artist); err != nil {
-		t.Fatal(err)
+	if got := searchFeedbackCount(t, db, `SELECT count(*) FROM artist_tag_evidence WHERE track_id=$1::uuid`, track); got != 100 {
+		t.Fatalf("保存了 %d 条署名证据，期望 100", got)
 	}
-	if artist != "Physical Artist" {
-		t.Fatalf("候选失败仍提交了曲目修改：%q", artist)
-	}
-	if got := searchFeedbackCount(t, db, `SELECT count(*) FROM artist_tag_evidence WHERE track_id=$1::uuid`, track); got != 3 {
-		t.Fatalf("候选失败覆盖旧证据：%d", got)
+	if got := searchFeedbackCount(t, db, `SELECT count(*) FROM artist_tag_evidence WHERE track_id=$1::uuid AND role='track_artist' AND source_kind='cue_track'`, track); got != 1 {
+		t.Fatalf("采用的 CUE 主艺人有 %d 条证据，期望 1", got)
 	}
 }

@@ -530,8 +530,14 @@ func (pipeline *scanPipeline) diagnose(relative, kind, message string) error {
 }
 
 func (pipeline *scanPipeline) hold(kind, relative string) error {
-	if kind == ingest.HeldFile {
+	switch kind {
+	case ingest.HeldFile:
 		relative = ingest.NormalizedPath(relative)
+	case ingest.HeldCueSheet:
+		// 保住库里原有的分轨时，整轨不能再另算一首歌；没有分轨时不影响整轨入库。
+		if err := pipeline.holdCueParents(relative, nil); err != nil {
+			return err
+		}
 	}
 	inserted, err := ingest.HoldSourceOnce(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, kind, relative)
 	if err != nil {

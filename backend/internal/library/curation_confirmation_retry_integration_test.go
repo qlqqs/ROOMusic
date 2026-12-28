@@ -14,8 +14,12 @@ import (
 )
 
 func TestPostgreSQLConfirmationWithWholeScanFailure(t *testing.T) {
-	for _, kind := range []string{"root_unavailable", "staging_write_failure"} {
-		t.Run(kind, func(t *testing.T) {
+	// 暂存失败只有连接、资源、取消一类才让整次扫描不可用。
+	for _, tc := range []struct{ kind, sqlState string }{
+		{"root_unavailable", ""}, {"staging_write_failure", "53000"}, {"staging_write_failure", "57014"},
+	} {
+		kind := tc.kind
+		t.Run(kind+tc.sqlState, func(t *testing.T) {
 			f := newLibraryFixture(t)
 			s := scannerTestApplication(f)
 			working := insertScannerRoot(t, f, "working")
@@ -33,11 +37,7 @@ func TestPostgreSQLConfirmationWithWholeScanFailure(t *testing.T) {
 				failScanFingerprint(s, badPath)
 			case "staging_write_failure":
 				writeAudio(t, failing, "Other/02.flac", audioFile{seed: 5, title: "Staging denied", album: "Other", track: 2})
-				directoryExec(t, f, `
-					CREATE FUNCTION reject_scan_observation() RETURNS trigger LANGUAGE plpgsql AS $$
-					BEGIN RAISE EXCEPTION 'synthetic staging write rejection'; END $$;
-					CREATE TRIGGER reject_scan_observation BEFORE INSERT ON scan_observations
-					FOR EACH ROW WHEN (NEW.relative_path='Other/02.flac') EXECUTE FUNCTION reject_scan_observation()`)
+				rejectStagedTitle(t, f, "Staging denied", tc.sqlState)
 			}
 			scan := runScheduledConfirmation(t, f, s, "incomplete")
 			assertDatabaseCount(t, f, `SELECT count(*) FROM scan_runs s WHERE s.id=$1 AND
@@ -45,6 +45,7 @@ func TestPostgreSQLConfirmationWithWholeScanFailure(t *testing.T) {
 			if kind == "root_unavailable" {
 				requireDiagnosticCount(t, f, scan.ID, "fingerprint_failure", 1)
 			}
+			assertDatabaseCount(t, f, `SELECT count(*) FROM scan_runs WHERE id=$1 AND error_message='scan_incomplete'`, 1, scan.ID)
 			assertTrackObservedInScan(t, f, scan.ID, working.ID, "Good/01.flac")
 			assertReleaseConfirmation(t, f, "Good", false)
 			assertReleaseConfirmation(t, f, "Bad", false)
@@ -133,7 +134,7 @@ func TestPostgreSQLConfirmationRetryStopsAfterParseFailureDecision(t *testing.T)
 	ageConfirmationWindows(t, f)
 	scan := runScheduledConfirmation(t, f, s, "succeeded")
 	requireDiagnosticCount(t, f, scan.ID, "parse_failure", 1)
-	assertReleaseConfirmation(t, f, "Album", false)
+	assertReleaseConfirmation(t, f, "Album", true)
 	assertConfirmationRetry(t, f, "Album", 0, time.Time{}, 0)
 	expireConfirmationRetry(t, f)
 	assertNoScheduledConfirmation(t, f, s)
@@ -142,8 +143,9 @@ func TestPostgreSQLConfirmationRetryStopsAfterParseFailureDecision(t *testing.T)
 	writeAudio(t, root, brokenPath, audioFile{seed: 3, title: "Three", album: "Album", track: 3})
 	requireFilterScan(t, runFilterLifecycleScan(t, s), "succeeded", 0)
 	if after := confirmationSignature(t, f, "Album"); bytes.Equal(before, after) {
-		t.Fatal("新增成员后未开始新的确认窗口")
+		t.Fatal("文件修好后未开始新的确认窗口")
 	}
+	assertReleaseConfirmation(t, f, "Album", false)
 	assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE title='Album'
 		AND curation_changed_at > curation_attempted_change_at`, 1)
 	ageConfirmationWindows(t, f)
@@ -187,4 +189,35 @@ func TestPostgreSQLConfirmationResumesMigratedWindow(t *testing.T) {
 	runScheduledConfirmation(t, reopened, scannerTestApplication(reopened), "succeeded")
 	assertReleaseConfirmation(t, reopened, "Album", true)
 	assertConfirmationRetry(t, reopened, "Album", 0, time.Time{}, 0)
+}
+
+// 只读了专辑一部分目录的扫描没有给出结论，不能动重试安排。
+func TestPostgreSQLConfirmationRetryKeptByPartialCoverage(t *testing.T) {
+	f := newLibraryFixture(t)
+	s := scannerTestApplication(f)
+	root := insertScannerRoot(t, f, "partial-coverage")
+	root.revision = 1
+	// 同一套多碟会一起扫描，这里用两张分开的专辑合并成一张。
+	writeAudio(t, root, "First/01.flac", audioFile{seed: 1, title: "One", album: "Album", track: 1})
+	writeAudio(t, root, "Second/01.flac", audioFile{seed: 2, title: "Two", album: "Bonus", track: 1})
+	requireFilterScan(t, runFilterLifecycleScan(t, s), "succeeded", 0)
+	directoryExec(t, f, `UPDATE media m SET release_id=(SELECT id FROM releases WHERE title='Album'),position=2
+		FROM releases r WHERE r.id=m.release_id AND r.title='Bonus'`)
+	runFilterLifecycleScan(t, s)
+	ageConfirmationWindows(t, f)
+	directoryExec(t, f, `UPDATE releases SET curation_retry_at=now()+interval '30 minutes',curation_confirm_failures=2`)
+	retry := func() string {
+		return scanBatchText(t, f, `SELECT curation_retry_at::text||' '||curation_confirm_failures FROM releases WHERE title='Album'`)
+	}
+	want := retry()
+	waitDirectoryScan(t, s, startDirectoryScan(t, s, scopedDirectoryOptions(root, []string{"First"}, nil)), "succeeded")
+	if got := retry(); got != want {
+		t.Errorf("只扫描一个目录后重试安排变为 %s，期望仍为 %s", got, want)
+	}
+	assertReleaseConfirmation(t, f, "Album", false)
+
+	// 覆盖全部目录的扫描才下结论。
+	runFilterLifecycleScan(t, s)
+	assertReleaseConfirmation(t, f, "Album", true)
+	assertConfirmationRetry(t, f, "Album", 0, time.Time{}, 0)
 }

@@ -514,7 +514,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 				return pipeline.submit(slot)
 			}
 			slot.walkError = true
-			if entry != nil && entry.IsDir() {
+			if entry == nil || entry.IsDir() {
 				return held("walk_error", "文件夹读不了", ingest.HeldDirectory)
 			}
 			return held("permission_error", "无法读取文件", ingest.HeldFile)

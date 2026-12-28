@@ -213,12 +213,13 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 		if len(tokens) == 0 {
 			continue
 		}
+		key := strings.ToUpper(tokens[0])
 		for _, token := range tokens {
-			if len(token) > maxCueTokenBytes {
+			// 过长的署名由 AppendArtistTagEvidence 截断，不让整张 sheet 读不了。
+			if len(token) > maxCueTokenBytes && key != "PERFORMER" {
 				return CueDocument{}, fmt.Errorf("CUE line %d contains an overlong value", lineNumber+1)
 			}
 		}
-		key := strings.ToUpper(tokens[0])
 		switch key {
 		case "FILE":
 			if len(tokens) < 3 || !supportedCueFileType(tokens[2]) {

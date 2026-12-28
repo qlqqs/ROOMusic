@@ -38,6 +38,9 @@ func TestPostgreSQLRedoRun(t *testing.T) {
 	t.Run("取消查询", testRedoRunCancelQuery)
 	t.Run("取消判断", testRedoRunCancelJudgement)
 	t.Run("重启继续推进", testRedoRunRestart)
+	t.Run("剩余数只算能处理的专辑", testRedoRunStalledReleases)
+	t.Run("读不了的文件_已定的不动", func(t *testing.T) { testRedoRunWithUnreadableFiles(t, apicontract.RedoKeepSettled) })
+	t.Run("读不了的文件_已定的也重来", func(t *testing.T) { testRedoRunWithUnreadableFiles(t, apicontract.RedoSettled) })
 }
 
 func redoPost(t *testing.T, f *curationFixture, path, key string, body any) *httptest.ResponseRecorder {
