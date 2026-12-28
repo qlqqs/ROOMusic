@@ -76,7 +76,7 @@ func knownWrongShape(e catalog.CurationEvidence, r sources.Release) bool {
 	// 已有标识的单碟曲序仍可按现有规则与完整曲表对位。
 	media, _ := matchMedia(r, len(discs))
 	if len(discs) > 1 && len(discs) != len(media) {
-		return true
+		return !unreadEmptyMedia(r, media, len(discs))
 	}
 	total := 0
 	for _, m := range media {
@@ -139,7 +139,8 @@ func searchShape(counts []int, total int, c Candidate) (wrong, known bool) {
 			return count > 0 && count != total, false
 		}
 		if len(media) > 0 && len(media) != len(counts) {
-			return true, true
+			unread := unreadEmptyMedia(*r, media, len(counts))
+			return !unread, !unread
 		}
 		known := len(media) > 0
 		for i, m := range media {
@@ -187,7 +188,8 @@ func searchShape(counts []int, total int, c Candidate) (wrong, known bool) {
 		return false, false
 	}
 	if len(v.Media) != len(counts) {
-		return true, true
+		unread := c.Release != nil && unreadEmptyMedia(*c.Release, media, len(counts))
+		return !unread, !unread
 	}
 	known = v.Total != nil
 	for i, n := range v.Media {
@@ -273,9 +275,6 @@ func (d *searchDetails) read(ctx context.Context, c *Candidate) error {
 	r, err := queryResult(d.finder.ReleaseByID(ctx, c.ExternalID))
 	if err != nil || r.ID == "" {
 		return err
-	}
-	if r.ID != c.ExternalID {
-		return sources.ErrInvalidResponse
 	}
 	c.Release = &r
 	return nil

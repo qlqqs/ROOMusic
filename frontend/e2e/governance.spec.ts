@@ -247,7 +247,10 @@ test.describe("编辑发行信息：宽度与无障碍", () => {
     const dialog = page.getByRole("dialog", { name: "编辑发行信息" });
     await dialog.getByRole("group", { name: "流派" }).getByRole("radio", { name: "留空" }).check();
     await dialog.getByRole("button", { name: "保存修改" }).click();
-    await expect(page.getByText("已保存修改：流派")).toBeVisible();
+    const notice = page.getByRole("region", { name: "提示" }).getByRole("status").filter({ hasText: "已保存修改：流派" });
+    await expect(notice).toBeVisible();
+    // 淡入途中颜色是半透明的，等它走完再量对比度。
+    await expect(notice).toHaveCSS("opacity", "1");
     for (const width of widths) {
       await page.setViewportSize({ width, height: 900 });
       await expectNoHorizontalOverflow(page, `修改后的提示 @${width}px`);

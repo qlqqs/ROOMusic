@@ -141,7 +141,9 @@ func TestPostgreSQLCurationReleaseMergeProposed(t *testing.T) {
 		mustExec(t, f.application, `UPDATE curation_settings SET model='synthetic' WHERE id=1`)
 		f.sourceEnabled(t, "lrclib", false)
 		mustExec(t, f.application, `UPDATE tracks SET source_status='present',disc_number=2 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.b)
-		external := uuid.New()
+		remote := programAlbum("Album A", "Artist A")
+		f.source.releases[remote.ID] = remote
+		external := remote.ID
 		releases := []string{f.a, f.b}
 		for _, release := range releases {
 			seedReleaseMergeLink(t, f.curationFixture, release, external, uuid.New(), 2, 2)
@@ -216,4 +218,29 @@ func TestPostgreSQLCurationReleaseMergeProposed(t *testing.T) {
 		b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_pending_items WHERE kind='release_merge' AND status='resolved'`)
 		b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_pending_items WHERE kind='release_merge' AND status<>'resolved'`)
 	})
+
+	// 第一对答完“不并”或“拿不准”后，同一目标的下一张照常进入核对。
+	for _, resolution := range []string{"suggestion_recorded", "kept", "undetermined"} {
+		t.Run("第一对以"+resolution+"结束后第三张继续排队", func(t *testing.T) {
+			f := newCurationFixture(t)
+			f.enable(t)
+			mustExec(t, f.application, `UPDATE curation_settings SET model='synthetic' WHERE id=1`)
+			third, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: "第三碟", artist: "Artist A", tracks: []string{"present"}})
+			external := uuid.New()
+			for i, release := range []string{f.a, f.b, third} {
+				mustExec(t, f.application, `UPDATE tracks SET disc_number=$2 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, release, i+1)
+				seedReleaseMergeLink(t, f, release, external, uuid.New(), 3, 3)
+				discoverReleaseMerge(t, f, external)
+			}
+			first := requireReleaseMergeItem(t, f, f.a, f.b, external, true)
+			mustExec(t, f.application, `UPDATE curation_pending_items SET status='resolved',resolution=$2,resolved_at=now(),updated_at=now() WHERE id=$1`, first.ID, resolution)
+			// 多推进一次，确认第一对不会因此又被问到。
+			for range 2 {
+				requireCurationOK(t, f.writer.AdvanceReleaseMergeQueues(t.Context(), program.StoredRuleVersion))
+			}
+			requireReleaseMergeItem(t, f, f.a, third, external, false)
+			requireReleaseMergeResolution(t, f, first.ID, resolution)
+			b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE kind='release_merge' AND status<>'resolved'`)
+		})
+	}
 }

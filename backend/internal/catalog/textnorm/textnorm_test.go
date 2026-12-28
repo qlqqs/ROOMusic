@@ -272,3 +272,16 @@ func TestLooseSearchKeys(t *testing.T) {
 		})
 	}
 }
+
+// 名字比对键去掉标点和符号；名字只由符号组成时保留原样，不能变成空键。
+func TestLooseKeyKeepsSymbolNames(t *testing.T) {
+	requireEmbedded(t)
+	t.Parallel()
+	for raw, want := range map[string]string{
+		"AC/DC": "acdc", "S.H.E": "she", "周杰伦·": "周杰伦", "!!!": "!!!", "†††": "†††", "★": "★", "☆": "☆", "！！！": "!!!", " ": "", "": "",
+	} {
+		if got := LooseKey(Text(raw)); got != want {
+			t.Errorf("%q 的比对键 = %q，期望 %q", raw, got, want)
+		}
+	}
+}

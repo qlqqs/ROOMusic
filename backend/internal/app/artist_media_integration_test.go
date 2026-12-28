@@ -227,7 +227,7 @@ func TestPostgreSQLArtistMediaProgramPriority(t *testing.T) {
 		{"unlicensed_commons_and_audiodb_english", mediaUpstream{commonsImage: true, noLicense: true, audioEN: "AudioDB lead."},
 			"", "theaudiodb", "en", "AudioDB lead.", "done"},
 		{"temporary_failure_with_unfilled_gap", mediaUpstream{fanartStatus: 503, wikiZH: "中文导语。"},
-			"", "wikipedia", "zh", "中文导语。", "pending"},
+			"", "wikipedia", "zh", "中文导语。", "try_later"},
 		{"all_active_sources_empty", mediaUpstream{}, "", "", "", "", "no_match"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -265,16 +265,20 @@ func TestPostgreSQLArtistMediaProgramPriority(t *testing.T) {
 				t.Errorf("维基百科许可不完整：%+v", detail.Bio)
 			}
 			state := f.stateFor(t, "artist_media", f.artist)
-			if state.Status != tc.state || state.NextAttemptAt != nil {
+			waiting := tc.state == "try_later"
+			if state.Status != tc.state || (state.NextAttemptAt != nil) != waiting {
 				t.Errorf("艺人工作状态=%+v，期望 %s", state, tc.state)
 			}
-			if tc.state == "pending" {
-				requireUnattemptedProgramState(t, state)
+			if waiting {
+				// 限流是来源的问题：简介照常写入，缺的图片等 Fanart.tv 恢复，不计次、不换代。
+				if state.RetrySource != "fanarttv" || state.RetryCount != 0 || state.Attempts != 0 || state.Generation != 0 {
+					t.Errorf("限流应存成等来源，不算本项失败：%+v", state)
+				}
 				queues, err := f.worker.QueueProgress(t.Context())
 				requireCurationOK(t, err)
 				q := queues[3]
 				if q.ID != "artist_media" || q.State != "paused" || q.Source == nil || *q.Source != "fanarttv" ||
-					q.PauseReason == nil || *q.PauseReason != "rate_limited" || q.RetryAt == nil {
+					q.PauseReason == nil || *q.PauseReason != "rate_limited" || q.RetryAt == nil || !q.RetryAt.Equal(*state.NextAttemptAt) {
 					t.Fatalf("艺人资料来源退避 %+v", q)
 				}
 			}

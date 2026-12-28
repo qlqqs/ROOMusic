@@ -105,8 +105,7 @@ func TestPostgreSQLQueueRecoveryRacesFailureCommit(t *testing.T) {
 			close(resume)
 			select {
 			case err := <-result:
-				var returned *sources.QueuePause
-				if newFailure && !errors.As(err, &returned) || !newFailure && !errors.Is(err, errAlbumWaiting) {
+				if !errors.Is(err, errAlbumWaiting) {
 					t.Fatalf("提交等待后的控制流：%v", err)
 				}
 			case <-time.After(10 * time.Second):

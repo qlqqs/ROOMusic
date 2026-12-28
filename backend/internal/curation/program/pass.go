@@ -61,6 +61,12 @@ func skipDismissedMatch(state curation.WorkState, files string) bool {
 	return true
 }
 
+// queryErrorWaiting 表示查询出错的发行文件和规则都没变，还没到自动重试的时间。
+func queryErrorWaiting(state curation.WorkState, now time.Time) bool {
+	return state.Status == "query_error" && state.MatchRuleVersion == MatchRuleVersion && state.RequeryMatchVersion != MatchRuleVersion &&
+		(state.NextAttemptAt == nil || now.Before(*state.NextAttemptAt))
+}
+
 func needsWork(subject string, state curation.WorkState, digest string, now time.Time, fingerprintAvailable bool) bool {
 	if digest == "" || subject == "release" && skipDismissedMatch(state, digest) {
 		return false
@@ -82,12 +88,13 @@ func needsWork(subject string, state curation.WorkState, digest string, now time
 		return true
 	}
 	if state.Status == "try_later" {
-		return state.NextAttemptAt != nil && !now.Before(*state.NextAttemptAt)
+		// 资料的重试到没到期、来源恢复没有，由领取查询判断；投影不把等待行重新标成待处理。
+		return subject == "release" && state.NextAttemptAt != nil && !now.Before(*state.NextAttemptAt)
 	}
 	if subject == "release" && state.RequeryMatchVersion == MatchRuleVersion {
 		return true
 	}
-	if subject == "release" && (state.Status == "unmatched" || state.Status == "conflict" || state.Status == "matched") {
+	if subject == "release" && (state.Status == "unmatched" || state.Status == "conflict" || state.Status == "matched" || state.Status == "query_error") {
 		return state.NextAttemptAt != nil && !now.Before(*state.NextAttemptAt)
 	}
 	if !fingerprintAvailable || subject != "release" || (state.Status != "no_match" && state.Status != "uncertain") {
@@ -199,6 +206,7 @@ func (w *Worker) evaluate(ctx context.Context, u *unit, e catalog.CurationEviden
 
 func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subject, id string, states pageStates) error {
 	var state curation.WorkState
+	item := queueItem{Subject: subject, TargetID: id, ReleaseID: e.ID}
 	switch subject {
 	case "release":
 		state = states.releases[id]
@@ -206,10 +214,10 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 			return nil
 		}
 		if req := snapshotRequest(state); req != nil && state.RedoRequestedAt == nil {
-			return w.backfillReleaseSnapshot(ctx, *e, state, *req)
+			return w.deferBackfill(ctx, item, w.backfillReleaseSnapshot(ctx, *e, state, *req))
 		}
 		if groupID := albumTypeBackfillGroup(*e, state); groupID != "" && state.ManualRequestedAt == nil {
-			return w.backfillAlbumType(ctx, *e, state, groupID)
+			return w.deferBackfill(ctx, item, w.backfillAlbumType(ctx, *e, state, groupID))
 		}
 	case "artwork":
 		state = states.artworks[id]
@@ -238,7 +246,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		if state.RedoRequestedAt == nil && state.RequeryMatchVersion == 0 && !(state.Status == "matched" && state.MatchRuleVersion != MatchRuleVersion && (matchMethod(state) == "model" || input.ReleaseGroupMatchID != "" || state.NextAttemptAt != nil)) && (state.FileDigest == input.FileDigest || state.FileDigest == "" && state.Status == "matched") && !creditUpgrade && state.InputDigest == digest && (state.IdentityDigest == "" || state.IdentityDigest == inputs.identity && state.LocalRuleVersion != LocalRuleVersion && state.MatchRuleVersion == MatchRuleVersion) {
 			tracks, artists, merges := matchBackfills(state, input)
 			if tracks || artists || merges {
-				return w.backfillMatch(ctx, e, state, states, tracks, artists, merges)
+				return w.deferBackfill(ctx, item, w.backfillMatch(ctx, e, state, states, tracks, artists, merges))
 			}
 		}
 		var deferred bool
@@ -247,7 +255,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		if err != nil {
 			return err
 		}
-		if state.Status == "query_error" && state.ManualRequestedAt == nil && state.FileDigest == input.FileDigest && state.MatchRuleVersion == MatchRuleVersion && state.RequeryMatchVersion != MatchRuleVersion {
+		if state.ManualRequestedAt == nil && state.FileDigest == input.FileDigest && queryErrorWaiting(state, w.opts.Now()) {
 			return nil
 		}
 		if state.RedoRequestedAt == nil {
@@ -269,11 +277,11 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	}
 	now := w.opts.Now()
 	// 新启用的插件或更新的密钥可以补齐上一轮留下的空缺。
-	ordinary := offline != nil || subject == "release" && state.FileDigest != input.FileDigest || needsWork(subject, state, workDigest, now, false) || subject != "release" && currentAttempt(ctx) != nil
+	ordinary := subject != "release" || offline != nil || state.FileDigest != input.FileDigest || needsWork(subject, state, workDigest, now, false)
 	if subject == "release" && !ordinary {
 		tracks, artists, merges := matchBackfills(state, input)
 		if tracks || artists || merges {
-			return w.backfillMatch(ctx, e, state, states, tracks, artists, merges)
+			return w.deferBackfill(ctx, item, w.backfillMatch(ctx, e, state, states, tracks, artists, merges))
 		}
 	}
 	if !ordinary && !needsWork(subject, state, workDigest, now, states.fingerprintAvailable) {
@@ -305,19 +313,23 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 		inputs.record(&state)
 		state.MatchRuleVersion, state.RequeryMatchVersion = version, 0
 	}
-	if failureCode(err) == "source_disabled" {
-		return err
+	// 保存失败时从这份状态起算，不带本次结论改过的字段。
+	pending := state
+	fail := func(err error) error {
+		if queueHandles(ctx, err) {
+			return err
+		}
+		if subject != "release" {
+			return w.deferMedia(ctx, e, pending, states, u.source(), err)
+		}
+		var failed *stepFailure
+		if !errors.As(err, &failed) {
+			failed = &stepFailure{&u.matchCursor, err}
+		}
+		return w.saveQueryFailure(ctx, pending, states.releases[id], failed)
 	}
-	var failed *stepFailure
-	if subject == "release" && errors.As(err, &failed) {
-		return w.saveQueryFailure(ctx, state, states.releases[id], failed)
-	}
-	if curation.IsSourceUnavailable(err) {
-		return sourceFailure(ctx, u.source(), err)
-	}
-	retry := errors.Is(err, sources.ErrTryLater)
-	if err != nil && !retry {
-		return err
+	if err != nil {
+		return fail(err)
 	}
 	// 出站期间或过滤写入时也可能失去权限，保存结论或退避前再次核对。
 	if u.source() != "" {
@@ -328,26 +340,12 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	if err := w.ready(ctx); err != nil {
 		return err
 	}
-	if retry || out.status == "try_later" {
-		if u.programOnly {
-			state.Result = jsonValue(review)
-		} else if review.UnlistedSince != nil {
-			state.Result = nil
-		}
-		delay := min(24*time.Hour, 10*time.Minute<<min(state.RetryCount, 8))
-		next := w.opts.Now().Add(delay)
-		state.Status, state.NextAttemptAt, state.RetryCount = "try_later", &next, state.RetryCount+1
-		if out.status == "try_later" {
-			state.Generation = u.generation
-			return w.saveConclusion(ctx, e, state, out, states, u.source())
-		}
-		if err := curation.SaveWorkState(ctx, w.db, state); err != nil {
-			return err
-		}
-		if subject == "release" {
-			states.releases[id] = state
-		}
-		return nil
+	if out.status == "try_later" {
+		// 封面写入成功而文件缺失：换一代幂等键，下次重写文件。
+		next := w.opts.Now().Add(mediaRetryDelay(state.RetryCount))
+		state.Status, state.NextAttemptAt, state.RetryCount, state.Generation = "try_later", &next, state.RetryCount+1, u.generation
+		state.Result = nil
+		return w.saveConclusion(ctx, e, state, out, states, u.source())
 	}
 	state.Status, state.Attempts, state.Generation = out.status, state.Attempts+1, u.generation
 	state.RetryCount, state.NextAttemptAt, state.Result = 0, nil, nil
@@ -371,10 +369,13 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	}
 	out.review.Reason = out.matchReason
 	if err := w.saveConclusion(ctx, e, state, out, states, u.source()); err != nil {
-		return err
+		return fail(err)
 	}
 	if out.status == "matched" && out.match.Release != nil {
-		if err := w.finishEditionMerge(ctx, &u, *out.match.Release); err != nil {
+		if err := w.deferBackfill(ctx, item, w.finishEditionMerge(ctx, &u, *out.match.Release)); errors.Is(err, errAlbumWaiting) {
+			// 结论已保存，只有并入没做完；重新投影，让它作为补写排队，也让封面等资料照常入队。
+			return errReleaseChanged
+		} else if err != nil {
 			return err
 		}
 		_, err = w.db.ExecContext(ctx, `UPDATE curation_work_states SET result=result || '{"release_merge":"done"}'::jsonb WHERE subject='release' AND target_id=$1 AND generation=$2 AND status='matched'`, e.ID, state.Generation)
@@ -722,41 +723,71 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 	state.FileDigest = a.item.Files
 	retry.Files = a.item.Files
 	source := "musicbrainz"
-	var sample *sampleFailure
-	if errors.As(failed, &sample) {
-		source = sample.source
+	var named *providerFailure
+	if errors.As(failed, &named) {
+		source = named.source
 	}
 	retry.Source = source
 	prior, err := previousReview(before)
 	if err != nil {
 		return err
 	}
-	if prior.Retry == nil || prior.Retry.Step != retry.Step || before.IdentityDigest != state.IdentityDigest || before.MatchRuleVersion != state.MatchRuleVersion {
+	var last matchRetry
+	if prior.Retry != nil && before.IdentityDigest == state.IdentityDigest && before.MatchRuleVersion == state.MatchRuleVersion {
+		last = *prior.Retry
+	}
+	// 换了步骤重新计次；已经查询出错过的，每天的自动重试只有一次机会。
+	if last.Kind == "" || last.Step != retry.Step && state.RetryCount < queryFailureLimit {
 		state.RetryCount = 0
 	}
+	now := w.opts.Now().UTC()
+	fault := func(first time.Duration) {
+		state.RetryCount++
+		var next time.Time
+		state.Status, next = queryRetry(state.RetryCount, first, now)
+		state.NextAttemptAt = &next
+		w.logItemFailure(ctx, a.item, source, retry.Reason, failed.err)
+	}
+	badItem := errors.Is(failed, sources.ErrInvalidResponse) || errors.Is(failed, sources.ErrInvalidQuery) || errors.Is(failed, errLocalPrint)
+	caused, atFault := true, false
 	var pause *sources.QueuePause
+	var waiting string
+	if !badItem && errors.As(sourceFailure(ctx, source, failed), &pause) {
+		if atFault, err = w.itemAtFault(ctx, pause, ownFault(last.Kind, last.Source)); err != nil {
+			return err
+		}
+	}
 	switch {
-	case errors.Is(failed, sources.ErrInvalidResponse), errors.Is(failed, sources.ErrInvalidQuery), errors.Is(failed, errLocalPrint):
+	case badItem:
 		retry.Kind, retry.Reason = "album", "invalid_response"
-		if source == "local_fingerprint" {
+		if source == curation.LocalFingerprint {
 			retry.Reason = "fingerprint_failed"
 		}
 		if errors.Is(failed, sources.ErrInvalidQuery) {
 			retry.Reason = "invalid_query"
 		}
-		state.RetryCount++
-		if state.RetryCount >= 3 {
-			state.Status, state.NextAttemptAt = "query_error", nil
-		} else {
-			next := w.opts.Now().Add(sources.SourceRetryDelay(state.RetryCount - 1))
-			state.Status, state.NextAttemptAt = "try_later", &next
+		fault(sources.SourceRetryDelay(0))
+		if state.Status == "query_error" && errors.Is(failed, errLocalPrint) {
+			// 读文件超时等临时失败最多拖两次，第三次不带声纹，立即从名字查询接着查。
+			retry.Step, retry.Fingerprint = "name", "unavailable"
+			state.RetryCount, state.Status, state.NextAttemptAt = 0, "try_later", &now
 		}
-	case errors.As(sourceFailure(ctx, source, failed), &pause):
+	case atFault:
+		retry.Kind, retry.Reason = "album", "request_failed"
+		fault(sourceFaultInterval)
+	case pause != nil:
 		retry.Kind, retry.Source, retry.Reason = "source", pause.Source, pause.Reason
-		state.Status = "try_later"
+		waiting, caused = pause.Source, pause.Caused
+		// 识别保存等待时就清掉手动请求，之后只能从上次没停在查询出错看出还在做那次重查；插件的请求留到查完。
+		requested := before.ManualRequestedAt != nil || before.RedoRequestedAt != nil || before.Status != "query_error"
+		var next time.Time
+		state.Status, next = outageRetry(state.RetryCount, requested, pause.RetryAt, now)
+		state.NextAttemptAt = &next
 	default:
-		return failed.err
+		retry.Kind, retry.Reason = "album", "internal_error"
+		fault(sources.SourceRetryDelay(0))
 	}
+	retry.FailedAt, retry.Since = failureTimes(last.FailedAt, last.Since, caused, now)
 	if err := w.ready(ctx); err != nil {
 		return err
 	}
@@ -798,20 +829,12 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 	result["retry"] = jsonValue(retry)
 	if state.Status == "query_error" && stateFullRequery(before, prior) && hasRecheckableLink(e) {
 		// 重查连续失败只记录原因；现有对应和来源结论继续生效。
-		state.Status = "matched"
+		state.Status, state.NextAttemptAt = "matched", nil
 		result["requery_error"] = jsonValue(retry.Reason)
 		delete(result, "retry")
 		delete(result, "manual_recheck")
 	}
 	state.Result = jsonValue(result)
-	if pause != nil {
-		if current := w.policy.Pause(pause.Source); current != nil {
-			state.NextAttemptAt = &current.RetryAt
-		} else {
-			now := w.opts.Now()
-			state.NextAttemptAt = &now
-		}
-	}
 	if err := curation.SaveWorkState(ctx, tx, state); err != nil {
 		return err
 	}
@@ -819,26 +842,8 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 		return err
 	}
 	w.dropPrints(state.TargetID)
-	if pause != nil {
-		// 提交期间来源可能已恢复，也可能进入了新的暂停窗口。
-		current := w.policy.Pause(pause.Source)
-		next := *state.NextAttemptAt
-		if current != nil {
-			next = current.RetryAt
-		} else if now := w.opts.Now(); now.Before(next) {
-			next = now
-		}
-		if !next.Equal(*state.NextAttemptAt) {
-			_, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE subject='release' AND target_id=$2
-              AND status='try_later' AND generation=$3 AND result->'retry'->>'source'=$4 AND next_attempt_at=$5`, next, state.TargetID, state.Generation, pause.Source, state.NextAttemptAt)
-			if err != nil {
-				return err
-			}
-		}
-		if current == nil {
-			return errAlbumWaiting
-		}
-		return current
+	if err := w.alignWait(ctx, state, waiting); err != nil {
+		return err
 	}
 	if state.Status == "try_later" {
 		return errAlbumWaiting

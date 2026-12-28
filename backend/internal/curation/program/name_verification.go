@@ -278,7 +278,7 @@ func (m *ModelMatcher) currentGroupTitle(ctx context.Context, e catalog.Curation
 	if err != nil {
 		return nil, err
 	}
-	v := groupTitleCandidate(e, group.ID, group.Title)
+	v := groupTitleCandidate(e, e.ReleaseGroupMatchID, group.Title)
 	if v == nil || !sameText(cmp.Or(want.ExternalValue, want.After), group.Title) || !group.Complete || len(group.Editions) == 0 {
 		return nil, nil
 	}
@@ -293,7 +293,7 @@ func (m *ModelMatcher) currentGroupTitle(ctx context.Context, e catalog.Curation
 			if err != nil {
 				return nil, err
 			}
-			if detail.ID != edition.ID || detail.Group.ID != group.ID {
+			if detail.Group.ID != group.ID {
 				return nil, nil
 			}
 			title = detail.Title
@@ -395,7 +395,7 @@ func (m *ModelMatcher) RefreshMatchNames(ctx context.Context, id string) error {
 	} else if e.ReleaseGroupMatchID != "" {
 		g, readErr := m.sources.ReleaseGroupDetails(ctx, "musicbrainz", e.ReleaseGroupMatchID)
 		err = readErr
-		match = MatchResult{Status: "matched", Level: "release_group", GroupID: g.ID, GroupTitle: g.Title}
+		match = MatchResult{Status: "matched", Level: "release_group", GroupID: e.ReleaseGroupMatchID, GroupTitle: g.Title}
 	} else {
 		return nil
 	}
@@ -420,8 +420,12 @@ func (m *ModelMatcher) RefreshMatchNames(ctx context.Context, id string) error {
 	return tx.Commit()
 }
 
-// 每轮只处理一小页，失败或无法补写的发行在下一次巡检时重试。
-func (w *Worker) backfillMatchNames(ctx context.Context, after string) (string, error) {
+const matchNamePageSize = 8
+
+// 每轮只处理一小页，补不了的发行跳过，在下一次巡检时重试。
+// 返回最后处理过的发行和是否走完一遍。来源不可用时停在没处理的那张之前，下一轮从它继续，不算出错；
+// 来源停用时一张也补不了，直接算走完，下次巡检再看。
+func (w *Worker) backfillMatchNames(ctx context.Context, after string) (string, bool, error) {
 	rows, err := w.db.QueryContext(ctx, `SELECT DISTINCT release_id FROM (
  SELECT l.object_id AS release_id FROM external_links l
  WHERE l.source='musicbrainz' AND l.object_type IN ('release','release_group_match') AND l.operation_id IS NOT NULL
@@ -433,33 +437,46 @@ func (w *Worker) backfillMatchNames(ctx context.Context, after string) (string, 
  AND EXISTS (SELECT FROM (VALUES ('title'),('artist')) expected(field) WHERE NOT EXISTS (
  SELECT FROM curation_match_names n WHERE n.basis_link_id=l.id AND n.basis_operation_id=l.operation_id AND n.field=expected.field))
  ) missing WHERE release_id>coalesce(nullif($1,'')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
- ORDER BY release_id LIMIT 8`, after)
+ AND EXISTS (SELECT FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=missing.release_id AND t.source_status='present')
+ ORDER BY release_id LIMIT $2`, after, matchNamePageSize)
 	if err != nil {
-		return after, err
+		return after, false, err
 	}
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			return after, err
+			return after, false, err
 		}
 		ids = append(ids, id)
 	}
 	if err := rows.Err(); err != nil {
-		return after, err
+		return after, false, err
 	}
 	for _, id := range ids {
 		if err := w.ready(ctx); err != nil {
-			return after, err
+			return after, false, err
+		}
+		err := w.opts.RefreshMatchNames(ctx, id)
+		// 同一张连着两轮都让来源不可用，而识别队列访问来源正常，就不是来源断开，跳过它。
+		stuck := id == w.stalledNames && !w.policy.HasFailure("musicbrainz")
+		switch {
+		case err == nil:
+		case ctx.Err() != nil:
+			return after, false, ctx.Err()
+		case failureCode(err) == "source_disabled":
+			return after, true, nil
+		case curation.IsSourceUnavailable(err) && !stuck:
+			w.stalledNames = id
+			return after, false, nil
+		case retrySnapshot(err):
+			return after, false, err
+		default:
+			// 结构对不上、编号找不到、坏响应或输入已变化，都只影响这一张。
+			w.logger.InfoContext(ctx, "匹配名补写跳过一张发行", "event", "curation.program.match_names_skipped", "module", "curation", "release_id", id, "error", err)
 		}
 		after = id
-		if err := w.opts.RefreshMatchNames(ctx, id); err != nil {
-			return after, err
-		}
 	}
-	if len(ids) < 8 {
-		after = ""
-	}
-	return after, nil
+	return after, len(ids) < matchNamePageSize, nil
 }

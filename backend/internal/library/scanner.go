@@ -360,13 +360,18 @@ func (service *Service) finalizeScan(ctx context.Context, connection *sql.Conn, 
 			}
 		}
 	}
-	if err := finishCurationObservation(ctx, transaction, scanID, rootIDs, feedback, status == "succeeded", status == "incomplete" && outcome.LocalFailure); err != nil {
+	// 只有个别候选或文件失败，其余发行照常确认。
+	partial := status == "incomplete" && outcome.LocalFailure
+	if err := finishCurationObservation(ctx, transaction, scanID, rootIDs, feedback, status == "succeeded", partial); err != nil {
 		return "", err
 	}
 	var errorMessage any
-	if status == "failed" {
+	switch {
+	case status == "failed":
 		errorMessage = "scan_failed"
-	} else if status == "incomplete" {
+	case partial:
+		errorMessage = ingest.ScanPartialMessage
+	case status == "incomplete":
 		errorMessage = "scan_incomplete"
 	}
 	if feedback != nil && (status == "succeeded" || status == "incomplete") {
@@ -510,7 +515,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 				return pipeline.submit(slot)
 			}
 			slot.walkError = true
-			if entry != nil && entry.IsDir() {
+			if entry == nil || entry.IsDir() {
 				return held("walk_error", "文件夹读不了", ingest.HeldDirectory)
 			}
 			return held("permission_error", "无法读取文件", ingest.HeldFile)
@@ -921,13 +926,15 @@ func cueArtistTagEvidence(parent parser.AudioObservation, document parser.CueDoc
 			evidence = append(evidence, entry)
 		}
 	}
-	evidence = append(evidence, document.ArtistTagEvidence...)
-	evidence = append(evidence, cue.ArtistTagEvidence...)
+	added := slices.Concat(document.ArtistTagEvidence, cue.ArtistTagEvidence)
 	if sources["artist"] == "cue_sheet" {
 		for _, entry := range document.ArtistTagEvidence {
 			entry.Role = "track_artist"
-			evidence = append(evidence, entry)
+			added = append(added, entry)
 		}
+	}
+	for _, entry := range added {
+		evidence = metadata.AppendArtistTagEvidence(evidence, entry)
 	}
 	return evidence
 }
@@ -979,9 +986,6 @@ func stageFileObservation(ctx context.Context, executor scanExecutor, scanID, ro
 
 // stageObservation 先校验并规范化观察里的相对路径与 CUE 引用（路径安全属于 library），再交给 catalog 写入暂存表。
 func stageObservation(ctx context.Context, database ingest.StagingDB, scanID, rootID string, observation ingest.SourceObservation) error {
-	if err := metadata.ValidateArtistTagEvidence(observation.ArtistTagEvidence); err != nil {
-		return err
-	}
 	identity, err := createTrackSourceIdentity(rootID, observation.RelativePath)
 	if err != nil {
 		return err

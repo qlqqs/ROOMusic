@@ -147,7 +147,7 @@ func (w *Worker) linkedTracks(ctx context.Context, e catalog.CurationEvidence) (
 			return match, sources.ErrUnavailable
 		}
 		release, err := finder.ReleaseByID(ctx, e.ExternalID)
-		if err == nil && release.ID == e.ExternalID {
+		if err == nil {
 			match.Release = &release
 		}
 		return match, err
@@ -157,7 +157,7 @@ func (w *Worker) linkedTracks(ctx context.Context, e catalog.CurationEvidence) (
 		return match, sources.ErrUnavailable
 	}
 	recording, err := finder.RecordingByID(ctx, e.Tracks[0].ExternalID)
-	if err == nil && recording.ID == e.Tracks[0].ExternalID {
+	if err == nil {
 		match.Recording = &recording
 	}
 	return match, err
@@ -233,8 +233,6 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 		if artists {
 			markers["artist_links"] = "unavailable"
 		}
-	case failureCode(err) == "source_disabled" || curation.IsSourceUnavailable(err):
-		return sourceFailure(ctx, "musicbrainz", err)
 	case err != nil:
 		return err
 	default:
@@ -256,9 +254,6 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 			var links []curation.LinkIntent
 			links, proposals, err = w.identifyArtists(ctx, local, *e, match, false)
 			if err != nil {
-				if failureCode(err) == "source_disabled" || curation.IsSourceUnavailable(err) {
-					return sourceFailure(ctx, "musicbrainz", err)
-				}
 				return err
 			}
 			if saved.RecheckedAt != nil {

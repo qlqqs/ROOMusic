@@ -2,7 +2,7 @@ import type { ArtistCandidateDTO, HandledByDTO, IdentityCandidateDTO, SameExtern
 import type { DoneMarkDTO, InboxItemDTO, InboxPageDTO, OpenCategory, OpenMarksDTO } from "../features/inbox/api/decoders";
 import { nameCandidatesOf, type ArtistData } from "./artist-data";
 import { failure, type ApiResult } from "./catalog-data";
-import { matchResultsOf, type CurationData } from "./curation-data";
+import { isOpenResult, matchResultsOf, type CurationData } from "./curation-data";
 import { claimEntryOf, releaseIssuesOf, type GovernanceData } from "./governance-data";
 
 const at = "2026-01-05T08:00:00Z";
@@ -26,16 +26,16 @@ function releaseRows(governance: GovernanceData, curation: CurationData, open: I
   for (const id of ids) {
     const detail = releaseIssuesOf(governance, id);
     if (detail === undefined) continue;
-    const { results } = matchResultsOf(curation, id);
+    const { results, sources } = matchResultsOf(curation, id);
     const conflicts = results.filter((item) => item.status === "conflict" && item.dismissal == null);
-    const unresolved = results.some((item) => item.status === "unmatched" && item.dismissal == null);
-    const matched = results.some((item) => item.status === "matched");
+    const sourceState = results.some((item) => item.status === "matched") ? null
+      : conflicts.length > 0 ? "conflict"
+      : sources.some((source) => source.unresolved?.state === "query_error") ? "query_error"
+      : results.some(isOpenResult) ? "unmatched" : null;
     const pendingFields = detail.fields.filter((field) => field.status !== "reviewed");
     const marks: OpenMarksDTO = {
-      source: detail.unidentified?.status === "open" ? { state: "unidentified", candidates: 0 }
-        : matched ? null
-        : conflicts.length > 0 ? { state: "conflict", candidates: conflicts.reduce((count, item) => count + item.candidates.length, 0) }
-        : unresolved ? { state: "unmatched", candidates: 0 } : null,
+      source: sourceState !== null ? { state: sourceState, candidates: conflicts.reduce((count, item) => count + item.candidates.length, 0) }
+        : detail.unidentified?.status === "open" ? { state: "unidentified", candidates: 0 } : null,
       fields: pendingFields.length,
       plugin: pendingFields.filter((field) => field.kind === "plugin_unverified").length,
       grouping: detail.grouping != null && detail.grouping.status !== "reviewed",

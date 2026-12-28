@@ -34,6 +34,8 @@ import {
   SOURCE_KEY_STATUSES,
   SOURCE_REQUIREMENTS,
   SUPPRESSION_TARGETS,
+  UNRESOLVED_REASONS,
+  UNRESOLVED_STATES,
 } from "../features/curation/api/decoders";
 import { PLUGIN_CAPABILITIES, PLUGIN_DISABLED_REASONS } from "../features/curation/api/plugins";
 import { SOURCE_ORDER_CAPABILITIES } from "../features/curation/api/source-order";
@@ -56,6 +58,7 @@ import {
   VERIFICATION_KINDS,
   VERIFICATION_RESOLUTIONS,
   VERIFICATION_STATES,
+  MATCH_DISMISSAL_SCOPES,
 } from "../features/governance/api/decoders";
 import { DONE_CATEGORIES, INBOX_ARTWORK_STATES, INBOX_ITEM_KINDS, INBOX_SOURCE_STATES, OPEN_CATEGORIES } from "../features/inbox/api/decoders";
 import { libraryBuckets, memberBuckets, smallBuckets } from "../features/insights/api/decoders";
@@ -182,6 +185,9 @@ const linked: Readonly<Record<string, Readonly<Record<string, readonly string[]>
   match_entity: { MATCH_ENTITIES },
   match_route: { MATCH_ROUTES },
   match_status: { MATCH_RESULT_STATUSES },
+  match_dismissal_scope: { MATCH_DISMISSAL_SCOPES },
+  match_unresolved_reason: { UNRESOLVED_REASONS },
+  match_unresolved_state: { UNRESOLVED_STATES },
   artist_web_queue_state: { ARTIST_WEB_QUEUE_STATES },
   artist_web_search_state: { ARTIST_WEB_SEARCH_STATES },
   suppression_target: { SUPPRESSION_TARGETS },

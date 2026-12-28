@@ -157,10 +157,12 @@ export const QUEUE_PAUSE_REASONS = [
   "source_disabled",
   "rate_limited",
   "source_unavailable",
-  // 识别队列只剩等重试的专辑时，写那张专辑的出错原因（专辑专属错误，第三次记为查询出错）。
+  // 队列里只剩等重试的项时，写那一项的出错原因；来源本身是正常的。
+  "request_failed",
   "invalid_response",
   "invalid_query",
   "fingerprint_failed",
+  "internal_error",
 ] as const;
 const rate = () => d.nullable(d.number({ min: 0 }));
 const queueDecoder = d.object({
@@ -234,9 +236,10 @@ const progressDecoder = d.object({
   redo_run: d.nullable(redoRunDecoder),
   queues: d.array(queueDecoder, { min: PROGRAM_QUEUE_IDS.length, max: PROGRAM_QUEUE_IDS.length }),
   // 识别结论（ADR 0009 第 4.6 节）：已匹配、未匹配（含候选已撤销）、有冲突；try_later 是等来源恢复后接着查的，
-  // query_error 是只和这张专辑有关的错误连续 3 次后停下的（本地文件变了或规则升级才再查）。
+  // query_error 是只和这张专辑有关的错误连续 3 次后停下的（每天再试一次，在待处理的外部来源里）。
   releases: d.object({
-    recheckable: d.optional(count()),
+    // “重新查询”会登记的专辑数，按各来源去重。
+    recheckable: count(),
     matched: count(),
     unmatched: count(),
     conflict: count(),
@@ -329,6 +332,21 @@ const matchResultDecoder = d.object({
   selection: d.nullable(matchSelectionDecoder),
   operation_id: d.nullable(d.uuid()),
 });
+/** 来源为什么还没有结论：查询出错（已停下，每天再试一次）、失败后在等重试、本地线索不足没法查。 */
+export const UNRESOLVED_STATES = ["query_error", "try_later", "unidentified"] as const;
+// source_unavailable：来源整个连不上；request_failed：来源正常，只有这张专辑的请求总是失败。
+export const UNRESOLVED_REASONS = ["source_unavailable", "request_failed", "rate_limited", "invalid_response", "invalid_query", "fingerprint_failed", "internal_error"] as const;
+// source 是真正出错的来源：识别 MusicBrainz 时可能是 AcoustID。线索不足时没有原因和时间。
+const unresolvedDecoder = d.object({
+  state: d.oneOf(UNRESOLVED_STATES),
+  source: d.string({ min: 1, max: 100 }),
+  source_name: d.string({ max: 200 }),
+  reason: d.nullable(d.oneOfOrOther(UNRESOLVED_REASONS)),
+  failed_at: d.nullable(d.timestamp()),
+  retry_at: d.nullable(d.timestamp()),
+});
+export type UnresolvedDTO = d.Infer<typeof unresolvedDecoder>;
+
 // sources：所有能识别专辑的来源，按识别顺序（MusicBrainz 第一），含停用的；results 只有跑过的来源，按 id 对上。
 const identificationSourceDecoder = d.object({
   id: d.string({ min: 1, max: 100 }),
@@ -338,9 +356,12 @@ const identificationSourceDecoder = d.object({
   // 内置来源与已登记的插件用 SOURCE_INACTIVE_REASONS；还没登记的插件是 source_unavailable 或插件自己的停用原因，按开放字符串解码。
   // removed：插件已删除但这张专辑还留着它的结论，排在已安装来源之后。
   inactive_reason: d.nullable(d.string({ min: 1, max: 200 })),
+  unresolved: d.nullable(unresolvedDecoder),
 });
 const matchResultsDecoder = d.object({
-  recheckable: d.optional(d.boolean()),
+  recheckable: d.boolean(),
+  // 现在能不能“确认都不匹配”，与忽略入口用同一个判断。
+  dismissible: d.boolean(),
   results: d.array(matchResultDecoder, { max: 50 }),
   sources: d.array(identificationSourceDecoder, { max: 50 }),
 });

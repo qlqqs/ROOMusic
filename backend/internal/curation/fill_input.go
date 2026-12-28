@@ -117,7 +117,7 @@ func fillSeeds(ctx context.Context, tx *sql.Tx, ids []string) ([]fillSample, err
  LEFT JOIN release_grouping_evidence g ON g.release_id=r.id
  JOIN LATERAL (SELECT count(*) n,count(DISTINCT m.position)>1 multidisc,
  bool_or(lower(t.relative_path) LIKE '%.m4a') m4a,bool_or(nullif(t.cue_sheet_path,'') IS NOT NULL) cue,
- coalesce(max((t.scan_tags->>'track_total')::int)>count(*),false) partial,
+ coalesce(max((t.scan_tags->>'track_total')::numeric)>count(*),false) partial,
  count(DISTINCT t.artist)>1 AND EXISTS(SELECT FROM release_field_decisions d WHERE d.release_id=r.id AND d.selected_source='compilation') compilation
  FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=r.id AND t.source_status='present') a ON true
  WHERE ($1::uuid[] IS NULL OR r.id=ANY($1)) ORDER BY r.id`, ids)
@@ -221,7 +221,7 @@ func LoadFillItems(ctx context.Context, tx *sql.Tx, limit int) ([]FillItem, erro
 }
 
 func loadFillScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence, seeds map[string]fillSample) ([]FillItem, error) {
-	scopes, err := loadLocalScopes(ctx, tx, ids, entries, true)
+	scopes, err := loadCorrectionScopes(ctx, tx, ids, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -266,19 +266,28 @@ func fillItemsForScopes(ctx context.Context, tx *sql.Tx, scopes []localAlbum, se
 				f := fillFile(t, scans[t.ID])
 				f.Artists = artists[t.ID]
 				fr.Files = append(fr.Files, f)
-				src := []any{f.ID, f.Path, f.Cue, f.Tags, f.CueTags}
-				if f.LegacyDigest != "" {
-					src = append(src, f.LegacyDigest)
-				}
-				sources = append(sources, operations.Fingerprint(src))
+				sources = append(sources, fillFileSource(f))
 			}
 			item.Releases = append(item.Releases, fr)
 		}
-		slices.Sort(sources)
-		item.Digest = operations.Fingerprint(sources)
+		item.Digest = fillSourceDigest(sources)
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// 范围的出处摘要由各文件的指纹排序后合成；换编号时按同一算法核对来源的文件是否未变。
+func fillFileSource(f FillFile) string {
+	src := []any{f.ID, f.Path, f.Cue, f.Tags, f.CueTags}
+	if f.LegacyDigest != "" {
+		src = append(src, f.LegacyDigest)
+	}
+	return operations.Fingerprint(src)
+}
+
+func fillSourceDigest(sources []string) string {
+	slices.Sort(sources)
+	return operations.Fingerprint(sources)
 }
 
 func scanArtists(ctx context.Context, tx *sql.Tx, ids []string) (map[string][]string, error) {

@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import type { ReleaseMatchResultDTO, UnresolvedDTO } from "../features/curation/api/decoders";
 import type { FieldIssueDTO } from "../features/governance/api/decoders";
+import { formatDateTime, formatUpcomingTime } from "../shared/lib/time";
 import { albumGroup } from "../test/catalog-data";
 import { installFakeApi, installFakeSession, installOverviewApi } from "../test/fake-api";
 import { installCatalogApi } from "../test/fake-catalog";
@@ -9,7 +11,7 @@ import { installGovernanceApi } from "../test/fake-governance";
 import { installCurationApi } from "../test/fake-curation";
 import { installInboxApi } from "../test/fake-inbox";
 import { inboxItemPath, setupInbox } from "../test/inbox-setup";
-import { inboxPlugin, inboxPluginBareCandidate, inboxPluginCandidate, matchResultsFixture, seedInboxSources, seedRemovedInboxSources } from "../test/matches-data";
+import { failedLookup, inboxPlugin, inboxPluginBareCandidate, inboxPluginCandidate, matchResultsFixture, seedInboxSources, seedRemovedInboxSources } from "../test/matches-data";
 import { enableCuration, respondToMatchSelection, unmatchedResult } from "../test/curation-data";
 import { markUncertain, releaseIssuesOf, respondToIssueReview, respondToReleaseIssues, scanIssues, seedAutoOperation, seedIssues, type GovernanceData } from "../test/governance-data";
 import { jsonResponse, sampleResponse } from "../test/http";
@@ -509,6 +511,67 @@ describe("待处理：外部来源", () => {
     expect(await screen.findByText("已撤销对应。")).toBeTruthy();
     await user.click(screen.getByRole("link", { name: /^待处理，/ }));
     expect(await within(issueList()).findByRole("link", { name: /^潮线以北.*外部来源都没认出$/ })).toBeTruthy();
+  });
+
+  /** MusicBrainz 还没有结论的一张专辑：没有别的来源，打开“外部来源”这一项。 */
+  function unresolvedSetup(unresolved: UnresolvedDTO | null, results: ReleaseMatchResultDTO[] = []) {
+    const context = setupInbox();
+    if (context.matches === null) throw new Error("缺少外部匹配夹具");
+    const releaseId = context.matches.first.release_id;
+    context.curation.matchResults.set(releaseId, matchResultsFixture(results, true, unresolved));
+    const user = userEvent.setup();
+    renderApp({ path: inboxItemPath(`release:${releaseId}`, { category: "source" }) });
+    return { ...context, matches: context.matches, user, base: `/api/v1/admin/curation/releases/${releaseId}` };
+  }
+  const rowOf = (table: ReturnType<typeof within>, name: string) => {
+    const row = table.getByText(name).closest("li");
+    if (row === null) throw new Error(`缺少来源行：${name}`);
+    return within(row);
+  };
+
+  it("查询出错的专辑在列表里标明，写出原因、上次和下次的时间，可以粘贴编号对应", async () => {
+    const failed = failedLookup();
+    const { api, user, base, matches } = unresolvedSetup(failed);
+    const region = await sources();
+    expect(within(region).getByRole("heading", { name: "外部来源查询出错" })).toBeTruthy();
+    expect(within(issueList()).getByRole("link", { name: /^潮线以北.*外部来源查询出错$/ })).toBeTruthy();
+    const row = rowOf(within(region), "MusicBrainz");
+    expect(row.getByText("查询出错")).toBeTruthy();
+    expect(row.getByText(`返回的内容无效 · ${formatUpcomingTime(failed.retry_at ?? "")} 重试`)).toBeTruthy();
+    expect(row.getByText(`上次查询 ${formatDateTime(failed.failed_at ?? "")}`)).toBeTruthy();
+
+    await user.type(row.getByRole("textbox", { name: "MusicBrainz 发行编号或地址" }), matches.matching.external_id);
+    await user.click(row.getByRole("button", { name: "预览此发行" }));
+    await user.click(await row.findByRole("button", { name: "就是这张" }));
+    expect(await screen.findByText(/已对应到 MusicBrainz/)).toBeTruthy();
+    expect(api.requestsTo("POST", `${base}/external-match`)[0]?.body).toEqual({ entity: "release", source: "musicbrainz", external_id: matches.matching.external_id });
+  });
+
+  it("查询出错的专辑可以确认都不匹配，撤销后回到查询出错", async () => {
+    const { api, user, base } = unresolvedSetup(failedLookup());
+    const table = within(await sources());
+    await user.click(table.getByRole("button", { name: "确认都不匹配…" }));
+    await user.type(table.getByRole("textbox", { name: "不匹配的原因" }), "没有发行过");
+    await user.click(table.getByRole("button", { name: "确认都不匹配" }));
+    expect(await screen.findByText(/已确认外部来源里没有这张专辑/)).toBeTruthy();
+    expect(api.requestsTo("POST", `${base}/match-dismissal`)[0]?.body).toEqual({ scope: "release", reason: "没有发行过" });
+    expect(await table.findByText("已确认不匹配")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "撤销" }));
+    expect(await rowOf(table, "MusicBrainz").findByText("查询出错")).toBeTruthy();
+    expect(await within(issueList()).findByRole("link", { name: /^潮线以北.*外部来源查询出错$/ })).toBeTruthy();
+  });
+
+  it.each([
+    ["在等重试", failedLookup({ state: "try_later", reason: "source_unavailable" }), "等待重试", "等待重试"],
+    ["还没轮到", null, "还没有结论", "还没查"],
+  ] as const)("来源%s时写明状态，不说都没认出，也没有可以确认的来源", async (_case, unresolved, title, text) => {
+    unresolvedSetup(unresolved);
+    const region = await sources();
+    expect(within(region).getByRole("heading", { name: `外部来源${title}` })).toBeTruthy();
+    const row = rowOf(within(region), "MusicBrainz");
+    expect(row.getByText(text)).toBeTruthy();
+    expect(row.getByRole("textbox", { name: "MusicBrainz 发行编号或地址" })).toBeTruthy();
+    expect(within(region).queryByRole("button", { name: "确认都不匹配…" })).toBeNull();
   });
 
   it("线索不足与修正搁置分别提供重查和重新修正", async () => {

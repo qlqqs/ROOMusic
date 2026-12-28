@@ -101,12 +101,21 @@ func queueRequeryForTest(t *testing.T, f pendingRefreshFixture, scope string, st
 	requirePendingRefreshOK(t, tx.Commit())
 }
 
-func assertRequeryRemaining(t *testing.T, f pendingRefreshFixture, stamp *time.Time, want int) {
+func assertRequeryRemaining(t *testing.T, f pendingRefreshFixture, stamp time.Time, want int) {
 	t.Helper()
-	count, err := curation.RequeryRemaining(t.Context(), f.db, stamp)
+	count, err := curation.RequeryRemaining(t.Context(), f.db, &stamp)
 	requirePendingRefreshOK(t, err)
 	if count != want {
 		t.Fatalf("RequeryRemaining(%v) = %d，期望 %d", stamp, count, want)
+	}
+}
+
+func assertNoRequeryMarks(t *testing.T, f pendingRefreshFixture) {
+	t.Helper()
+	var count int
+	requirePendingRefreshOK(t, f.db.QueryRowContext(t.Context(), `SELECT count(*) FROM curation_work_states WHERE redo_requested_at IS NOT NULL`).Scan(&count))
+	if count != 0 {
+		t.Fatalf("还有 %d 个重查标记，期望没有", count)
 	}
 }
 
@@ -196,7 +205,7 @@ func testRequeryHTTP(t *testing.T) {
 			}
 		})
 	}
-	assertRequeryRemaining(t, f, nil, 0)
+	assertNoRequeryMarks(t, f)
 
 	assertCount := func(want int) {
 		t.Helper()
@@ -221,7 +230,7 @@ func testRequeryHTTP(t *testing.T) {
 	}
 	assertCount(counts.All)
 	assertRequeryTargets(t, f, true, program, unmatched, newRelease)
-	assertRequeryRemaining(t, f, &stamp, counts.All)
+	assertRequeryRemaining(t, f, stamp, counts.All)
 }
 
 func testRequeryPriority(t *testing.T) {
@@ -302,12 +311,11 @@ func testRequeryUnsettled(t *testing.T) {
 	first := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	second := first.Add(time.Minute)
 	queueRequeryForTest(t, f, apicontract.RequeryAll, first, 6)
-	assertRequeryRemaining(t, f, &first, 6)
+	assertRequeryRemaining(t, f, first, 6)
 	queueRequeryForTest(t, f, apicontract.RequeryUnsettled, second, int64(len(want)))
 	assertRequeryTargets(t, f, true, append(want, matched, noState)...)
-	assertRequeryRemaining(t, f, &first, 2)
-	assertRequeryRemaining(t, f, &second, len(want))
-	assertRequeryRemaining(t, f, nil, 7)
+	assertRequeryRemaining(t, f, first, 2)
+	assertRequeryRemaining(t, f, second, len(want))
 
 	var raw []byte
 	requirePendingRefreshOK(t, f.db.QueryRowContext(ctx, `SELECT jsonb_agg(target_id::text ORDER BY target_id) FROM curation_work_states

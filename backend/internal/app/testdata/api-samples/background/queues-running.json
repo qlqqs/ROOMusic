@@ -4,18 +4,20 @@
       {
         "eta_seconds": null,
         "id": "release",
-        "reason": "waiting_for_retry",
+        "reason": "rate_limited",
         "remaining": 1,
         "retry_at": "2026-01-01T00:00:00Z",
-        "state": "waiting"
+        "source_name": "MusicBrainz",
+        "state": "paused"
       },
       {
         "eta_seconds": null,
         "id": "artwork",
-        "reason": null,
-        "remaining": 0,
-        "retry_at": null,
-        "state": "done"
+        "reason": "source_unavailable",
+        "remaining": 1,
+        "retry_at": "2026-01-01T00:00:00Z",
+        "source_name": "Cover Art Archive",
+        "state": "paused"
       },
       {
         "eta_seconds": null,
@@ -23,15 +25,17 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
         "eta_seconds": null,
         "id": "artist_media",
-        "reason": null,
-        "remaining": 0,
-        "retry_at": null,
-        "state": "done"
+        "reason": "waiting_for_retry",
+        "remaining": 1,
+        "retry_at": "2026-01-01T00:00:00Z",
+        "source_name": null,
+        "state": "waiting"
       },
       {
         "eta_seconds": null,
@@ -39,6 +43,7 @@
         "reason": "key_missing",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -47,6 +52,7 @@
         "reason": "source_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -55,6 +61,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -63,6 +70,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -71,6 +79,7 @@
         "reason": null,
         "remaining": 2,
         "retry_at": null,
+        "source_name": null,
         "state": "running"
       },
       {
@@ -79,6 +88,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -87,6 +97,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -95,6 +106,7 @@
         "reason": null,
         "remaining": 3,
         "retry_at": null,
+        "source_name": null,
         "state": "running"
       },
       {
@@ -103,6 +115,7 @@
         "reason": "sonic_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -111,6 +124,7 @@
         "reason": "source_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       }
     ]

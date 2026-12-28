@@ -35,8 +35,11 @@ type Options struct {
 	Logger                 *slog.Logger
 	NewClient              ClientFactory
 	Limiter                *Limiter
-	Now                    func() time.Time
-	After                  func(time.Duration) <-chan time.Time
+	// QueueSource 是后台队列记录暂停用的来源标识，默认与声明相同；同一插件的各上游共用插件的标识。
+	// 单独设置时，这里的请求只负责开暂停窗口，恢复由调用方按整次调用用 QueueRecovered 宣布。
+	QueueSource string
+	Now         func() time.Time
+	After       func(time.Duration) <-chan time.Time
 }
 
 type Requester struct {
@@ -48,6 +51,8 @@ type Requester struct {
 	allowRedirect func(*url.URL) bool
 	cache         cache
 	limiter       *Limiter
+	queueSource   string
+	announces     bool // 请求成功就算来源恢复
 	newClient     ClientFactory
 	after         func(time.Duration) <-chan time.Time
 }
@@ -65,13 +70,17 @@ func NewRequester(d Declaration, opts Options) *Requester {
 	if opts.NewClient == nil {
 		opts.NewClient = egress.NewClient
 	}
+	announces := opts.QueueSource == ""
+	if announces {
+		opts.QueueSource = d.ID
+	}
 	dir := ""
 	if opts.DataDirectory != "" {
 		dir = filepath.Join(opts.DataDirectory, "sources", "cache", d.ID)
 	}
 	return &Requester{mockHost: opts.MockHost,
 		cache:   cache{dir: dir, source: d.ID, logger: opts.Logger, now: opts.Now, failures: make(map[string]time.Time)},
-		limiter: opts.Limiter, newClient: opts.NewClient, after: opts.After,
+		limiter: opts.Limiter, queueSource: opts.QueueSource, announces: announces, newClient: opts.NewClient, after: opts.After,
 		maxRedirects: opts.MaxRedirects, allowRedirect: opts.AllowRedirect,
 	}
 }
@@ -203,6 +212,11 @@ func (r *Requester) GetUpstream(ctx context.Context, address, accept string, pre
 	return res.status, res.contentType, res.body, err
 }
 
+// IsImage 按内容判断下载到的是不是图片，上游出错时可能用 200 返回一个网页。
+func IsImage(body []byte) bool {
+	return strings.HasPrefix(http.DetectContentType(body), "image/")
+}
+
 func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) {
 	c, background := ctx.Value(backgroundKey{}).(caller)
 	if err := c.check(ctx); err != nil {
@@ -227,6 +241,9 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 	if r.language != "" {
 		request.Header.Set("Accept-Language", r.language)
 	}
+	if ctx.Value(sourceCheckKey{}) != nil {
+		return r.checkUpstream(ctx, request, spec, failure)
+	}
 	keyInput := spec.method + " " + request.URL.String()
 	if spec.method == http.MethodPost {
 		keyInput += "\x00" + spec.cacheInput
@@ -248,13 +265,14 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 	}
 	if !failedUntil.IsZero() {
 		r.hit(ctx)
-		return response{}, &QueuePause{Source: r.cache.source, Reason: "source_unavailable", RetryAt: failedUntil}
+		return response{}, &QueuePause{Source: r.queueSource, Reason: "source_unavailable", RetryAt: failedUntil}
 	}
 	if hit {
 		if spec.binaryCache {
 			body, err := base64.StdEncoding.DecodeString(e.Body)
 			if err == nil && int64(len(body)) <= spec.limit && spec.acceptResponse(e.Status, e.ContentType, body) {
 				r.hit(ctx)
+				r.trackCached(ctx, key)
 				return response{status: e.Status, contentType: e.ContentType, body: body}, nil
 			}
 			return response{}, failure
@@ -327,7 +345,7 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		var delay time.Duration
 		if res.status == http.StatusTooManyRequests || res.status == http.StatusServiceUnavailable {
 			requested, ok := retryAfterDelay(res.retryAfter, now)
-			throttled = &QueuePause{Source: r.cache.source, Reason: "rate_limited", RetryAt: now.Add(requested)}
+			throttled = &QueuePause{Source: r.queueSource, Reason: "rate_limited", RetryAt: now.Add(requested)}
 			delay = requested
 			if !ok {
 				delay = min(300*time.Millisecond<<(attempt-1), 3*time.Second)
@@ -342,10 +360,17 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		if throttled != nil && (attempt >= 5 || delay >= deadline.Sub(now)) {
 			break
 		}
+		waited := func() {}
+		if throttled != nil {
+			// 限流后的重试总共不超过上面的 10 秒，与限速等待一样不算请求方的用时。
+			waited = limiterWait(ctx)
+		}
 		select {
 		case <-ctx.Done():
+			waited()
 			return response{}, ctx.Err()
 		case <-r.after(delay):
+			waited()
 		}
 	}
 	if queue.policy != nil {
@@ -360,6 +385,56 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 		return response{}, throttled
 	}
 	return response{}, failure
+}
+
+// acquire 取得出站许可，排队的时间不算请求方的用时。
+func (r *Requester) acquire(ctx context.Context, background bool) error {
+	waited := limiterWait(ctx)
+	defer waited()
+	return r.limiter.acquire(ctx, background)
+}
+
+// once 只发一次，供核对来源用：不看暂停窗口、不读写缓存、不重试，也不占本项的请求额度。
+func (r *Requester) once(ctx context.Context, request *http.Request, spec requestSpec) (response, error) {
+	c, background := ctx.Value(backgroundKey{}).(caller)
+	if err := c.check(ctx); err != nil {
+		return response{}, err
+	}
+	if err := r.acquire(ctx, background); err != nil {
+		return response{}, err
+	}
+	defer r.limiter.release(false)
+	// 请求额度只在第 1 次尝试扣除，核对记为第 0 次。
+	return r.fetchAttempt(ctx, c, request, 0, spec, r.limiter.startSerial)
+}
+
+// repeat 返回把这条请求再发一次的核对，只看状态码。解析函数会写原调用方的变量并占住它的数据，不留下。
+func (r *Requester) repeat(request *http.Request, spec requestSpec) SourceCheck {
+	request = request.Clone(context.Background())
+	spec = requestSpec{limit: spec.limit, timeout: spec.timeout, prepare: spec.prepare, form: spec.form}
+	return func(ctx context.Context) bool {
+		res, err := r.once(ctx, request, spec)
+		return err == nil && !res.retry && res.succeeded()
+	}
+}
+
+// checkUpstream 发插件在核对调用里的上游请求。
+func (r *Requester) checkUpstream(ctx context.Context, request *http.Request, spec requestSpec, failure error) (response, error) {
+	res, err := r.once(ctx, request, spec)
+	if err != nil {
+		return response{}, err
+	}
+	if res.retry || res.body == nil || !spec.acceptResponse(res.status, res.contentType, res.body) {
+		return response{}, failure
+	}
+	if res.succeeded() {
+		markOutbound(ctx)
+	}
+	return res, nil
+}
+
+func (res response) succeeded() bool {
+	return res.status >= 200 && res.status < 300 || res.status == http.StatusNotFound
 }
 
 func (spec requestSpec) interpret(res response) (empty, retry bool, err error) {
@@ -403,13 +478,13 @@ func retryAfterDelay(header string, now time.Time) (time.Duration, bool) {
 }
 
 func (r *Requester) attempt(ctx context.Context, c caller, background bool, request *http.Request, attempt int, spec requestSpec, key string, queue queueRequest, failure error) (response, error) {
-	source := r.cache.source
+	source := r.queueSource
 	if queue.policy != nil {
-		if pause := queue.policy.Pause(source); pause != nil {
+		if pause := queue.attribute(queue.policy.Pause(source)); pause != nil {
 			return response{}, pause
 		}
 	}
-	if err := r.limiter.acquire(ctx, background); err != nil {
+	if err := r.acquire(ctx, background); err != nil {
 		return response{}, err
 	}
 	held := true
@@ -420,7 +495,7 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 	}()
 	if queue.policy != nil {
 		// 等待许可期间，先前的请求可能刚让来源进入冷却。
-		if pause := queue.policy.Pause(source); pause != nil {
+		if pause := queue.attribute(queue.policy.Pause(source)); pause != nil {
 			return response{}, pause
 		}
 	}
@@ -454,19 +529,28 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 		return res, failure
 	}
 	result, err := r.decodeResponse(ctx, spec, res, key, background, failure)
-	valid := (!result.retry && err == nil || errors.Is(err, ErrNotFound)) &&
-		(res.status >= 200 && res.status < 300 || res.status == http.StatusNotFound)
+	answered := !result.retry && err == nil || errors.Is(err, ErrNotFound)
+	valid := answered && res.succeeded()
 	if valid {
+		markOutbound(ctx)
+	}
+	if valid && r.announces {
 		if policy := r.coolingPolicy.Swap(nil); policy != nil && policy != queue.policy {
-			policy.recovered(source)
+			policy.recovered(source, nil)
 		}
 	}
 	if queue.policy == nil {
 		return result, err
 	}
-	if (err == nil && !result.retry) || errors.Is(err, ErrNotFound) {
+	if answered {
 		if valid {
-			queue.policy.recovered(source)
+			if r.announces {
+				var check SourceCheck
+				if spec.decode != nil {
+					check = r.repeat(request, spec)
+				}
+				queue.policy.recovered(source, check)
+			}
 			if res.status != http.StatusNotFound && queue.success != nil {
 				queue.success(source)
 			}
@@ -488,8 +572,8 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 }
 
 func (r *Requester) pauseQueue(queue queueRequest, reason string, retryAfter time.Duration, network bool) *QueuePause {
-	pause := queue.policy.failed(r.cache.source, reason, retryAfter, network)
-	if pause != nil {
+	pause := queue.attribute(queue.policy.failed(r.queueSource, reason, retryAfter, network))
+	if pause != nil && r.announces {
 		r.coolingPolicy.Store(queue.policy)
 	}
 	return pause
@@ -504,6 +588,7 @@ func (r *Requester) decodeResponse(ctx context.Context, spec requestSpec, res re
 			}
 			if res.status == 200 || res.status == 404 {
 				r.cache.storeContent(ctx, key, res.status, []byte(base64.StdEncoding.EncodeToString(res.body)), res.contentType, res.status == 404, background)
+				r.trackCached(ctx, key)
 			}
 			return res, nil
 		}
@@ -672,7 +757,9 @@ func (r *Requester) checkRedirect(target *url.URL, via []*http.Request) error {
 	if target.Scheme != "https" && !(fromHTTP && target.Scheme == "http") {
 		return &egress.Error{Code: egress.CodeSchemeNotAllowed}
 	}
-	if target.User != nil || (target.Port() != "" && target.Port() != "443" && !r.mockHost.Matches(target)) || r.allowRedirect == nil || !r.allowRedirect(target) {
+	// 与最初请求同主机、同端口的跳转不比首发请求多出风险，配置在非 443 端口的服务（如 MusicBrainz 镜像）也能跳转。
+	sameOrigin := SameHostPort(target, via[0].URL)
+	if target.User != nil || (target.Port() != "" && target.Port() != "443" && !sameOrigin && !r.mockHost.Matches(target)) || r.allowRedirect == nil || !r.allowRedirect(target) {
 		return &egress.Error{Code: egress.CodeAddressNotAllowed}
 	}
 	return nil

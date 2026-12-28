@@ -39,7 +39,7 @@ func requeryOwner(ctx context.Context, q operations.Queryer, e catalog.CurationE
 	return owner, err
 }
 
-func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.CurationEvidence, r sources.ReleaseFinder, f sources.RecordingFinder, step *FingerprintStep, a sources.ArtistFinder) (MatchResult, error) {
+func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.CurationEvidence, r sources.ReleaseFinder, f sources.RecordingFinder, step *FingerprintStep, a sources.ArtistFinder, sameGroup groupCheck) (MatchResult, error) {
 	owner, err := requeryOwner(ctx, w.db, e)
 	if err != nil {
 		return MatchResult{}, err
@@ -67,9 +67,14 @@ func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.Cu
 	}
 	sameEdition := m.Release != nil && m.Release.ID == e.ExternalID
 	oldGroup := existingMatchGroup(e, u.releaseState)
-	sameGroup := group != "" && group == oldGroup
 	certain := m.Status == "matched" && !m.Snapshot.Unverified
-	if certain && sameGroup && !sameEdition && m.Level == "release" && m.Release != nil && !m.reviewEdition() {
+	inGroup := false
+	if certain && !sameEdition {
+		if inGroup, err = sameGroup(oldGroup, group); err != nil {
+			return m, err
+		}
+	}
+	if inGroup && m.Level == "release" && m.Release != nil && !m.reviewEdition() {
 		replaced, err := w.tryReplaceEdition(ctx, u, e, owner, m)
 		if err != nil {
 			return m, err
@@ -84,13 +89,13 @@ func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.Cu
 	}
 	defer tx.Rollback()
 	state := u.releaseState
-	if err = lockEditionEvidence(ctx, tx, w.writer, state, e, owner); err != nil {
+	if err = lockEditionEvidence(ctx, tx, w.writer, state, e, owner, false); err != nil {
 		return m, err
 	}
 	now := w.opts.Now().UTC()
-	disagrees := certain && !sameEdition && group != "" && oldGroup != "" && !sameGroup
+	disagrees := certain && !sameEdition && group != "" && oldGroup != "" && !inGroup
 	sameRecording := m.Recording != nil && len(e.Tracks) == 1 && m.Recording.ID == e.Tracks[0].ExternalID
-	agrees := certain && (sameEdition || sameGroup || sameRecording)
+	agrees := certain && (sameEdition || inGroup || sameRecording)
 	// 来源结论承载冲突列表。外部对应、旧版次差异和操作归属仍保留，以便下次重查。
 	if disagrees {
 		err = recordRequeryDisagreement(ctx, tx, e, state, m, group, owner, now)
@@ -103,19 +108,56 @@ func (w *Worker) requeryLinkedRelease(ctx context.Context, u *unit, e catalog.Cu
 	if err != nil {
 		return m, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',match_rule_version=$2,rule_version=$2,requery_match_version=NULL,
- manual_requested_at=NULL,redo_requested_at=NULL,needs_work=false,retry_count=0,
- result=result-'full_requery'-'requery_error'-'retry'-'manual_recheck'-'version_clues_changed',
- next_attempt_at=CASE WHEN EXISTS (SELECT FROM curation_edition_matches m WHERE m.release_id=$1 AND (m.level='release_group' OR m.version_uncertain)) THEN $3::timestamptz END,
- input_digest=$4,identity_digest=$5,gap_digest=$6,file_digest=$7,local_rule_version=$8,updated_at=now()
- WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, now.Add(editionReviewInterval), ReleaseDigest(e), IdentityDigest(e), GapDigest(e), e.FileDigest, LocalRuleVersion)
-	if err != nil {
+	if err = registerLinkedState(ctx, tx, e, now); err != nil {
 		return m, err
 	}
 	if err = tx.Commit(); err != nil {
 		return m, err
 	}
 	return m, errReleaseChanged
+}
+
+// 已有对应保持不变时，登记当前规则、输入与文件状态，之后只随新的变化重新排队。
+func registerLinkedState(ctx context.Context, tx *sql.Tx, e catalog.CurationEvidence, now time.Time) error {
+	_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='matched',match_rule_version=$2,rule_version=$2,requery_match_version=NULL,
+ manual_requested_at=NULL,redo_requested_at=NULL,needs_work=false,retry_count=0,
+ result=result-'full_requery'-'requery_error'-'retry'-'manual_recheck'-'version_clues_changed',
+ next_attempt_at=CASE WHEN EXISTS (SELECT FROM curation_edition_matches m WHERE m.release_id=$1 AND (m.level='release_group' OR m.version_uncertain)) THEN $3::timestamptz END,
+ input_digest=$4,identity_digest=$5,gap_digest=$6,file_digest=$7,local_rule_version=$8,updated_at=now()
+ WHERE subject='release' AND target_id=$1`, e.ID, MatchRuleVersion, now.Add(editionReviewInterval), ReleaseDigest(e), IdentityDigest(e), GapDigest(e), e.FileDigest, LocalRuleVersion)
+	return err
+}
+
+// groupCheck 判断找到的组是不是现有对应的组，任一编号为空都不算。
+type groupCheck func(linked, found string) (bool, error)
+
+// 组被 MusicBrainz 合并后，本地登记的仍是旧编号，来源给的是现用编号。两个编号不同时读一次原对应，取它现在的组再比。
+// 一次处理共用一个 groupCheck，最多读一次。
+func (w *Worker) linkedGroupCheck(ctx context.Context, e catalog.CurationEvidence, r sources.ReleaseFinder) groupCheck {
+	read := false
+	var current string
+	return func(linked, found string) (bool, error) {
+		if linked == "" || found == "" || linked == found {
+			return linked != "" && found != "", nil
+		}
+		if !read {
+			var err error
+			if current, err = w.currentLinkedGroup(ctx, e, r); err != nil {
+				return false, err
+			}
+			read = true
+		}
+		return current == found, nil
+	}
+}
+
+func (w *Worker) currentLinkedGroup(ctx context.Context, e catalog.CurationEvidence, r sources.ReleaseFinder) (string, error) {
+	if e.ExternalID != "" {
+		release, err := queryResult(r.ReleaseByID(ctx, e.ExternalID))
+		return release.Group.ID, err
+	}
+	group, err := queryResult(w.sources.ReleaseGroupDetails(ctx, "musicbrainz", e.ReleaseGroupMatchID))
+	return group.ID, err
 }
 
 // 冲突快照同时列出旧对应和这次识别到的对应，同一发行再次重查时更新同一条来源结论。

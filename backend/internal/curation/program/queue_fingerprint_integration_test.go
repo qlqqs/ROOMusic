@@ -314,17 +314,17 @@ func TestPostgreSQLQueueProgressMixesReadyWaitingAndQueryError(t *testing.T) {
 				jsonb_build_object('retry',jsonb_build_object('source',$6::text,'reason',$7::text,'kind',$8::text)) END)`,
 			id, MatchRuleVersion, status, when, retries, source, reason, kind)
 	}
-	gate := curation.NewSources(f.db)
+	gate := curation.NewSources(f.db, curation.SourceRegistration{Declaration: musicbrainz.Declaration()})
 	w := NewWorker(f.db, f.writer, gate, func(context.Context) (bool, error) { return false, nil }, nil, Options{
 		Now: func() time.Time { return now },
 	})
 	pause := sources.QueuePause{Source: "musicbrainz", Reason: "rate_limited", RetryAt: retryAt}
 	w.policy.RestorePause(pause)
-	w.setQueueState("release", "paused", pause.Reason, &pause)
+	w.setQueueState("release", "paused", pause.Reason)
 	p, err := f.writer.Progress(ctx, MatchRuleVersion, w)
 	requirePendingRefreshOK(t, err)
 	q := p.Queues[0]
-	if p.Releases.Total != 3 || p.Releases.Processed != 1 || p.Releases.TryLater != 1 || p.Releases.QueryError != 1 ||
+	if p.Releases.Total != 3 || p.Releases.Processed != 1 || p.Releases.TryLater != 1 || p.Releases.QueryError != 1 || p.Releases.Recheckable != 1 ||
 		q.Remaining != 2 || q.Ready != 1 || q.Source == nil || *q.Source != "musicbrainz" ||
 		q.RetryAt == nil || !q.RetryAt.Equal(retryAt) {
 		t.Fatalf("队列应保留一个待领和一个等待，发行进度 %+v，队列 %+v", p.Releases, q)
@@ -341,12 +341,12 @@ func TestPostgreSQLQueueProgressMixesReadyWaitingAndQueryError(t *testing.T) {
 	f.exec(t, `UPDATE tracks SET source_status='missing' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, ids[2])
 	p, err = f.writer.Progress(ctx, MatchRuleVersion, w)
 	requirePendingRefreshOK(t, err)
-	if p.Releases.Total != 2 || p.Releases.QueryError != 0 || p.Releases.Processed != 0 || p.Releases.TryLater != 1 {
+	if p.Releases.Total != 2 || p.Releases.QueryError != 0 || p.Releases.Processed != 0 || p.Releases.TryLater != 1 || p.Releases.Recheckable != 0 {
 		t.Fatalf("隐藏查询出错项后的发行进度 %+v", p.Releases)
 	}
 
 	f.exec(t, `UPDATE curation_work_states SET needs_work=false WHERE subject='release' AND target_id=$1`, ids[0])
-	w.setQueueState("release", "idle", "", nil)
+	w.setQueueState("release", "idle", "")
 	p, err = f.writer.Progress(ctx, MatchRuleVersion, w)
 	requirePendingRefreshOK(t, err)
 	q = p.Queues[0]

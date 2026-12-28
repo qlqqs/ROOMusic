@@ -129,7 +129,10 @@ func directoryKeys(r localRelease) []string {
 	return dirs
 }
 
+const localArtistScopeKey = "artist/"
+
 // 以目录、父目录内专辑标签和从 1 开始的共同艺人建索引，一次连通所有有关发行。
+// 修正范围不用艺人键：出处只能来自本专辑的文件和目录，同艺人的其他专辑在请求里用不上。
 func localScopeKeys(r catalog.LocalScopeRelease) []string {
 	var dirs []string
 	for _, t := range r.Tracks {
@@ -152,7 +155,7 @@ func localScopeKeys(r catalog.LocalScopeRelease) []string {
 			keys = appendOnce(keys, "album/"+prefix+textnorm.MergeKey(tag.Value))
 		}
 		if t.Position == 1 && artist != "" && !metadata.IsCompilationPlaceholder(artist) && metadata.FieldAuthenticity("artist", artist, "", false, false) != metadata.Placeholder {
-			keys = appendOnce(keys, "artist/"+prefix+textnorm.Text(artist))
+			keys = appendOnce(keys, localArtistScopeKey+prefix+textnorm.Text(artist))
 		}
 	}
 	return keys
@@ -193,18 +196,23 @@ func connectedLocalGroups(keys map[string][]string, ids []string) [][]string {
 }
 
 func localScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) ([]localAlbum, error) {
-	return loadLocalScopes(ctx, tx, ids, entries, false)
+	data, err := readLocalScopeData(ctx, tx, ids, entries)
+	if err != nil {
+		return nil, err
+	}
+	return data.scopes(ids, false), nil
 }
 
 const manualGroupingOperation = `op.operation_type='local_model_grouping' AND (op.origin->>'source') IS DISTINCT FROM 'curation'
  AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=op.id)`
 
-func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence, explicit bool) ([]localAlbum, error) {
-	data, err := readLocalScopeData(ctx, tx, ids, entries)
+// loadCorrectionScopes 只沿目录和专辑标签连通，不为修正加载同艺人的其他专辑。
+func loadCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) ([]localAlbum, error) {
+	data, err := readScopeData(ctx, tx, ids, entries, false)
 	if err != nil {
 		return nil, err
 	}
-	return data.scopes(ids, explicit), nil
+	return data.correctionScopes(ids), nil
 }
 
 type localScopeRow struct {
@@ -213,19 +221,37 @@ type localScopeRow struct {
 	conflicts          []byte
 }
 
+// groups 按全部范围键连通，供归组问题和管家重新归组；correctionGroups 不用艺人键，供修正。
 type localScopeData struct {
-	entries map[string]catalog.CurationEvidence
-	files   map[string]catalog.LocalFile
-	rows    []localScopeRow
-	groups  [][]string
+	entries          map[string]catalog.CurationEvidence
+	files            map[string]catalog.LocalFile
+	rows             []localScopeRow
+	groups           [][]string
+	correctionGroups [][]string
 }
 
 func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) (*localScopeData, error) {
-	groups, err := indexedLocalGroups(ctx, tx, ids)
+	return readScopeData(ctx, tx, ids, entries, true)
+}
+
+// 不需要归组问题时不沿艺人键连通，只读取修正范围的成员。
+func readScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence, grouping bool) (*localScopeData, error) {
+	keys, err := indexedLocalKeys(ctx, tx, ids, grouping)
 	if err != nil {
 		return nil, err
 	}
-	connected := slices.Concat(groups...)
+	data := &localScopeData{}
+	if grouping {
+		data.groups = connectedLocalGroups(keys, ids)
+		for id, values := range keys {
+			keys[id] = withoutArtistKeys(values)
+		}
+	}
+	data.correctionGroups = connectedLocalGroups(keys, ids)
+	connected := slices.Concat(data.groups...)
+	if !grouping {
+		connected = slices.Concat(data.correctionGroups...)
+	}
 	missing := []string{}
 	for _, id := range connected {
 		if _, ok := entries[id]; !ok {
@@ -256,7 +282,7 @@ func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries m
 		return nil, err
 	}
 	defer rows.Close()
-	data := &localScopeData{entries: full, files: files, groups: groups}
+	data.entries, data.files = full, files
 	for rows.Next() {
 		var row localScopeRow
 		if err := rows.Scan(&row.id, &row.protected, &row.grouped, &row.conflicts); err != nil {
@@ -276,6 +302,14 @@ func (data *localScopeData) mergeGroups() {
 }
 
 func (data *localScopeData) scopes(ids []string, explicit bool) []localAlbum {
+	return data.build(data.groups, ids, explicit)
+}
+
+func (data *localScopeData) correctionScopes(ids []string) []localAlbum {
+	return data.build(data.correctionGroups, ids, true)
+}
+
+func (data *localScopeData) build(groups [][]string, ids []string, explicit bool) []localAlbum {
 	releases := make(map[string]localRelease, len(data.rows))
 	for _, row := range data.rows {
 		r := makeLocalRelease(data.entries[row.id], data.files)
@@ -313,7 +347,7 @@ func (data *localScopeData) scopes(ids []string, explicit bool) []localAlbum {
 		releases[row.id] = r
 	}
 	var scopes []localAlbum
-	for _, members := range data.groups {
+	for _, members := range groups {
 		var a localAlbum
 		included := false
 		var source []string
@@ -377,16 +411,52 @@ func (data *localScopeData) scopes(ids []string, explicit bool) []localAlbum {
 }
 
 func ProjectLocalItems(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) error {
-
-	scopes, err := localScopes(ctx, tx, ids, entries)
+	data, err := readLocalScopeData(ctx, tx, ids, entries)
 	if err != nil {
 		return err
 	}
-	return projectLocalScopes(ctx, tx, ids, scopes)
+	return projectLocalScopes(ctx, tx, ids, data)
 }
 
-func projectLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, scopes []localAlbum) error {
-	var err error
+// $1 是发行编号。
+const openLocalItems = `kind='local_cleanup' AND status<>'resolved' AND (target_id=ANY($1::uuid[]) OR member_release_ids ?| $1::uuid[]::text[])`
+
+// expandLocalScopes 计算 ids 所在的归组范围，再把被牵动的未结束归组项的成员补进来重算，直到成员不再增加。
+// 这些项随后会让位，移走一张时留下的成员要在同一次投影里重新提出，它们自己不会再被投影到。
+func expandLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, data *localScopeData) ([]string, []localAlbum, error) {
+	for {
+		scopes := data.scopes(ids, false)
+		known := slices.Clone(ids)
+		for _, a := range scopes {
+			for _, id := range a.ReleaseIDs {
+				known = appendOnce(known, id)
+			}
+		}
+		stored, err := modelStrings(tx.QueryContext(ctx, `SELECT DISTINCT jsonb_array_elements_text(member_release_ids) FROM curation_pending_items WHERE `+openLocalItems, known))
+		if err != nil {
+			return nil, nil, err
+		}
+		added := false
+		for _, id := range stored {
+			if !slices.Contains(known, id) {
+				known, added = append(known, id), true
+			}
+		}
+		if !added {
+			return known, scopes, nil
+		}
+		ids = known
+		if data, err = readLocalScopeData(ctx, tx, ids, data.entries); err != nil {
+			return nil, nil, err
+		}
+	}
+}
+
+func projectLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, data *localScopeData) error {
+	ids, scopes, err := expandLocalScopes(ctx, tx, ids, data)
+	if err != nil {
+		return err
+	}
 	current := make([]string, 0, len(scopes))
 	var ns freshSweepNamespace
 	if len(scopes) > 0 {
@@ -395,13 +465,11 @@ func projectLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, scopes []
 			return err
 		}
 	}
-	// 范围会连到传入发行之外的成员，那些发行原有的未结束项也要让位。
-	affectedIDs := slices.Clone(ids)
 	for _, a := range scopes {
 		current = append(current, ns.key(a.itemID()))
-		affectedIDs = append(affectedIDs, a.ReleaseIDs...)
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items p SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE kind='local_cleanup' AND (target_id=ANY($1::uuid[]) OR p.member_release_ids ?| $1::uuid[]::text[]) AND status<>'resolved' AND NOT(id=ANY($2::uuid[]))`, affectedIDs, current)
+	// 范围会连到传入发行之外的成员，那些发行原有的未结束项也要让位。
+	_, err = tx.ExecContext(ctx, `UPDATE curation_pending_items SET status='resolved',resolution='inputs_changed',resolved_at=now(),updated_at=now() WHERE `+openLocalItems+` AND NOT(id=ANY($2::uuid[]))`, ids, current)
 	if err != nil {
 		return err
 	}

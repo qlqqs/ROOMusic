@@ -32,7 +32,7 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 		var gotIDs []string
 		rows := make(map[string]backgroundQueue, len(wantIDs))
 		for _, item := range body.Items {
-			for _, key := range []string{"id", "state", "reason", "remaining", "eta_seconds", "retry_at"} {
+			for _, key := range []string{"id", "state", "reason", "remaining", "eta_seconds", "retry_at", "source_name"} {
 				if _, exists := item[key]; !exists {
 					t.Errorf("队列行缺少 %q 字段：%v", key, item)
 				}
@@ -96,11 +96,19 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 	}
 	mustExec(t, f.application, `UPDATE curation_correction_scopes SET finished_at=now()-interval '30 minutes' WHERE $1=ANY(release_ids)`, releases[0])
 	retry := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
-	requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, curation.WorkState{
-		Subject: "release", TargetID: releases[0], RuleVersion: 1, InputDigest: "fixture",
-		Status: "try_later", NextAttemptAt: &retry, Result: json.RawMessage(`{"retry":{"source":"musicbrainz","reason":"invalid_response"}}`),
-	}))
-	mustExec(t, f.application, `UPDATE curation_work_states SET queue_release_id=target_id, needs_work=false WHERE subject='release' AND target_id=$1`, releases[0])
+	// 限流和连不上时写明是哪个来源，只是这一张的请求失败时不写。
+	blocked := map[string]struct{ source, reason, state, shown, name string }{
+		"release":      {"musicbrainz", "rate_limited", "paused", "rate_limited", "MusicBrainz"},
+		"artwork":      {"coverartarchive", "source_unavailable", "paused", "source_unavailable", "Cover Art Archive"},
+		"artist_media": {"musicbrainz", "request_failed", "waiting", "waiting_for_retry", ""},
+	}
+	for subject, b := range blocked {
+		requireCurationOK(t, curation.SaveWorkState(t.Context(), f.application.database, curation.WorkState{
+			Subject: subject, TargetID: releases[0], RuleVersion: 1, InputDigest: "fixture",
+			Status: "try_later", NextAttemptAt: &retry, Result: json.RawMessage(`{"retry":{"source":"` + b.source + `","reason":"` + b.reason + `"}}`),
+		}))
+	}
+	mustExec(t, f.application, `UPDATE curation_work_states SET queue_release_id=target_id, needs_work=false WHERE target_id=$1`, releases[0])
 	mustExec(t, f.application, `INSERT INTO curation_pending_items(target_type,target_id,kind,status,rule_version,input_digest,evidence,claimed_at)
  SELECT 'release',id,'release_description',status,1,'介绍','{}',CASE WHEN status='in_progress' THEN now() END
  FROM unnest($1::uuid[],ARRAY['waiting_model','waiting_route','in_progress']) AS items(id,status)`, releases)
@@ -114,12 +122,17 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 	if correction.Remaining != 2 || correction.ETASeconds == nil || *correction.ETASeconds != 7200 {
 		t.Errorf("修正剩余=%d ETA=%v，期望 2 和 7200", correction.Remaining, correction.ETASeconds)
 	}
-	hasRetry := false
-	for _, row := range running {
-		hasRetry = hasRetry || row.RetryAt != nil
-	}
-	if !hasRetry {
-		t.Error("运行中样本缺少带重试时间的队列")
+	for id, row := range running {
+		b, ok := blocked[id]
+		if ok {
+			requireBackgroundState(t, row, b.state, b.shown)
+			if row.RetryAt == nil || !row.RetryAt.Equal(retry) {
+				t.Errorf("%s 的重试时间 %v，期望 %v", id, row.RetryAt, retry)
+			}
+		}
+		if (row.SourceName != nil) != (b.name != "") || row.SourceName != nil && *row.SourceName != b.name {
+			t.Errorf("%s 的来源名 %v，期望 %q", id, row.SourceName, b.name)
+		}
 	}
 	now := f.clock.options().Now()
 	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), now, 20000, 0, 0, 0))

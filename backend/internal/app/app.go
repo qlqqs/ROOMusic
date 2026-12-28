@@ -619,7 +619,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	curationHandlers := curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).WithAttachmentReader(library.ReadArtworkAttachment)
 	curationHandlers.Register(mux)
-	background := backgroundQueues{guard: guard, writer: curationWriter, program: programWorker, model: scheduler, analysis: progress}
+	background := backgroundQueues{guard: guard, writer: curationWriter, sources: sourceGate, program: programWorker, model: scheduler, analysis: progress}
 	mux.HandleFunc("GET /api/v1/admin/background/queues", background.serve)
 	playbackapi.New(guard, playbackService, logger, playbackapi.Options{
 		AnalysisProgress: progress, AnalysisSettings: analysisSettings,

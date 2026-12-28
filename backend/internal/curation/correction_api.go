@@ -181,11 +181,7 @@ func (w *Writer) RetryCorrections(ctx context.Context, actor, key, release strin
 			return nil, operations.NotFound("not_found", i18n.T("此发行没有可修正的目录。", "This release has no folder eligible for correction."))
 		}
 		if release != "" {
-			rows, err := tx.QueryContext(ctx, `SELECT DISTINCT unnest(release_ids)::text FROM curation_correction_scopes WHERE $1=ANY(release_ids)`, release)
-			if err != nil {
-				return nil, err
-			}
-			ids, err := correctionIDs(rows)
+			ids, err := modelStrings(tx.QueryContext(ctx, `SELECT DISTINCT unnest(release_ids)::text FROM curation_correction_scopes WHERE $1=ANY(release_ids)`, release))
 			if err != nil {
 				return nil, err
 			}

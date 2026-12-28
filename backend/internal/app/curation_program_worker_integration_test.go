@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -153,33 +154,41 @@ func TestPostgreSQLCurationProgramRetry(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLCurationProgramAlbumQueryErrorStopsAfterThree(t *testing.T) {
+func TestPostgreSQLCurationProgramAlbumQueryErrorRetriesDaily(t *testing.T) {
 	f := newProgramFixture(t)
 	f.enable(t)
 	f.tagged(t)
+	var recovered atomic.Bool
 	f.source.hook = func(method string) error {
-		if method == "ReleaseByID" {
+		if method == "ReleaseByID" && !recovered.Load() {
 			return sources.ErrInvalidResponse
 		}
 		return nil
 	}
 	f.run(t)
-	for i, delay := range []time.Duration{5 * time.Second, 10 * time.Second} {
-		state := f.stateFor(t, "release", f.a)
-		if state.Status != "try_later" || state.RetryCount != i+1 || state.Attempts != 0 || state.Generation != 0 ||
-			state.RetrySource != "musicbrainz" || state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(f.clock.options().Now().Add(delay)) {
-			t.Fatalf("第 %d 次专辑响应错误应等待 %v，状态 %+v", i+1, delay, state)
+	since := programRetryTime(t, f.application, "release", f.a, "since")
+	for i, delay := range []time.Duration{5 * time.Second, 10 * time.Second, 24 * time.Hour, 24 * time.Hour} {
+		want := "try_later"
+		if i >= 2 {
+			want = "query_error"
 		}
-		f.clock.advance(t, delay)
+		state := f.stateFor(t, "release", f.a)
+		if state.Status != want || state.RetryCount != i+1 || state.Attempts != 0 || state.Generation != 0 ||
+			state.RetrySource != "musicbrainz" || state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(f.clock.options().Now().Add(delay)) {
+			t.Fatalf("第 %d 次专辑响应错误应为 %s，等 %v，状态 %+v", i+1, want, delay, state)
+		}
+		if got := programRetryTime(t, f.application, "release", f.a, "since"); !got.Equal(since) {
+			t.Fatalf("第 %d 次失败改写了这一轮的起始时间：%s，期望 %s", i+1, got, since)
+		}
+		f.clock.advance(t, delay-time.Second)
+		if got := f.source.callCount("ReleaseByID"); got != i+1 {
+			t.Fatalf("第 %d 次错误后提前出站，请求 %d", i+1, got)
+		}
+		recovered.Store(i == 3)
+		f.clock.advance(t, time.Second)
 	}
-	state := f.stateFor(t, "release", f.a)
-	if state.Status != "query_error" || state.RetryCount != 3 || state.Attempts != 0 || state.Generation != 0 ||
-		state.NextAttemptAt != nil || f.source.callCount("ReleaseByID") != 3 {
-		t.Fatalf("第三次专辑错误应停止查询，状态 %+v，请求 %d", state, f.source.callCount("ReleaseByID"))
-	}
-	f.clock.advance(t, 90*24*time.Hour)
-	if got := f.source.callCount("ReleaseByID"); got != 3 {
-		t.Fatalf("query_error 在普通到期时间和后台轮询中不应再次出站，请求 %d", got)
+	if state := f.assertRelease(t, f.a, "matched", "tag_id"); state.RetryCount != 0 || state.NextAttemptAt != nil {
+		t.Fatalf("每天的自动重试成功后应正常落结论并清掉计次：%+v", state)
 	}
 }
 
@@ -252,7 +261,12 @@ func TestPostgreSQLCurationProgramRescanAndChanges(t *testing.T) {
 	mustExec(t, f.application, `UPDATE tracks SET source_modified_at=now() WHERE id=$1`, track)
 	programFinishedScan(t, f.application, f.a)
 	f.clock.advance(t, time.Minute)
-	f.assertRelease(t, f.a, "conflict", "tag_id")
+	// 发行编号没变，录音编号换成这张发行里没有的，可能只是合并前的旧编号：记差异，对应不变。
+	f.assertRelease(t, f.a, "matched", "tag_id")
+	f.assertCount(t, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND status='matched' AND 'recording_tag_mismatch'=ANY(accepted_differences)`, f.a)
+	if got := f.linkOwner(t, f.a); got != owner {
+		t.Fatalf("对应不应改写：%s -> %s", owner, got)
+	}
 }
 
 func TestPostgreSQLCurationProgramRestart(t *testing.T) {

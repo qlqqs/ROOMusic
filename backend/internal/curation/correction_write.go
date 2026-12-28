@@ -214,7 +214,7 @@ func (w *Writer) CompleteCorrection(ctx context.Context, run, batch, actor, mode
 		return i.ID == original.ID && i.Digest == original.Digest && i.Digest == digest && slices.Equal(fillMembers(i), ids)
 	})
 	if pos < 0 {
-		if err = projectCorrectionItems(ctx, tx, ids, beforeEvidence, rebuilt); err != nil {
+		if err = ProjectCorrectionScopes(ctx, tx, ids, beforeEvidence); err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, releaseCorrectionClaims+` WHERE run_id=$1 AND directory_key=$2`, run, original.ID)
@@ -264,9 +264,11 @@ func carryCorrectionAnswers(ctx context.Context, tx *sql.Tx, item FillItem, answ
 	return answers, nil
 }
 
+// asked 非空表示本地复核只沿用了部分答案：写入沿用的值，已完成的范围带着操作和结果回到等待，由模型再问一次。
 type correctionCompletion struct {
 	actor, batch, model, operationKey, previousOwner  string
 	compare, modelAttempt, requestRedo, sourceChanged bool
+	asked                                             map[FillSlot]bool
 }
 
 // 调用方持有目录写锁和范围行锁。模型完成与本地复核共用整轮替换和投影刷新。
@@ -300,7 +302,7 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 				changed = append(changed, operations.Target{Type: "release", ID: v.release})
 			}
 			if compare {
-				unchanged, err := compareCorrectionRedoValues(ctx, tx, completion.previousOwner, op)
+				unchanged, err := compareCorrectionRedoValues(ctx, tx, item, completion.previousOwner, op)
 				if err != nil {
 					return operations.Outcome{}, err
 				}
@@ -333,7 +335,7 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 			unchanged = true
 			owner = completion.previousOwner
 			if completion.sourceChanged {
-				if _, err := tx.ExecContext(ctx, `UPDATE curation_correction_values SET source_digest=$2 WHERE operation_id=$1`, owner, item.Digest); err != nil {
+				if _, err := tx.ExecContext(ctx, `UPDATE curation_correction_values SET source_digest=$2 WHERE operation_id=$1 AND directory_key=$3`, owner, item.Digest, item.ID); err != nil {
 					return nil, err
 				}
 			}
@@ -343,14 +345,17 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 			return nil, err
 		}
 	}
-	raw, err := marshalCorrectionChecks(item, checks, owner != "")
+	raw, err := marshalCorrectionChecks(item, checks, owner != "", completion.asked)
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='done',attempts=CASE WHEN $2 THEN least(3,attempts+1) ELSE attempts END,result=$3,model=$4,operation_id=nullif($5,'')::uuid,verify_version=$6,
+	// 模型答完一次，提问就还清了。本地复核不替代提问：等待中的仍等待，已完成的只在还有格要问时回到等待。
+	// 等待行上的请求时间专指单张手动重试，由已完成转为等待时置空。要求重做与回到等待都从零计次，否则下一次失败就搁置。
+	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status=CASE WHEN NOT $2 AND (status='waiting' OR $8) THEN 'waiting' ELSE 'done' END,
+ attempts=CASE WHEN $2 THEN least(3,attempts+1) WHEN $7 OR $8 THEN 0 ELSE attempts END,result=$3,model=$4,operation_id=nullif($5,'')::uuid,verify_version=$6,
  finished_at=CASE WHEN $2 THEN now() ELSE finished_at END,run_id=NULL,claimed_at=NULL,last_error=NULL,next_attempt_at=NULL,
- redo_requested_at=CASE WHEN $7 THEN now() END
- WHERE directory_key=$1`, item.ID, completion.modelAttempt, raw, completion.model, owner, FillVerifyVersion, completion.requestRedo)
+ redo_requested_at=CASE WHEN $2 THEN NULL WHEN status='waiting' THEN redo_requested_at WHEN $8 THEN NULL WHEN $7 THEN coalesce(redo_requested_at,now()) ELSE redo_requested_at END
+ WHERE directory_key=$1`, item.ID, completion.modelAttempt, raw, completion.model, owner, FillVerifyVersion, completion.requestRedo, completion.asked != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +363,7 @@ func storeCheckedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, chec
 	if (unchanged && !completion.sourceChanged) || (completion.compare && owner == "" && completion.previousOwner == "") {
 		return nil, updateCorrectionGate(ctx, tx)
 	}
-	if err = refreshCorrectionFields(ctx, tx, []string{completion.previousOwner, owner}, ids); err != nil {
+	if err = refreshCorrectionFields(ctx, tx, []correctionOwner{{completion.previousOwner, ids}, {owner, ids}}, ids); err != nil {
 		return nil, err
 	}
 	afterEvidence, err := catalog.LoadCurationEvidence(ctx, tx, ids)
@@ -392,16 +397,22 @@ func requeueCorrectionChanges(ctx context.Context, tx *sql.Tx, beforeEvidence, a
 var errNoCorrection = errors.New("范围内没有需要写入的修正")
 var errUnchangedCorrection = errors.New("重做范围的修正值和出处未变")
 
-// 先按本轮的抑制规则生成实际写入，再比较整轮的值、出处和署名拆分。
-func compareCorrectionRedoValues(ctx context.Context, tx *sql.Tx, previous, current string) (bool, error) {
+// 先按本轮的抑制规则生成实际写入，再比较整轮的值、出处和署名拆分。旧操作可以分到几个范围，两边都只看本范围。
+func compareCorrectionRedoValues(ctx context.Context, tx *sql.Tx, item FillItem, previous, current string) (bool, error) {
+	targets := fillMembers(item)
+	for _, r := range item.Releases {
+		for _, f := range r.Files {
+			targets = append(targets, f.TrackID)
+		}
+	}
 	var unchanged bool
 	err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT ROW(
  ARRAY(SELECT to_jsonb(v)-ARRAY['id','operation_id','unverified','source_digest'] FROM curation_correction_values v
-       WHERE v.operation_id=owner.id AND v.field<>'group'
+       WHERE v.operation_id=owner.id AND v.directory_key=$3 AND v.field<>'group'
        ORDER BY v.release_id,v.track_id,v.field,CASE WHEN v.field<>'genre' THEN v.sources END,v.id),
  ARRAY(SELECT to_jsonb(p)-'operation_id' FROM local_credit_parts p
-       WHERE p.operation_id=owner.id ORDER BY p.target_id,p.role,p.source_ref)
- ))=1 FROM unnest(ARRAY[$1::uuid,$2::uuid]) owner(id)`, previous, current).Scan(&unchanged)
+       WHERE p.operation_id=owner.id AND p.target_id=ANY($4::uuid[]) ORDER BY p.target_id,p.role,p.source_ref)
+ ))=1 FROM unnest(ARRAY[$1::uuid,$2::uuid]) owner(id)`, previous, current, item.ID, targets).Scan(&unchanged)
 	return unchanged, err
 }
 
@@ -536,8 +547,8 @@ func writeCorrectionValue(ctx context.Context, tx *sql.Tx, item FillItem, op str
 	return err == nil, err
 }
 
-// 最近最多二十个已完成范围，在同一模型或手动重试后的窗口内按字段数计。
-const correctionWindow = `WITH recent AS (SELECT s.result FROM curation_correction_scopes s,curation_model_state m WHERE m.id AND s.status='done' AND (m.correction_since IS NULL OR s.finished_at>=m.correction_since) ORDER BY s.finished_at DESC,s.directory_key LIMIT 20), rates AS (SELECT count(*) n,count(*) FILTER(WHERE NOT (f->>'accepted')::boolean) rejected FROM recent CROSS JOIN LATERAL jsonb_array_elements(result) f WHERE f->>'field' IS DISTINCT FROM 'group'
+// 最近最多一百个已完成范围，在同一模型或手动重试后的窗口内按字段数计。范围以专辑为单位，二十个往往凑不够一百个字段。
+const correctionWindow = `WITH recent AS (SELECT s.result FROM curation_correction_scopes s,curation_model_state m WHERE m.id AND s.status='done' AND (m.correction_since IS NULL OR s.finished_at>=m.correction_since) ORDER BY s.finished_at DESC,s.directory_key LIMIT 100), rates AS (SELECT count(*) n,count(*) FILTER(WHERE NOT (f->>'accepted')::boolean) rejected FROM recent CROSS JOIN LATERAL jsonb_array_elements(result) f WHERE f->>'field' IS DISTINCT FROM 'group'
  AND NOT coalesce((f->>'carried')::boolean,false)) `
 
 func updateCorrectionGate(ctx context.Context, tx *sql.Tx) error {

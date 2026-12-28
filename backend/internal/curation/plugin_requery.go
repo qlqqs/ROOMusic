@@ -32,38 +32,33 @@ func PluginRequerySourceCurrent(ctx context.Context, tx *sql.Tx, releaseID, sour
 }
 
 // 插件按发行共用一行工作。查询错误只在各插件的游标里，匹配与冲突则在来源结论表里。
-const pluginRequeryInputsSQL = `, enabled_plugins AS (` + enabledIdentificationPlugins + `),
- plugin_errors AS (
- SELECT s.target_id release_id,c.key source FROM curation_work_states s
- CROSS JOIN LATERAL jsonb_each(s.result->'plugins') c
- WHERE s.subject='plugin_release' AND c.value->>'status'='query_error'
- ), plugin_results AS (
- SELECT m.release_id,m.source FROM curation_release_match_results m JOIN enabled_plugins USING(source)
- UNION SELECT release_id,source FROM plugin_errors JOIN enabled_plugins USING(source)`
+const pluginSourcesSQL = `SELECT release_id,source FROM curation_release_match_results WHERE source IN (` + enabledIdentificationPlugins + `)
+ UNION SELECT release_id,source FROM (` + pluginErrorCursorsSQL + `) failed`
 
-const pluginRequeryEligibilitySQL = `), plugin_scope AS (
- SELECT p.release_id id,p.source,coalesce(l.external_id,'') external_id,
- (m.status IN ('unmatched','conflict') OR pe.source IS NOT NULL) unsettled,
- (` + pluginRequeryAllowedSQL + `) eligible
- FROM plugin_results p JOIN visible v ON v.id=p.release_id JOIN curation_eligible_releases e ON e.id=v.id
- LEFT JOIN plugin_errors pe ON pe.release_id=p.release_id AND pe.source=p.source` + pluginRequeryOwnershipSQL + `)`
-
-const pluginRequeryScopeSQL = pluginRequeryInputsSQL + pluginRequeryEligibilitySQL
+// pluginRequerySQL 从给出的发行与插件来源里去掉不可见、不可整理以及人工、管家选定和已忽略的，供预览和入队共用。
+func pluginRequerySQL(sources string) string {
+	return `SELECT p.release_id AS id,p.source,coalesce(l.external_id,'') AS external_id
+ FROM (` + sources + `) p JOIN visible v ON v.id=p.release_id JOIN curation_eligible_releases e ON e.id=v.id` +
+		pluginRequeryOwnershipSQL + ` WHERE ` + pluginRequeryAllowedSQL
+}
 
 func queuePluginRequery(ctx context.Context, tx *sql.Tx, scope string, stamp time.Time, fresh bool) (sql.Result, error) {
-	candidates := pluginRequeryScopeSQL
-	if fresh {
+	sources := unsettledPluginSourcesSQL
+	switch {
+	case fresh:
 		// 清扫后尚无来源结论的发行也要登记；插件领取时再检查 MB 本轮的工作状态。
-		candidates = pluginRequeryInputsSQL + ` UNION SELECT v.id,p.source FROM visible v CROSS JOIN enabled_plugins p ` + pluginRequeryEligibilitySQL
+		sources = `SELECT v.id AS release_id,enabled.source FROM visible v CROSS JOIN (` + enabledIdentificationPlugins + `) enabled`
+	case scope == apicontract.RequeryAll:
+		sources = pluginSourcesSQL
 	}
-	return tx.ExecContext(ctx, visibleReleasesCTE+candidates+`
+	return tx.ExecContext(ctx, visibleReleasesCTE+`
  INSERT INTO curation_work_states AS s
  (subject,target_id,queue_release_id,rule_version,input_digest,status,needs_work,manual_requested_at,redo_requested_at,result)
  SELECT 'plugin_release',id,id,0,'','pending',true,$1,$1,
  jsonb_build_object('requery_sources',jsonb_object_agg(source,external_id)) ||
  CASE WHEN bool_or(external_id<>'') THEN jsonb_build_object('full_requery',$1::timestamptz) ELSE '{}'::jsonb END
- FROM plugin_scope WHERE eligible AND ($2 OR unsettled) GROUP BY id
+ FROM (`+pluginRequerySQL(sources)+`) plugins GROUP BY id
  ON CONFLICT(subject,target_id) DO UPDATE SET status='pending',needs_work=true,queue_release_id=excluded.queue_release_id,
  manual_requested_at=$1,redo_requested_at=$1,result=excluded.result,next_attempt_at=NULL,retry_count=0,
- generation=s.generation+1,updated_at=now()`, stamp, scope == apicontract.RequeryAll)
+ generation=s.generation+1,updated_at=now()`, stamp)
 }

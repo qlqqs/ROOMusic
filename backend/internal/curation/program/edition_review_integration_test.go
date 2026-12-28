@@ -181,6 +181,48 @@ func (f *editionReviewFixture) queue(t *testing.T) queueItem {
 	return item
 }
 
+// probe 领取等来源恢复的发行：窗口过了也只由试探逐项领取，普通取项不碰它。
+func (f *editionReviewFixture) probe(t *testing.T, source string) queueItem {
+	t.Helper()
+	if item, found, err := f.worker.nextQueueItem(t.Context(), "release"); err != nil || found {
+		t.Fatalf("来源恢复前普通取项不应领到等待的发行：%+v，找到=%t，错误 %v", item, found, err)
+	}
+	item, found, err := f.worker.probeItem(t.Context(), "release", source)
+	requirePendingRefreshOK(t, err)
+	if !found || item.TargetID != f.releaseID {
+		t.Fatalf("窗口到期后应由试探领取等待的发行：%+v，找到=%t", item, found)
+	}
+	return item
+}
+
+// assertWriteBackedOff 核对结论写入失败只让这一张退避：旧对应不变，按内部错误计一次，5 秒后再试。
+func (f *editionReviewFixture) assertWriteBackedOff(t *testing.T) {
+	t.Helper()
+	f.assertOldMatch(t)
+	state := testQueueWorkState(t, f.worker, "release", f.releaseID)
+	review, err := previousReview(state)
+	requirePendingRefreshOK(t, err)
+	if state.Status != "try_later" || state.RetryCount != 1 || state.Generation != 7 ||
+		state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(f.now.Add(5*time.Second)) ||
+		review.Retry == nil || review.Retry.Kind != "album" || review.Retry.Reason != "internal_error" {
+		t.Fatalf("写入失败应只让这一张按内部错误退避：%+v / %+v", state, review.Retry)
+	}
+}
+
+// assertWaitsForMusicBrainz 核对工作行写明在等 MusicBrainz、为什么，并在它的暂停窗口结束时再试。
+func (f *editionReviewFixture) assertWaitsForMusicBrainz(t *testing.T) (curation.WorkState, *matchRetry) {
+	t.Helper()
+	state := testQueueWorkState(t, f.worker, "release", f.releaseID)
+	review, err := previousReview(state)
+	requirePendingRefreshOK(t, err)
+	pause := f.worker.policy.Pause("musicbrainz")
+	if pause == nil || state.Status != "try_later" || state.RetryCount != 0 || state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(pause.RetryAt) ||
+		review.Retry == nil || review.Retry.Kind != "source" || review.Retry.Source != "musicbrainz" || review.Retry.Reason != "source_unavailable" {
+		t.Fatalf("应等 MusicBrainz 恢复：暂停 %+v，状态 %+v，断点 %+v", pause, state, review.Retry)
+	}
+	return state, review.Retry
+}
+
 func (f *editionReviewFixture) assertReplaced(t *testing.T, by string) {
 	t.Helper()
 	f.assertReplacedWithBasis(t, by, "本地编号精确命中同组版本")
@@ -328,20 +370,18 @@ func TestPostgreSQLProgramEditionReviewPreservesExistingMatch(t *testing.T) {
 					t.Fatalf("保留旧对应后应重新安排 90 天检查：错误 %v，状态 %+v", err, state)
 				}
 			case "结论写入失败":
-				var dbErr interface{ SQLState() string }
-				if !errors.As(err, &dbErr) || dbErr.SQLState() != "23514" {
-					t.Fatalf("预期结论写入失败引发事务回滚，得到 %v", err)
+				if !errors.Is(err, errAlbumWaiting) {
+					t.Fatalf("结论写入失败应只让这一张等待重试，得到 %v", err)
 				}
+				f.assertWriteBackedOff(t)
 			case "来源失败后重试":
-				var pause *sources.QueuePause
-				if !errors.As(err, &pause) || pause.Source != "musicbrainz" || pause.Reason != "source_unavailable" ||
-					state.Status != "try_later" || state.NextAttemptAt == nil || !state.NextAttemptAt.Equal(pause.RetryAt) ||
-					state.RetrySource != "musicbrainz" || state.Generation != 7 {
-					t.Fatalf("失败后应进入 MusicBrainz 重试：错误 %v，状态 %+v", err, state)
+				if !errors.Is(err, errAlbumWaiting) || state.Generation != 7 {
+					t.Fatalf("失败后应只让这一张等待：错误 %v，状态 %+v", err, state)
 				}
+				f.assertWaitsForMusicBrainz(t)
 				f.query.queryError = nil
 				f.now = state.NextAttemptAt.Add(time.Second)
-				if err = f.worker.processQueueItem(ctx, f.queue(t)); !errors.Is(err, errReleaseChanged) {
+				if err = f.worker.processQueueItem(ctx, f.probe(t, "musicbrainz")); !errors.Is(err, errReleaseChanged) {
 					t.Fatalf("来源恢复后应完成换版：%v", err)
 				}
 				f.assertReplaced(t, "barcode")
@@ -467,19 +507,12 @@ func TestPostgreSQLProgramEditionUpgradeToExactEdition(t *testing.T) {
 			f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
 				AND requery_match_version=$2 AND needs_work`, f.releaseID, MatchRuleVersion)
 
-			err := f.worker.drainQueues(ctx, []string{"release"})
+			requirePendingRefreshOK(t, f.worker.drainQueues(ctx, []string{"release"}))
 			if name == "结论写入失败回滚" {
-				var dbErr interface{ SQLState() string }
-				if !errors.As(err, &dbErr) || dbErr.SQLState() != "23514" {
-					t.Fatalf("预期在升级换版事务写入新结论时失败，得到 %v", err)
-				}
-				f.assertOldMatch(t)
+				f.assertWriteBackedOff(t)
 				f.count(t, 0, `SELECT count(*) FROM operations WHERE origin->>'basis'=$1`, basis)
-				f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
-					AND rule_version=$2 AND generation=7 AND requery_match_version=$3`, f.releaseID, MatchRuleVersion-1, MatchRuleVersion)
 				return
 			}
-			requirePendingRefreshOK(t, err)
 			if name == "来源故障后恢复" {
 				f.assertOldMatch(t)
 				if !slices.Equal(f.query.lookups, wantLookups) {
@@ -634,23 +667,23 @@ func TestPostgreSQLProgramEditionUpgradeRecheck(t *testing.T) {
 			if name == "来源失败后恢复" {
 				f.query.queryError = sources.ErrUnavailable
 				err := f.worker.processQueueItem(ctx, f.queue(t))
-				var pause *sources.QueuePause
-				if !errors.As(err, &pause) || pause.Source != "musicbrainz" {
-					t.Fatalf("应暂停 MusicBrainz 查询：%v", err)
+				if !errors.Is(err, errAlbumWaiting) {
+					t.Fatalf("来源失败后应只让这一张等待：%v", err)
 				}
 				f.assertOldMatch(t)
-				retry := testQueueWorkState(t, f.worker, "release", f.releaseID)
-				review, err := previousReview(retry)
-				requirePendingRefreshOK(t, err)
-				if retry.Status != "try_later" || retry.NextAttemptAt == nil || review.Retry == nil ||
-					!review.Retry.EditionUpgrade || review.Retry.Step != "edition_review" {
-					t.Fatalf("来源失败应保存升级换版断点：%+v / %+v", retry, review.Retry)
+				retry, saved := f.assertWaitsForMusicBrainz(t)
+				if !saved.EditionUpgrade || saved.Step != "edition_review" {
+					t.Fatalf("来源失败应保存升级换版断点：%+v / %+v", retry, saved)
 				}
 				f.query.queryError = nil
 				f.now = retry.NextAttemptAt.Add(time.Second)
 				wantLookups = []string{"barcode", "barcode", "barcode"}
 			}
-			if err := f.worker.processQueueItem(ctx, f.queue(t)); !errors.Is(err, errReleaseChanged) {
+			claim := f.queue
+			if name == "来源失败后恢复" {
+				claim = func(t *testing.T) queueItem { return f.probe(t, "musicbrainz") }
+			}
+			if err := f.worker.processQueueItem(ctx, claim(t)); !errors.Is(err, errReleaseChanged) {
 				t.Fatalf("应在提交本轮结论后刷新发行队列：%v", err)
 			}
 			if name != "预算耗尽" && name != "分不出版本" && !slices.Equal(f.query.lookups, wantLookups) {

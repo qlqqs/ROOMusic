@@ -27,9 +27,6 @@ func readISRCSpread(ctx context.Context, f sources.ReleaseFinder, e catalog.Cura
 			c.Release = nil
 			continue
 		}
-		if detail.ID != c.ExternalID {
-			return sources.ErrInvalidResponse
-		}
 		*c = releaseCandidate(c.Method, detail)
 	}
 	return nil
@@ -54,7 +51,7 @@ func majorityISRCGroup(e catalog.CurationEvidence, m MatchResult, snapshot Match
 		if r == nil || blockedCodes(c.Conflicts) || c.TrackCount > len(local) {
 			continue
 		}
-		if !r.Complete || !completeRelease(r, c.ExternalID) {
+		if !r.Complete || !completeRelease(r) {
 			unknownGroups = append(unknownGroups, r.Group.ID)
 			continue
 		}

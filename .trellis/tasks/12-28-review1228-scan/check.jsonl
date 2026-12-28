@@ -1,0 +1,10 @@
+{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "规则一处定义，删旧代码，不加兜底"}
+{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "扫描完整性、暂缓来源、局部失败的分类"}
+{"file": ".trellis/spec/backend/library-scan-tags.md", "reason": "标签读取与缺省规则"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "解析缓存、目录签名与增量跳过"}
+{"file": ".trellis/spec/backend/library-scan-grouping.md", "reason": "CUE、整轨与归组范围"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "第 4.2 节稳定确认与重试窗口"}
+{"file": ".trellis/spec/backend/curation-redo-contracts.md", "reason": "第 6 节全库重做各步骤的完成条件"}
+{"file": ".trellis/spec/backend/artist-contracts.md", "reason": "署名原文的上限与保存规则"}
+{"file": ".trellis/spec/backend/dependency-rules.md", "reason": "curation 与 catalog/ingest 的依赖方向"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

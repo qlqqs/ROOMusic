@@ -2,10 +2,9 @@ package program
 
 import (
 	"context"
-	"errors"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
-	"github.com/qlqq/roomusic/backend/internal/sources"
+	"github.com/qlqq/roomusic/backend/internal/curation"
 )
 
 type computedPrint struct {
@@ -26,21 +25,20 @@ func (w *Worker) computePrint(ctx context.Context, item queueItem) error {
 	}
 	value, status, err := step.Prints.Fingerprint(ctx, item.TargetID)
 	if err != nil {
-		return err
+		err = &providerFailure{curation.LocalFingerprint, err}
 	}
 	result := computedPrint{release: item.ReleaseID, identity: item.InputDigest, files: item.Files, generation: item.Generation, status: status}
-	switch status {
-	case FingerprintOK:
+	if err == nil && status == FingerprintOK {
 		result.hit, err = step.lookup(ctx, item.TargetID, value)
-		switch {
-		case err == nil:
-		case curationQueryFailure(err), errors.Is(err, sources.ErrInvalidKey), failureCode(err) == "source_disabled":
-			result.failure = err
-		default:
-			return err
-		}
-	case FingerprintTransient:
-		result.failure = &sampleFailure{"local_fingerprint", errLocalPrint}
+	}
+	switch {
+	case err != nil && queueHandles(ctx, err) && failureCode(err) != "source_disabled":
+		return err
+	case err != nil:
+		// 错误交回识别队列，按发行计次或等来源。
+		result.failure = err
+	case status == FingerprintTransient:
+		result.failure = &providerFailure{curation.LocalFingerprint, errLocalPrint}
 	}
 	if err := w.ready(ctx); err != nil {
 		return err
@@ -66,11 +64,6 @@ func (w *Worker) dropPrints(release string) {
 			delete(w.prints, id)
 		}
 	}
-}
-
-func curationQueryFailure(err error) bool {
-	var pause *sources.QueuePause
-	return errors.As(err, &pause) || errors.Is(err, sources.ErrInvalidQuery) || errors.Is(err, sources.ErrInvalidResponse)
 }
 
 func (w *Worker) queuedHits(ctx context.Context, item queueItem, tracks []catalog.CurationTrack) ([]fingerprintHit, bool, error) {

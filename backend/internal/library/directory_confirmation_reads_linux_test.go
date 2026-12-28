@@ -213,14 +213,15 @@ func TestPostgreSQLDirectoryConfirmationReads(t *testing.T) {
 		assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE id=$1 AND curation_attempted_change_at IS NULL`, 1, release)
 		clock.advance(watchQuiet)
 
-		// 仍存在的损坏成员不能确认。同一失败窗口只尝试一次。
+		// 读不了的成员不挡确认，下过结论后不再领取。
 		confirmationScan(t, s)
 		confirmationScan(t, s)
 		assertDatabaseCount(t, f, `SELECT count(*) FROM scan_runs WHERE NOT whole_library`, 2)
-		assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE id=$1 AND NOT curation_confirmed AND curation_attempted_change_at=curation_changed_at`, 1, release)
+		assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE id=$1 AND curation_confirmed AND curation_attempted_change_at=curation_changed_at`, 1, release)
 
-		// 修复文件并增加曲目，确认扫描本身观察到的新成员要开启新窗口。
+		// 归组变化等原因重新等待确认时文件恰好修好，确认扫描本身观察到的新成员要开启新窗口。
 		writeAudio(t, root, "Album/03.flac", audioFile{seed: 76, title: "Third", album: album, track: 3})
+		directoryExec(t, f, `UPDATE releases SET curation_confirmed=false WHERE id=$1`, release)
 		makeDue()
 		confirmationScan(t, s)
 		assertDatabaseCount(t, f, `SELECT count(*) FROM releases WHERE id=$1 AND NOT curation_confirmed

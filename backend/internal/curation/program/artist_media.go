@@ -22,19 +22,36 @@ type mediaFailure struct {
 
 type mediaFailures []mediaFailure
 
+// record 记下一个来源没给出结果，调用方继续问下一个。来源不可用时当场核对是谁的问题，
+// 坏响应和不能用的图片只影响本项；返回的错误不能归到某个来源，由调用方中止本项。
 func (f *mediaFailures) record(ctx context.Context, source string, rank int, err error) error {
+	var pause *sources.QueuePause
 	switch {
 	case err == nil, mediaMiss(err), failureCode(err) == "source_disabled", errors.Is(err, sources.ErrInvalidKey):
 		return nil
-	case curation.IsSourceUnavailable(err):
-		*f = append(*f, mediaFailure{rank, sourceFailure(ctx, source, err)})
+	case queueHandles(ctx, err):
+		return err
+	case errors.As(sourceFailure(ctx, source, err), &pause):
+		a := currentAttempt(ctx)
+		fault, err := a.worker.itemAtFault(ctx, pause, a.ownFault)
+		if err != nil {
+			return err
+		}
+		if fault {
+			*f = append(*f, mediaFailure{rank, &providerFailure{source, errRequestFailed}})
+		} else {
+			*f = append(*f, mediaFailure{rank, pause})
+		}
+		return nil
+	case itemFailureReason(err) != "internal_error":
+		*f = append(*f, mediaFailure{rank, &providerFailure{source, err}})
 		return nil
 	default:
-		return err
+		return &providerFailure{source, err}
 	}
 }
 
-// 有几个独立来源可以重试时，由最早恢复的那个唤醒队列。
+// 有几个独立来源可以重试时，由最早恢复的那个唤醒队列；只有本项自己的失败时才按本项退避。
 func earlierRetry(first, next error) error {
 	if first == nil {
 		return next
@@ -148,10 +165,6 @@ func (w *Worker) artistImage(ctx context.Context, u *unit, e artistEvidence, p a
 				if filled {
 					return catalog.MediaRank(id), nil
 				}
-				// 图片字节可能损坏；校验失败后仍可试用下一来源。
-				if failureCode(err) == "invalid_input" {
-					continue
-				}
 			}
 			if err := failures.record(ctx, id, catalog.MediaRank(id), err); err != nil {
 				return 0, err
@@ -236,9 +249,6 @@ func (w *Worker) artistBio(ctx context.Context, u *unit, e artistEvidence, p art
 					ranks[lang] = catalog.MediaRank(id)
 					break
 				}
-				if failureCode(err) == "invalid_input" {
-					continue
-				}
 			}
 			if err := failures[lang].record(ctx, id, catalog.MediaRank(id), err); err != nil {
 				return nil, err
@@ -249,7 +259,13 @@ func (w *Worker) artistBio(ctx context.Context, u *unit, e artistEvidence, p art
 }
 
 func (w *Worker) enrichArtist(ctx context.Context, u *unit, e *artistEvidence, p artistProviders) error {
-	var linkFailures, imageFailures mediaFailures
+	var nameFailures, linkFailures, imageFailures mediaFailures
+	if e.needsPrimaryName(p) {
+		source := e.MissingPrimaryName.Source
+		if err := nameFailures.record(ctx, source, 1, w.fillArtistPrimaryName(ctx, e.ID, *e.MissingPrimaryName)); err != nil {
+			return err
+		}
+	}
 	bioFailures := newDescriptionFailures()
 	links, err := w.artistLinks(ctx, *e, p, &linkFailures)
 	if err != nil {
@@ -267,7 +283,7 @@ func (w *Worker) enrichArtist(ctx context.Context, u *unit, e *artistEvidence, p
 			return err
 		}
 	}
-	retry := earlierRetry(imageFailures.retryAbove(e.ImageRank), bioFailures.retry(e.BioRank))
+	retry := earlierRetry(nameFailures.retryAbove(0), earlierRetry(imageFailures.retryAbove(e.ImageRank), bioFailures.retry(e.BioRank)))
 	if e.ImageRank < catalog.ArtistMediaLicensedRank && p.active["commons"] || e.BioRank.lowest() < catalog.ArtistMediaLicensedRank && p.active["wikipedia"] {
 		retry = earlierRetry(retry, linkFailures.retryAbove(0))
 	}

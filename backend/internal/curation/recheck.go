@@ -48,7 +48,7 @@ func (w *Writer) RetryCuration(ctx context.Context, actor, key, scope string) (i
  OR s.result->'snapshot_fields_version' IS DISTINCT FROM to_jsonb($2::integer))`, key, SnapshotFieldsVersion)
 		}
 		if scope == "releases" {
-			return tx.ExecContext(ctx, visibleReleasesCTE+" "+queueRecheckSQL)
+			return queueRecheckables(ctx, tx)
 		} else {
 			return tx.ExecContext(ctx, `UPDATE curation_pending_items p SET
  status=CASE WHEN route IN ('lookup','web') THEN 'waiting_route' ELSE 'waiting_model' END,

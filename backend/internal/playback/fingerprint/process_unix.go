@@ -25,3 +25,13 @@ func configureProcess(cmd *exec.Cmd) {
 }
 
 func setLowPriority(pid int) { _ = syscall.Setpriority(syscall.PRIO_PROCESS, pid, 19) }
+
+// 只认 SIGKILL；进程自己崩溃的信号可能由文件内容引起。
+func killed(err error) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+	status, ok := exit.Sys().(syscall.WaitStatus)
+	return ok && status.Signaled() && status.Signal() == syscall.SIGKILL
+}

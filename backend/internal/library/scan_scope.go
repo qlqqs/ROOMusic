@@ -93,6 +93,11 @@ func (root registeredRoot) directoryExists(dir string) (bool, error) {
 	return true, nil
 }
 
+// 登记根以下的目录读不了时只保住它自己，与整根遍历一致；登记根本身读不了才让本根失败。
+func unreadableSubdirectory(dir string, err error) bool {
+	return dir != "" && err != nil && !errors.Is(err, fs.ErrInvalid)
+}
+
 func (root registeredRoot) walk(ctx context.Context, db scanExecutor, listing directoryInventory, visit fs.WalkDirFunc) error {
 	enter := func(dir string, entry fs.DirEntry) error {
 		var baselines map[string]writebackBaseline
@@ -140,16 +145,23 @@ func (root registeredRoot) walk(ctx context.Context, db scanExecutor, listing di
 		}
 	}
 	for _, dir := range root.directories {
+		base := filepath.Join(root.Path, dir)
 		exists, err := root.directoryExists(dir)
-		if err != nil {
-			return err
-		}
-		if !exists {
+		if err == nil && !exists {
 			continue
 		}
-		base := filepath.Join(root.Path, dir)
-		entries, err := os.ReadDir(base)
+		var entries []fs.DirEntry
+		if err == nil {
+			entries, err = os.ReadDir(base)
+		}
 		if errors.Is(err, fs.ErrNotExist) && dir != "" {
+			continue
+		}
+		if unreadableSubdirectory(dir, err) {
+			// 上级目录没有权限时连目录项也取不到，回调按目录处理。
+			if err := visit(base, nil, err); err != nil {
+				return err
+			}
 			continue
 		}
 		if err != nil {
@@ -212,14 +224,15 @@ func (root registeredRoot) expandDirectories(ctx context.Context, db scanExecuto
 				continue
 			}
 			exists, err := root.directoryExists(parent)
-			if err != nil {
-				return nil, err
-			}
-			if !exists {
+			if err == nil && !exists {
 				continue
 			}
-			entries, err := os.ReadDir(filepath.Join(root.Path, parent))
-			if errors.Is(err, fs.ErrNotExist) {
+			var entries []fs.DirEntry
+			if err == nil {
+				entries, err = os.ReadDir(filepath.Join(root.Path, parent))
+			}
+			// 读不了的目录仍在范围内，由正式遍历记录诊断并保住。
+			if errors.Is(err, fs.ErrNotExist) || unreadableSubdirectory(parent, err) {
 				continue
 			}
 			if err != nil {

@@ -2,27 +2,34 @@ package app
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
+	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
 // 核实状态以值行为准：范围整轮替换后，同值仍是已核实，问题仍算已核对；值变了回到待核实，问题重新打开。
 func TestPostgreSQLModelUnverifiedReviewSurvivesScopeReplacement(t *testing.T) {
 	const suggested, otherSuggestion = "模型建议专辑", "模型另一建议"
-	for _, scenario := range []string{"模型重跑换引文", "模型重跑改值", "本地复核", "复核重建缺席格"} {
+	for _, scenario := range []string{"模型重跑换引文", "模型重跑改值", "本地复核", "复核重建缺席格", "改标签后本地复核"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newCurationFixture(t)
 			f.enable(t)
 			app := f.application
-			release, _ := seedCorrectionRelease(t, app, f.rootID, "合成核实目录", "扫描专辑")
+			release, track := seedCorrectionRelease(t, app, f.rootID, "合成核实目录", "扫描专辑")
 			projectCorrections(t, app, release)
 			run, item := claimCorrection(t, f.writer)
 			bad := correctionPathAlbum(item.Releases[0])
 			bad.Value, bad.Source.Quote = suggested, "不存在的引文"
-			completeCorrection(t, f, run, f.batch(t, "model"), item, bad)
+			answers := []curation.FillField{bad}
+			if scenario == "改标签后本地复核" {
+				// 原来就没通过的建议，改标签后同样没通过，也不该引起重问。
+				answers = append(answers, curation.FillField{Target: release, Field: "year", Value: "不详", Source: correctionPathAlbum(item.Releases[0]).Source})
+			}
+			completeCorrection(t, f, run, f.batch(t, "model"), item, answers...)
 			first := correctionScopeOperation(t, f, item)
 			if scenario == "本地复核" {
 				// 模拟旧版核对器给出的拒绝原因：升级后复核得到的依据与值行不同，范围按整轮替换写入。
@@ -39,10 +46,13 @@ func TestPostgreSQLModelUnverifiedReviewSurvivesScopeReplacement(t *testing.T) {
 
 			var issues governance.ReleaseIssues
 			getJSON(t, app, &f.admin, "/api/v1/releases/"+release+"/issues", &issues)
-			if len(issues.Fields) != 1 || issues.Fields[0].Basis == nil {
+			index := slices.IndexFunc(issues.Fields, func(field governance.FieldIssue) bool {
+				return field.Issue == "model_unverified:title" && field.Basis != nil
+			})
+			if index < 0 {
 				t.Fatalf("待核实详情 %+v", issues)
 			}
-			field := issues.Fields[0]
+			field := issues.Fields[index]
 			kept := app.request(t, http.MethodPost, issueReviewPath(release), reviewBody(issues.Revision, field.Issue, *field.Basis), &f.admin, idempotencyHeader(uuid.New()))
 			if kept.Code != http.StatusOK {
 				t.Fatalf("核实待核实值返回 HTTP %d：%s", kept.Code, kept.Body)
@@ -70,6 +80,18 @@ func TestPostgreSQLModelUnverifiedReviewSurvivesScopeReplacement(t *testing.T) {
 				completeCorrection(t, f, run, f.batch(t, "model"), item)
 				mustExec(t, app, `UPDATE curation_correction_scopes SET verify_version=6 WHERE directory_key=$1`, item.ID)
 				requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
+			case "改标签后本地复核":
+				mustExec(t, app, `UPDATE tracks SET scan_tags='{"comments":[{"key":"COMMENT","value":"新备注"}]}' WHERE id=$1`, track)
+				projectCorrections(t, app, release)
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND verify_version=0`, item.ID)
+				requireCurationOK(t, f.writer.ReverifyCorrections(t.Context()))
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_scopes WHERE directory_key=$1 AND status='done' AND redo_requested_at IS NULL
+					AND result @> '[{"field":"year","accepted":false,"reason":"invalid_year"}]'`, item.ID)
+				settle()
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_correction_values
+					WHERE operation_id=$1 AND field='album' AND value=$2 AND NOT unverified`, correctionScopeOperation(t, f, item), suggested)
+				requireUnverifiedIssueCounts(t, f, 0, 1)
+				return
 			}
 			current := correctionScopeOperation(t, f, item)
 			if current == "" || current == first {

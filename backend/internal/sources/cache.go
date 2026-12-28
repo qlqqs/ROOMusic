@@ -118,6 +118,17 @@ func (c *cache) storeContent(ctx context.Context, key string, status int, body [
 	}
 }
 
+func (c *cache) remove(ctx context.Context, key string) {
+	if c.dir == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := os.Remove(c.path(key)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		c.warning(ctx)
+	}
+}
+
 func writeEntry(path string, e entry) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {

@@ -1,12 +1,14 @@
 package program
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -68,12 +70,22 @@ type matchRetry struct {
 	Source string       `json:"source"`
 	Reason string       `json:"reason"`
 	Pages  []SearchPage `json:"pages,omitempty"`
+	// 含义与 itemRetry 相同。
+	FailedAt *time.Time `json:"failed_at,omitempty"`
+	Since    *time.Time `json:"since,omitempty"`
 
 	RequestsUsed   int          `json:"requests_used,omitempty"`
 	Fingerprint    string       `json:"fingerprint,omitempty"`
 	EditionUpgrade bool         `json:"edition_upgrade,omitempty"`
 	Truncated      *MatchResult `json:"truncated,omitempty"`
-	resume         string
+	// 非空时断点属于组级对应的第二次识别，这里是带着现有对应做的第一次的结论。
+	Linked *linkedConclusion `json:"linked,omitempty"`
+	resume string
+}
+
+type linkedConclusion struct {
+	Match     MatchResult  `json:"match"`
+	Truncated *MatchResult `json:"truncated,omitempty"`
 }
 
 func (r *matchRetry) enter(step string) bool {
@@ -142,9 +154,6 @@ func matchWithOptions(ctx context.Context, e catalog.CurationEvidence, f sources
 					}
 					prior = append(prior, SearchPage{Kind: "tag_id", Query: ids[0], IDs: nonemptyID(r.ID)})
 					if r.ID != "" {
-						if r.ID != ids[0] {
-							return MatchResult{}, sources.ErrInvalidResponse
-						}
 						ev, artists, err := checkArtistNames(ctx, e, []sources.Release{r}, opts.Artists)
 						if err != nil {
 							return MatchResult{}, err
@@ -439,6 +448,7 @@ func queryAlbumPages(ctx context.Context, f curation.ReleasePageFinder, q curati
 	}
 	var broad []SearchPage
 	if page.Count != nil && page.Limit > 0 && *page.Count > page.Limit && (q.TrackCount != len(e.Tracks) || e.Year > 0) {
+		wide, wideQuery := page, q
 		original := albumPageResult(page, relaxed).Snapshot.Pages[0]
 		original.Kind, original.Query = "release_broad", q
 		broad = append(broad, original)
@@ -446,6 +456,15 @@ func queryAlbumPages(ctx context.Context, f curation.ReleasePageFinder, q curati
 		page, err = queryResult(f.SearchReleasePage(ctx, q))
 		if err != nil {
 			return MatchResult{}, err
+		}
+		if len(page.Items) == 0 {
+			// 本地年份可能没有对应版本。收窄后没有结果时，收窄前的那一页留作最后一页，发行组兜底照常判断。
+			narrowed := albumPageResult(page, relaxed).Snapshot.Pages[0]
+			narrowed.Kind, narrowed.Query = "release_narrowed", q
+			m := albumPageResult(wide, relaxed)
+			m.Snapshot.Pages[0].Query = wideQuery
+			m.Snapshot.Pages = append([]SearchPage{narrowed}, m.Snapshot.Pages...)
+			return m, nil
 		}
 	}
 	combined := page
@@ -649,7 +668,8 @@ func textSearch(ctx context.Context, e catalog.CurationEvidence, mode string, na
 			n, num := names, count
 			n.Artist = artist
 			if relaxed {
-				n.Title, n.Artist, num = relaxedTitle(n.Title, e.ScanVersionTerms...), cleanSearchFormat(artist), 0
+				// 艺人名本身是格式词（APE、Web）时，去掉后为空，仍按原名查。
+				n.Title, n.Artist, num = relaxedTitle(n.Title, e.ScanVersionTerms...), cmp.Or(cleanSearchFormat(artist), artist), 0
 				if n.Title == "" || count == 0 && n.Title == names.Title && n.Artist == artist {
 					continue
 				}

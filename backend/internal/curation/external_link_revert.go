@@ -34,6 +34,30 @@ func readLinkState(raw json.RawMessage) (linkState, error) {
 	return s, nil
 }
 
+var linkRemovedMessage = i18n.T("外部对应已移除。", "The external match has been removed.")
+
+// 扫描清掉曲目和专辑组时一并删除它们的对应，这类对象已没有可撤销的内容。o 是对应的对象。
+const linkObjectExistsSQL = `CASE o.object_type WHEN 'track' THEN EXISTS(SELECT FROM tracks WHERE id=o.object_id)
+ WHEN 'release_group' THEN EXISTS(SELECT FROM release_groups WHERE id=o.object_id) ELSE true END`
+
+// presentLinks 按原次序返回对象仍在曲库里的对应。
+func presentLinks(ctx context.Context, q operations.Queryer, links []LinkIntent) ([]LinkIntent, error) {
+	raw, err := json.Marshal(links)
+	if err != nil {
+		return nil, err
+	}
+	err = q.QueryRowContext(ctx, `SELECT COALESCE(jsonb_agg(o.link ORDER BY o.position),'[]') FROM (
+		SELECT link,position,link->>'object_type' AS object_type,(link->>'object_id')::uuid AS object_id
+		FROM jsonb_array_elements($1::jsonb) WITH ORDINALITY AS a(link,position)
+	) o WHERE `+linkObjectExistsSQL, raw).Scan(&raw)
+	if err != nil {
+		return nil, err
+	}
+	var present []LinkIntent
+	err = json.Unmarshal(raw, &present)
+	return present, err
+}
+
 // 强制撤销只删除原对应或人工换上的对应，实际删除的人工行随幂等响应保存。
 func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, objectType, objectID string, details *operations.ForcedRevertDetails, changes *governance.FieldChanges) (bool, error) {
 	link := operations.RemovedLink{Source: source, ObjectType: objectType, ObjectID: objectID}
@@ -47,7 +71,7 @@ func revertLink(ctx context.Context, tx *sql.Tx, r operations.Record, source, ob
 		if operations.FreshRedoID(ctx) != "" || operations.ForcedRevert(ctx) {
 			return false, nil
 		}
-		return false, operations.Conflict("revert_conflict", i18n.T("外部对应已移除。", "The external match has been removed."))
+		return false, operations.Conflict("revert_conflict", linkRemovedMessage)
 	}
 	if err != nil {
 		return false, err
@@ -105,6 +129,13 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 		}
 		return externalOutcome(ctx, release, original.After, map[string]any{})
 	}
+	links, err := presentLinks(ctx, tx, s.Links)
+	if err != nil {
+		return operations.Outcome{}, err
+	}
+	if len(links) == 0 && !operations.ForcedRevert(ctx) && operations.FreshRedoID(ctx) == "" {
+		return operations.Outcome{}, operations.Conflict("revert_conflict", linkRemovedMessage)
+	}
 	var derived bool
 	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM release_match_credit_parts WHERE release_id=$1)`, original.TargetID).Scan(&derived); err != nil {
 		return operations.Outcome{}, err
@@ -118,7 +149,7 @@ func (externalLinkKind) Revert(ctx context.Context, tx *sql.Tx, operationID stri
 	skipped := 0
 	var changes governance.FieldChanges
 	var unlinkedArtists []string
-	for _, l := range s.Links {
+	for _, l := range links {
 		removed, err := revertLink(ctx, tx, original, s.Source, l.ObjectType, l.ObjectID, &details, &changes)
 		if err != nil {
 			return operations.Outcome{}, err
@@ -184,7 +215,7 @@ func (externalLinkKind) Describe(ctx context.Context, q operations.Queryer, reco
 		return nil, err
 	}
 	descriptions := make(map[string]operations.Description, len(records))
-	// 一次读取整页尚可撤销的对应，以对象的唯一键核对当前写入者。
+	// 一次读取整页仍在曲库里的对象，以对象的唯一键核对当前写入者。
 	type object struct {
 		Source string `json:"source"`
 		LinkIntent
@@ -214,7 +245,6 @@ func (externalLinkKind) Describe(ctx context.Context, q operations.Queryer, reco
 			}
 			d.Changes = change
 			if r.Type != operations.TypeRevert && r.RevertedByID == "" {
-				d.Revertible = true
 				if s.Split != nil {
 					if err := q.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM release_match_credit_parts WHERE operation_id=$1)`, r.ID).Scan(&d.Revertible); err != nil {
 						return nil, err
@@ -238,11 +268,11 @@ func (externalLinkKind) Describe(ctx context.Context, q operations.Queryer, reco
 	}
 	rows, err := q.QueryContext(ctx, `SELECT o.owner::text,
 		count(*) FILTER (WHERE o.object_type='artist' AND writer.operation_type='artist_link'),
-		bool_and(COALESCE(o.object_type='artist' AND writer.operation_type='artist_link',false))
+		bool_and(COALESCE(l.operation_id=o.owner OR o.object_type='artist' AND writer.operation_type='artist_link',false))
  FROM jsonb_to_recordset($1::jsonb) AS o(source text,object_type text,object_id uuid,owner uuid)
  LEFT JOIN external_links l USING(source,object_type,object_id)
  LEFT JOIN operations writer ON writer.id=l.operation_id
- WHERE l.operation_id IS DISTINCT FROM o.owner GROUP BY o.owner`, raw)
+ WHERE `+linkObjectExistsSQL+` GROUP BY o.owner`, raw)
 	if err != nil {
 		return nil, err
 	}
@@ -272,8 +302,12 @@ func (externalLinkKind) PreviewRevert(ctx context.Context, q operations.Queryer,
 	if s.Split != nil {
 		return []operations.PreviewChange{{Field: s.Split.Role, Before: s.Split.Credits, After: s.Split.LocalText}}, nil
 	}
+	links, err := presentLinks(ctx, q, s.Links)
+	if err != nil {
+		return nil, err
+	}
 	var artistIDs []string
-	for _, l := range s.Links {
+	for _, l := range links {
 		if l.ObjectType == "artist" {
 			artistIDs = append(artistIDs, l.ObjectID)
 		}
@@ -297,8 +331,8 @@ func (externalLinkKind) PreviewRevert(ctx context.Context, q operations.Queryer,
 			return nil, err
 		}
 	}
-	changes := make([]operations.PreviewChange, 0, len(s.Links))
-	for _, l := range s.Links {
+	changes := make([]operations.PreviewChange, 0, len(links))
+	for _, l := range links {
 		if l.ObjectType == "artist" && skipped[l.ObjectID] {
 			continue
 		}
@@ -326,7 +360,10 @@ func restorePreviousMatchResult(ctx context.Context, tx *sql.Tx, original operat
 		return err
 	}
 	if len(before.Conflict) == 0 {
-		return nil
+		// 建立对应前没有结论，撤销后也不能留下“已匹配”。
+		_, err := tx.ExecContext(ctx, `DELETE FROM curation_release_match_results
+  WHERE release_id=$1 AND source='musicbrainz' AND match_operation_id=$2`, original.TargetID, original.ID)
+		return err
 	}
 	_, err := tx.ExecContext(ctx, `WITH prior AS (SELECT * FROM jsonb_populate_record(NULL::curation_release_match_results,$3::jsonb->'match')),
  restored AS (

@@ -451,12 +451,12 @@ describe("全库处理：自动整理", () => {
     const processing = within(await group("全库处理"));
     const open = await processing.findByRole("button", { name: "开始重新查询" });
     expect(processing.getByText("外部查询")).toBeTruthy();
-    expect(processing.getByText(/^未匹配 1 ·/).textContent).toBe("未匹配 1 · 有冲突 1 · 等待重试 2 · 查询出错 1");
-    expect(processing.getByRole("link", { name: "有冲突 1" }).getAttribute("href")).toBe("/inbox?category=source");
+    expect(processing.getByText(/^未匹配 1 ·/).textContent).toBe("未匹配 1 · 有冲突 1 · 查询出错 1 · 等待重试 2");
+    for (const name of ["有冲突 1", "查询出错 1"]) expect(processing.getByRole("link", { name }).getAttribute("href")).toBe("/inbox?category=source");
     expect(processing.queryByRole("link", { name: "前往启用" })).toBeNull();
     await user.click(open);
     const dialog = within(await screen.findByRole("dialog", { name: "重新查询？" }));
-    expect(dialog.getByText("将重新查询 3 张专辑：未匹配、有冲突和已搁置的专辑，以及只匹配到发行组或发行存疑的专辑。已确定匹配到发行的专辑保持不变。")).toBeTruthy();
+    expect(dialog.getByText("将重新查询 3 张专辑：未匹配、有冲突、查询出错和已搁置的专辑，以及只匹配到发行组或发行存疑的专辑。已确定匹配到发行的专辑保持不变。")).toBeTruthy();
     expect(api.requestsTo("POST", path)).toHaveLength(0);
     await user.click(dialog.getByRole("button", { name: "取消" }));
     expect(api.requestsTo("POST", path)).toHaveLength(0);

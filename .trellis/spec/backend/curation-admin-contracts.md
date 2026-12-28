@@ -39,7 +39,7 @@
 | `curation_pending_items` | 目标、`kind`、`evidence`、`input_digest`、`status`、`attempts`、`next_attempt_at`、会话摘要、`review_retries`、`shelved_reason`、`match_rule_version`、`identity_digest`、`route`、`item_tool_calls`、`item_tokens`、`source_retry_count`、`claim_source_recovery_at`、`empty_count`（0–3）、`model_stop_code`、`single_request`、`reset_item_usage_on_claim`。艺人手动队列另有 `artist_web_generation`、`artist_web_priority`、`artist_web_suspended`、`artist_web_actor`。状态 CHECK 允许 `waiting_model`、`in_progress`、`resolved`、`shelved`、`waiting_route`，打开项唯一索引不含 `verify_*` 与 `name_patrol`。|
 | `curation_artist_web_queue` | 单行 `id=true`、`state`（`idle`、`running`、`stopped`）、`generation`、`actor_id`、`started_at`、`stopped_at`、`fill_actor`、`fill_after` |
 
-进度响应的 `releases` 含 `total`、`processed`、`matched`、`unmatched`、`conflict`、`try_later`、`query_error`，`pending` 含 `waiting_model`。发行统计使用当前规则的工作状态，已有版本记录的已匹配发行及当前文件摘要上确认不对应的发行也计入。有效确认跨规则升级继续计入已处理；`unmatched`、`conflict` 只算待处理，不含当前文件摘要上已确认不对应的发行，与未匹配列表、冲突列表的 `summary.total` 一致。文件摘要变化后确认失效，恢复按规则版本统计。每条队列含 `id`、`state`、`remaining`、`ready`、速率、`eta_seconds`、`pause_reason`、`source` 和 `retry_at`。模型进度含运行数、并发数、配置状态、暂停原因、重试时间、模型名、日用量和 `waiting_model`、`in_progress`、`shelved` 计数，`waiting_route` 计入 `waiting_model`。
+进度响应的 `releases` 含 `total`、`processed`、`matched`、`unmatched`、`conflict`、`try_later`、`query_error`，`pending` 含 `waiting_model`。发行统计使用当前规则的工作状态，已有版本记录的已匹配发行及当前文件摘要上确认不对应的发行也计入。有效确认跨规则升级继续计入已处理；`unmatched`、`conflict` 只算待处理，不含当前文件摘要上已确认不对应的发行，与未匹配列表、冲突列表的 `summary.total` 一致。`query_error` 是有来源查询出错的发行数，只算可见、可整理、没有任何来源已匹配、出错的来源没有生效忽略的发行，这些发行都在[待处理列表](./inbox-contracts.md)的 `source` 类别里。文件摘要变化后确认失效，恢复按规则版本统计。每条队列含 `id`、`state`、`remaining`、`ready`、速率、`eta_seconds`、`pause_reason`、`source` 和 `retry_at`。模型进度含运行数、并发数、配置状态、暂停原因、重试时间、模型名、日用量和 `waiting_model`、`in_progress`、`shelved` 计数，`waiting_route` 计入 `waiting_model`。
 
 ### 7.2 管理员接口
 
@@ -90,8 +90,8 @@
 管理员对单张专辑的手动重试（`POST .../corrections/retry` 带 `release_id`，在等待行记下 `redo_requested_at`）不受层开关限制，自动修正暂停（`correction_pause`）仍然限制。
 全库重扫的模型两步：层关闭时跳过并在该阶段写 `reason`（按请求语言），层暂停时停在该阶段等待，`reason` 写已暂停。
 
-`GET /api/v1/admin/background/queues`（管理员，app 层组合）返回 `{items:[{id,state,reason,remaining,eta_seconds,retry_at}]}`，固定 12 行、固定顺序，
-顺序为 `release`、`artwork`、`lyrics`、`artist_media`、`fingerprint`、`plugin_release`、`local`、`correction`、`judgement`、`artist_web`、`sonic`、`loudness`。`eta_seconds` 只在 `running` 且有速度时给出。状态与原因只能是下表的组合：
+`GET /api/v1/admin/background/queues`（管理员，app 层组合）返回 `{items:[{id,state,reason,remaining,eta_seconds,retry_at,source_name}]}`，固定 14 行、固定顺序，
+顺序为 `release`、`artwork`、`lyrics`、`artist_media`、`fingerprint`、`plugin_release`、`album_description`、`local`、`correction`、`judgement`、`artist_web`、`description_model`、`sonic`、`loudness`。`eta_seconds` 只在 `running` 且有速度时给出。`source_name` 是限流或连不上的来源名称，插件用登记的名称，只在原因是 `rate_limited` 或 `source_unavailable` 时有值，其他情况为 null。状态与原因只能是下表的组合：
 
 | state | reason | 含义 |
 |---|---|---|
@@ -106,7 +106,26 @@
 | `waiting` | `waiting_for_scan` / `waiting_for_identification` / `waiting_for_retry` | 等扫描结束、声纹等识别稳定、等退避重试 |
 
 判断顺序：自动整理关 → 开启者不可用 → 自动整理暂停（整理艺人、声音、响度三行不看自动整理）→ 没配模型 → 本层关 → 自动暂停 → 本层暂停 → 模型整体暂停或到上限 → 剩余为 0 是 `done`，否则 `running`/`idle`。程序队列沿用 `QueueProgress`，
-模型三行按待处理项（不含模型不再领取的历史识别项）与修正范围计数、预计时间用最近一小时完成数估算，整理艺人用 `ArtistWebQueue`（全库入队未完成、还没有待处理项时 `ArtistWebQueue` 报 `running`，这一行也是 `running`、`remaining=0`，不按余量为零判为 `done`；其他行不受影响），声音与响度用 `LoadQueueProgress` 同一次快照。声音分析没开或不可用是 `disabled`+`sonic_off`，响度引擎不可用是 `disabled`+`source_off`（前端在这两行写“不可用”）。管家工具 `get_background_queues` 只读。
+模型各行按待处理项（不含模型不再领取的历史识别项）与修正范围计数、预计时间用最近一小时完成数估算，整理艺人用 `ArtistWebQueue`（全库入队未完成、还没有待处理项时 `ArtistWebQueue` 报 `running`，这一行也是 `running`、`remaining=0`，不按余量为零判为 `done`；其他行不受影响），声音与响度用 `LoadQueueProgress` 同一次快照。声音分析没开或不可用是 `disabled`+`sonic_off`，响度引擎不可用是 `disabled`+`source_off`（前端在这两行写“不可用”）。管家工具 `get_background_queues` 只读。
+
+#### 7.2.1 忽略与点名
+
+管理员用 `POST /api/v1/admin/curation/releases/{id}/match-dismissal` 确认不对应。冲突提交 `{source:"musicbrainz",snapshot_id,reason}`。未匹配须另传列表返回的 `file_digest`，快照为空时可省略 `snapshot_id` 或传 null。理由去除首尾空白后须为 1～1000 字。服务端在治理事务中校验匹配结论、快照、整理资格和当前文件摘要。过期返回 `409 item_stale`，不同键重复确认返回 `409 conflict`。`Idempotency-Key` 必填，同键同义回放原收据 `{operation_id}`。单来源撤销删除该操作拥有的确认记录。整张形式 `{scope:"release",reason}` 在发行锁内记录 MusicBrainz 和仍安装插件中尚未忽略的 unmatched/conflict 来源及文件摘要，同时核对当前未核对的 `unidentified`。MusicBrainz 沿用单来源表；插件来源清单归属本次操作，同一文件摘要且结论仍为未匹配或冲突时生效。已有忽略保持原归属。查询出错的来源同时停止自动重试，工作行改为 `unmatched`；没有结论的补一条 `reason=query_error` 的未匹配结论，已有的冲突或未匹配结论不变。没有可以确认的来源、也没有未核对的 `unidentified` 时返回 `409 item_stale`。一次 `POST /api/v1/operations/{id}/revert` 恢复整组，原有过期核对或忽略行一并恢复；补的结论删除，原来查询出错的来源立即重新排队。后续操作已接管需要恢复的核对或 MusicBrainz 忽略时返回 `409 revert_conflict`，整笔回滚。
+
+待处理页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",source,external_id}`。MusicBrainz 接受发行编号或地址；插件接受该来源的专辑编号。预览返回 `target,edition,level,changes`，MusicBrainz 带 `matched_mbid`，插件带 `source,external_id`。`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。点名发行直接写到所选版本，层级为 `release`。MusicBrainz 同时保存其发行组编号。还没查、线索不足、查询出错、未匹配和有冲突的发行都可以点名；MusicBrainz 已匹配、正在选定候选或已确认不匹配时返回 `409 item_stale`。撤销拥有该对应的操作后恢复先前的冲突或未匹配结论，原来没有结论的重新排队识别。
+
+管理员可在聊天或 MCP 中用 `match_release_external` 选定候选。MusicBrainz 输入为 `{release_id,entity,mbid}`，`source` 缺省或为 `musicbrainz`。插件输入为 `{release_id,entity:"release",source:"plugin:<id>",external_id}`，读取曲表后按碟号与曲序写入能对位的曲目，不核对整张结构。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行在事务外重新取详情，请求前记下工作状态代次、状态与在库文件摘要；进入与人工选候选相同的发行锁后先与之核对，不符即返回 `item_stale`（先于 `already_matched` 等按当前证据的判断），再绑定文件摘要、发行证据摘要、工作状态及代次。
+
+| 条件 | 拒绝码与处置 |
+| --- | --- |
+| 发行不存在或不可见 | `not_found` |
+| 发行可见但没有整理资格 | `not_eligible` |
+| 已有版本或组级对应，或单轨散曲已有录音对应 | `already_matched`，先用 `revert_operation` 撤销 |
+| 所选编号的外部对应已被撤销并标记 | `suppressed`，到自动整理设置的“不再提出”中清除 |
+| UUID 无效、类型无效、专辑选录音或散曲选发行 | `invalid_input` |
+| 所选编号查无详情 | `not_found` |
+| 已确认不对应，或点名期间文件、发行证据、资格或工作结论变化 | `item_stale`，重新读取 |
+| 同一操作者用同一幂等键请求其他目标 | `idempotency_conflict` |
 
 ### 7.3 状态、错误码和测试锚点
 

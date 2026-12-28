@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -31,6 +33,17 @@ type redoStageFixture struct {
 
 func newRedoStageFixture(t *testing.T, albums int, beforeMusicBrainz func(*http.Request), modelClock *programClock) *redoStageFixture {
 	t.Helper()
+	return newRedoStageFixtureWithSource(t, albums, func(_ http.ResponseWriter, r *http.Request) bool {
+		if beforeMusicBrainz != nil {
+			beforeMusicBrainz(r)
+		}
+		return false
+	}, modelClock)
+}
+
+// respond 先处理外部来源的请求，返回 false 时交给模拟的 MusicBrainz。
+func newRedoStageFixtureWithSource(t *testing.T, albums int, respond func(http.ResponseWriter, *http.Request) bool, modelClock *programClock) *redoStageFixture {
+	t.Helper()
 	clock := newProgramClock()
 	// 程序第一次整理必须早于后续真实扫描的数据库时间。
 	clock.now.Store(time.Now().Add(-time.Minute).UnixNano())
@@ -43,8 +56,8 @@ func newRedoStageFixture(t *testing.T, albums int, beforeMusicBrainz func(*http.
 	upstream, err := upstreammock.New(upstreammock.Options{Scenarios: map[string]string{"musicbrainz": "not_found"}})
 	requireCurationOK(t, err)
 	musicBrainz := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if beforeMusicBrainz != nil {
-			beforeMusicBrainz(r)
+		if respond(w, r) {
+			return
 		}
 		r.URL.Path = "/musicbrainz/ws/2" + strings.TrimPrefix(r.URL.Path, "/mb")
 		upstream.ServeHTTP(w, r)
@@ -103,6 +116,11 @@ func (f *redoStageFixture) musicBrainz(t *testing.T, enabled bool) {
 
 func (f *redoStageFixture) startAndWaitForScan(t *testing.T, mode string) *apicontract.RedoRun {
 	t.Helper()
+	return f.startAndWaitForScanAs(t, mode, "succeeded")
+}
+
+func (f *redoStageFixture) startAndWaitForScanAs(t *testing.T, mode, want string) *apicontract.RedoRun {
+	t.Helper()
 	run := startRedoRun(t, f.curationFixture, mode, uuid.New())
 	if mode == apicontract.RedoSettled {
 		waitRedoProgress(t, f.curationFixture, run.ID, "running", "scan", func(current *apicontract.RedoRun) bool {
@@ -111,8 +129,8 @@ func (f *redoStageFixture) startAndWaitForScan(t *testing.T, mode string) *apico
 			return started && current.BackupName != nil
 		})
 	}
-	if status := waitForScanToFinish(t, f.application, redoScanID(t, f.curationFixture, run)); status != "succeeded" {
-		t.Fatalf("重扫的程序扫描为 %s", status)
+	if status := waitForScanToFinish(t, f.application, redoScanID(t, f.curationFixture, run)); status != want {
+		t.Fatalf("重扫的程序扫描为 %s，期望 %s", status, want)
 	}
 	waiting := waitRedoProgress(t, f.curationFixture, run.ID, "running", "scan", redoReason("等待程序整理完成一轮"))
 	requireRedoStages(t, waiting, "running", "pending", "pending", "pending")
@@ -143,10 +161,24 @@ func (f *redoStageFixture) finishProgramPass(t *testing.T, run *apicontract.Redo
 
 func (f *redoStageFixture) judgement(t *testing.T, target, status, resolution string) string {
 	t.Helper()
-	item := f.verification(t, target)
+	return f.settle(t, f.verification(t, target).ID, status, resolution)
+}
+
+// 艺人身份核对不查 MusicBrainz，来源停用期间照常等待和领取。
+func (f *redoStageFixture) identityJudgement(t *testing.T, target, status, resolution string) string {
+	t.Helper()
+	left, right := uuid.New(), uuid.New()
+	mustExec(t, f.application, `INSERT INTO artists(id,initial_name) VALUES($1,'合成甲团'),($2,'合成乙团')`, left, right)
+	return f.settle(t, queueModelVerification(t, f.schedulerFixture, "verify_artist_merge", curation.VerificationCandidate{
+		ReleaseID: target, Field: "artist", Before: "合成甲团", After: "合成乙团", ArtistA: left, ArtistB: right,
+	}), status, resolution)
+}
+
+func (f *redoStageFixture) settle(t *testing.T, id, status, resolution string) string {
+	t.Helper()
 	mustExec(t, f.application, `UPDATE curation_pending_items SET status=$2,resolution=NULLIF($3,''),
-		resolved_at=CASE WHEN $2='resolved' THEN now() END WHERE id=$1`, item.ID, status, resolution)
-	return item.ID
+		resolved_at=CASE WHEN $2='resolved' THEN now() END WHERE id=$1`, id, status, resolution)
+	return id
 }
 
 func (f *redoStageFixture) claimCorrection(t *testing.T) (string, curation.FillItem) {
@@ -312,7 +344,7 @@ func testRedoRunSkipQuery(t *testing.T) {
 	f := newRedoStageFixture(t, 1, nil, nil)
 	f.configure(t, &f.admin)
 	run := f.startCorrections(t, apicontract.RedoKeepSettled)
-	item := f.judgement(t, f.releases[0], "resolved", "undetermined")
+	item := f.identityJudgement(t, f.releases[0], "resolved", "undetermined")
 	f.finishCorrection(t)
 	judge := waitRedoProgress(t, f.curationFixture, run.ID, "running", "judgement", nil)
 	requireRedoStages(t, judge, "done", "done", "skipped", "running")
@@ -324,6 +356,23 @@ func testRedoRunSkipQuery(t *testing.T) {
 	requireRedoDone(t, f.curationFixture, run.ID, "query")
 }
 
+// 名字核对要查 MusicBrainz。来源停用时它们留在队列里，重做的判断阶段不等它们；重新启用后照常领取。
+func testRedoRunNamesWithoutSource(t *testing.T, mode string) {
+	f := newRedoStageFixture(t, 1, nil, nil)
+	f.configure(t, &f.admin)
+	run := f.startCorrections(t, mode)
+	status, resolution := "resolved", "undetermined"
+	if mode == apicontract.RedoSettled {
+		status, resolution = "waiting_model", ""
+	}
+	item := f.judgement(t, f.releases[0], status, resolution)
+	f.finishCorrection(t)
+	requireRedoDone(t, f.curationFixture, run.ID, "query")
+	b3RequireCount(t, f.application, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND status='waiting_model'`, item)
+	f.musicBrainz(t, true)
+	f.finishJudgement(t, item)
+}
+
 func testRedoRunModelWait(t *testing.T) {
 	clock := newProgramClock()
 	f := newRedoStageFixture(t, 1, nil, clock)
@@ -332,7 +381,7 @@ func testRedoRunModelWait(t *testing.T) {
 	f.update(t, http.MethodPut, curationBase+"/settings", map[string]any{"daily_token_limit": limit, "model_concurrency": 1})
 	requireCurationOK(t, f.writer.AddModelUsage(t.Context(), clock.options().Now(), limit, 0, 0, 0))
 	run := f.startCorrections(t, apicontract.RedoKeepSettled)
-	item := f.judgement(t, f.releases[0], "resolved", "undetermined")
+	item := f.identityJudgement(t, f.releases[0], "resolved", "undetermined")
 	waitRedoProgress(t, f.curationFixture, run.ID, "running", "corrections", redoReason("已达到每日模型用量上限"))
 	requireCurationRuleRequestCount(t, f.schedulerFixture, 0)
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_pending_items WHERE evidence#>>'{redo,run}'=$1`, run.ID)
@@ -361,7 +410,7 @@ func testRedoRunModelWait(t *testing.T) {
 	clock.now.Store(retryAt.UnixNano())
 	req = f.nextAfterPatrol(t)
 	requireCurationRuleItems(t, req, item)
-	req.keepName(t, item, "恢复后保留名称")
+	req.answerItems(t, curation.VerificationInput{ItemID: item, Verdict: "undetermined", Reason: "恢复后仍没有依据"})
 	modelWaitResolution(t, f.schedulerFixture, item, "kept")
 	requireRedoDone(t, f.curationFixture, run.ID, "query")
 }
@@ -467,7 +516,7 @@ func testRedoRunCancelJudgement(t *testing.T) {
 	f := newRedoStageFixture(t, 2, nil, nil)
 	f.configure(t, &f.admin)
 	run := f.startCorrections(t, apicontract.RedoSettled)
-	inFlight := f.judgement(t, f.releases[0], "waiting_model", "")
+	inFlight := f.identityJudgement(t, f.releases[0], "waiting_model", "")
 	settled := f.judgement(t, f.releases[1], "resolved", "kept")
 	for range f.releases {
 		f.finishCorrection(t)
@@ -522,4 +571,148 @@ func testRedoRunRestart(t *testing.T) {
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_redo_runs`)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_recheck_receipts WHERE scope='redo/start/redo_settled'`)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM scan_runs WHERE scan_mode='full'`)
+}
+
+// 三个步骤的剩余数都不等不会自己确认的专辑；它们的标记留着，恢复后由日常队列处理完。
+func testRedoRunStalledReleases(t *testing.T) {
+	f := newRedoStageFixture(t, 6, nil, nil)
+	app := f.application
+	f.configure(t, &f.admin)
+	items := map[string]string{}
+	for _, release := range f.releases {
+		items[release] = f.judgement(t, release, "resolved", "undetermined")
+	}
+	run := f.startCorrections(t, apicontract.RedoKeepSettled)
+	f.musicBrainz(t, true)
+
+	claim, correction := f.claimCorrection(t)
+	processing := programString(t, app, `SELECT release_ids[1] FROM curation_correction_scopes WHERE run_id=$1`, claim)
+	others := slices.DeleteFunc(slices.Clone(f.releases), func(id string) bool { return id == processing })
+	zero, offline, failed, waiting, claimed := others[0], others[1], others[2], others[3], others[4]
+	confirm := func(releases ...string) {
+		t.Helper()
+		mustExec(t, app, `UPDATE releases SET curation_confirmed=true,curation_changed_at=now()-interval '10 minutes',curation_attempted_change_at=NULL,
+			curation_retry_at=NULL,curation_confirm_failures=0 WHERE id=ANY($1::uuid[])`, releases)
+	}
+	// 领取过确认扫描的窗口：没有约好重试的是已下结论（内容全零），失败一次的还会重试，确认扫描正在跑时也是这个状态。
+	attempted := func(release string, failures int, retry string) {
+		t.Helper()
+		mustExec(t, app, `UPDATE releases SET curation_confirmed=false,curation_changed_at=now()-interval '10 minutes',
+			curation_attempted_change_at=now()-interval '10 minutes',curation_confirm_failures=$2,curation_retry_at=now()+$3::interval WHERE id=$1`,
+			release, failures, sql.NullString{String: retry, Valid: retry != ""})
+	}
+	recoverable := func() {
+		t.Helper()
+		// 本步骤开始前刚扫完，还在等 60 秒和确认扫描。
+		mustExec(t, app, `UPDATE releases SET curation_confirmed=false,curation_attempted_change_at=NULL,
+			curation_changed_at=(SELECT stage_stamp-interval '1 second' FROM curation_redo_runs WHERE id=$2) WHERE id=$1`, waiting, run.ID)
+		attempted(claimed, 1, "15 minutes")
+	}
+	waitRemaining := func(stage string, want int) {
+		t.Helper()
+		waitRedoProgress(t, f.curationFixture, run.ID, "running", stage, func(r *apicontract.RedoRun) bool { return redoRemaining(r, want) })
+	}
+	offlineRoot := uuid.New()
+	mustExec(t, app, `INSERT INTO library_roots(id,path,status,revision) VALUES($1,$2,'disabled',1)`, offlineRoot, filepath.Join(t.TempDir(), "停用的合成目录"))
+	mustExec(t, app, `UPDATE tracks SET source_root_id=$2 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, offline, offlineRoot)
+	mustExec(t, app, `UPDATE releases SET curation_confirmed=false,curation_attempted_change_at=NULL,curation_changed_at=now()-interval '10 minutes' WHERE id=$1`, offline)
+	attempted(zero, 0, "")
+	attempted(failed, 2, "30 minutes")
+	attempted(processing, 0, "")
+	recoverable()
+
+	waitRemaining("corrections", 3) // 处理中、等确认、约好重试
+	confirm(processing)
+	completeCorrection(t, f.curationFixture, claim, f.batch(t, "model"), correction)
+	waitRemaining("corrections", 2)
+	confirm(waiting, claimed)
+	f.finishCorrection(t)
+	f.finishCorrection(t)
+	recoverable()
+
+	waitRemaining("query", 3)
+	confirm(waiting, claimed)
+	f.programClock.advance(t, time.Minute)
+	recoverable()
+
+	waitRemaining("judgement", 3)
+	// 已经领取的判断照计，专辑随后停住也一样。
+	confirm(claimed)
+	judging := f.claimJudgement(t, items[claimed], "verify")
+	mustExec(t, app, `UPDATE releases SET curation_confirmed=false,curation_attempted_change_at=curation_changed_at,curation_retry_at=NULL
+		WHERE id IN ($1,$2)`, claimed, waiting)
+	waitRemaining("judgement", 2)
+	requireCurationOK(t, f.writer.FinishModelItem(t.Context(), judging, judging.ConversationID, "kept"))
+	waitRemaining("judgement", 1)
+	confirm(waiting)
+	for _, release := range []string{processing, waiting} {
+		f.finishJudgement(t, items[release])
+	}
+	requireRedoDone(t, f.curationFixture, run.ID)
+
+	stalled := []string{zero, offline, failed}
+	left := func(want int) {
+		t.Helper()
+		// 换到停用根目录的专辑会重新登记范围，状态为等待修正。
+		b3RequireCount(t, app, want, `SELECT count(*) FROM curation_correction_scopes WHERE (redo_requested_at IS NOT NULL OR status='waiting') AND release_ids && $1::uuid[]`, stalled)
+		b3RequireCount(t, app, want, `SELECT count(*) FROM curation_work_states WHERE redo_requested_at IS NOT NULL AND target_id=ANY($1::uuid[])`, stalled)
+		b3RequireCount(t, app, want, `SELECT count(*) FROM curation_pending_items WHERE status='waiting_model' AND target_id=ANY($1::uuid[])`, stalled)
+	}
+	left(len(stalled))
+	mustExec(t, app, `UPDATE library_roots SET status='active' WHERE id=$1`, offlineRoot)
+	confirm(stalled...)
+	for range stalled {
+		f.finishCorrection(t)
+	}
+	f.programClock.advance(t, time.Minute)
+	deadline := time.Now().Add(20 * time.Second)
+	for programString(t, app, `SELECT count(*)::text FROM curation_work_states WHERE redo_requested_at IS NOT NULL`) != "0" && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	for _, release := range stalled {
+		f.finishJudgement(t, items[release])
+	}
+	left(0)
+}
+
+// 曲库里有读不了、写到一半和保存失败的文件时，重做照样走到结束，之后可以手工修改。
+func testRedoRunWithUnreadableFiles(t *testing.T, mode string) {
+	f := newRedoStageFixture(t, 2, nil, nil)
+	app := f.application
+	f.configure(t, &f.admin)
+	unreadable, unfinished := f.releases[0], f.releases[1]
+	old := time.Now().Add(-time.Hour)
+	write := func(relative string, content []byte) {
+		t.Helper()
+		file := filepath.Join(app.allowedRoot, relative)
+		requireCurationOK(t, os.WriteFile(file, content, 0o644))
+		requireCurationOK(t, os.Chtimes(file, old, old))
+	}
+	write(redoAlbumDirectory(0)+"/03.flac", []byte("fLaC"))
+	write(redoAlbumDirectory(1)+"/03.flac", make([]byte, 8192))
+	scanAndConfirmCuration(t, app, &f.admin)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM releases WHERE id=$1 AND curation_confirmed`, unreadable)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM releases WHERE id=$1 AND NOT curation_confirmed`, unfinished)
+
+	writeSyntheticTrack(t, filepath.Join(app.allowedRoot, "合成目录9/01.flac"), 99, "TITLE=存不进去", "ALBUM=合成专辑9", "ARTIST=合成艺人", "TRACKNUMBER=1")
+	requireCurationOK(t, os.Chtimes(filepath.Join(app.allowedRoot, "合成目录9/01.flac"), old, old))
+	mustExec(t, app, `CREATE FUNCTION reject_synthetic_track() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic rejection'; END $$`)
+	mustExec(t, app, `CREATE TRIGGER reject_synthetic_track BEFORE INSERT ON tracks FOR EACH ROW WHEN (NEW.title='存不进去') EXECUTE FUNCTION reject_synthetic_track()`)
+	run := f.startAndWaitForScanAs(t, mode, "incomplete")
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM scan_runs WHERE id=$1 AND error_message='scan_partial'`, redoScanID(t, f.curationFixture, run))
+	// 目录监视冻结时不会领取确认扫描，这里补上“领取过、已下结论”。
+	mustExec(t, app, `UPDATE releases SET curation_changed_at=now()-interval '10 minutes',curation_attempted_change_at=now()-interval '10 minutes' WHERE id=$1`, unfinished)
+	f.finishProgramPass(t, run)
+
+	current := waitRedoProgress(t, f.curationFixture, run.ID, "running", "corrections", nil)
+	if !redoRemaining(current, 1) {
+		t.Fatalf("写到一半的专辑不应计入剩余：%+v", current)
+	}
+	f.finishCorrection(t)
+	requireRedoDone(t, f.curationFixture, run.ID, "query")
+	for _, release := range f.releases {
+		if response := freshReleaseEdit(t, f.curationFixture, release, "手工改名"); response.Code != http.StatusOK {
+			t.Errorf("重做结束后手工修改返回 HTTP %d %s", response.Code, response.Body)
+		}
+	}
 }

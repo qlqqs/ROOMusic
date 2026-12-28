@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -421,6 +422,82 @@ func TestPostgreSQLReleaseDetailReadOnlyAndMatchNamesPatrol(t *testing.T) {
 	}
 	if !title || !artist || httpReads.Load() != 0 || f.source.callCount("ReleaseByID") != 1 {
 		t.Fatalf("详情未读取巡检补写的名称：%+v", names)
+	}
+}
+
+// 为在场发行写入发行与曲目对应，并合成旧库已完成的识别状态，使匹配名只能由巡检补写。
+func seedMatchNamesPatrolRelease(t *testing.T, f *programFixture, release, title, artist string) {
+	t.Helper()
+	app := f.application
+	track, trackTitle := externalTrack(t, app, release)
+	remote := programAlbum(title, artist)
+	remote.Media[0].Tracks[0].Title = trackTitle
+	f.source.releases[remote.ID] = remote
+	mustExec(t, app, `UPDATE tracks SET duration_seconds=100 WHERE id=$1`, track)
+	refreshFixtureLayers(t, app, release)
+	curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(release, "",
+		curationCLink("release", release, remote.ID), curationCLink("track", track, remote.Media[0].Tracks[0].RecordingID)))
+	mustExec(t, app, `UPDATE release_field_decisions SET reason='tied_candidates' WHERE release_id=$1`, release)
+	entries, err := f.writer.LoadCurationEvidence(t.Context(), []string{release})
+	requireCurationOK(t, err)
+	e := entries[release]
+	requireCurationOK(t, curation.SaveWorkState(t.Context(), app.database, curation.WorkState{
+		Subject: "release", TargetID: release, Status: "matched", RuleVersion: program.MatchRuleVersion,
+		LocalRuleVersion: program.LocalRuleVersion, MatchRuleVersion: program.MatchRuleVersion,
+		FileDigest: e.FileDigest, InputDigest: program.ReleaseDigest(e),
+		IdentityDigest: program.IdentityDigest(e), GapDigest: program.GapDigest(e),
+		Result: json.RawMessage(`{"mode":"album","method":"barcode","track_fields":"done","artist_links":"done","release_merge":"done"}`),
+	}))
+}
+
+// 曲目全部缺失的发行不进入匹配名巡检，同一轮的在场发行照常补写；文件恢复后再次被选中。
+func TestPostgreSQLMatchNamesPatrolSkipsMissingReleases(t *testing.T) {
+	f := newProgramFixture(t)
+	f.enable(t)
+	f.sourceEnabled(t, "coverartarchive", false)
+	f.sourceEnabled(t, "lrclib", false)
+	app := f.application
+	tracksOf := `medium_id IN (SELECT id FROM media WHERE release_id=$1)`
+	// 夹具里 B 的曲目已缺失；先恢复在场写入对应，再标回缺失，模拟对应之后文件消失。
+	mustExec(t, app, `UPDATE tracks SET source_status='present' WHERE `+tracksOf, f.b)
+	seedMatchNamesPatrolRelease(t, f, f.a, "ALBUM A", "ARTIST A")
+	seedMatchNamesPatrolRelease(t, f, f.b, "ALBUM B", "ARTIST B")
+	mustExec(t, app, `UPDATE tracks SET source_status='missing' WHERE `+tracksOf, f.b)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_match_names WHERE release_id IN ($1,$2)`, f.a, f.b)
+
+	match := program.NewModelMatcher(app.database, f.writer, f.gate)
+	var mu sync.Mutex
+	calls := map[string]int{}
+	var failures []string
+	snapshot := func() (map[string]int, []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		return maps.Clone(calls), slices.Clone(failures)
+	}
+	opts := f.clock.options()
+	opts.RefreshMatchNames = func(ctx context.Context, release string) error {
+		err := match.RefreshMatchNames(ctx, release)
+		mu.Lock()
+		calls[release]++
+		if err != nil {
+			failures = append(failures, release+": "+err.Error())
+		}
+		mu.Unlock()
+		return err
+	}
+	f.startWithOptions(t, opts)
+	f.clock.wait(t)
+	got, errs := snapshot()
+	if got[f.b] != 0 || len(errs) != 0 || got[f.a] != 1 {
+		t.Fatalf("巡检调用 %v（A=%s，B=%s），错误 %v；期望只补写在场的 A 一次、不报错", got, f.a, f.b, errs)
+	}
+	b3RequireCount(t, app, 2, `SELECT count(*) FROM curation_match_names WHERE release_id=$1 AND target_type='release'`, f.a)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_match_names WHERE release_id=$1`, f.b)
+
+	mustExec(t, app, `UPDATE tracks SET source_status='present' WHERE `+tracksOf, f.b)
+	f.clock.advance(t, 6*time.Hour)
+	if got, errs := snapshot(); got[f.b] != 1 || len(errs) != 0 {
+		t.Fatalf("B 恢复在场后巡检调用 %v，错误 %v；期望补写 B 一次", got, errs)
 	}
 }
 

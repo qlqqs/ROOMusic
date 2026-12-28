@@ -324,9 +324,6 @@ func selectedDetailError(want, got string, err error) error {
 	if errors.Is(err, sources.ErrNotFound) || err == nil && got == "" {
 		return operations.NotFound("not_found", i18n.Tf("MusicBrainz 中没有匹配的条目。所选编号：%s", "No MusicBrainz entry matches the selected ID %s", want))
 	}
-	if err == nil && got != want {
-		return sources.ErrUnavailable
-	}
 	return err
 }
 

@@ -33,6 +33,11 @@ func effectivePort(u *url.URL) int {
 	return 80
 }
 
+// SameHostPort 判断两个地址同主机、同端口，没写端口的按协议的默认端口算。
+func SameHostPort(a, b *url.URL) bool {
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && effectivePort(a) == effectivePort(b)
+}
+
 func (m MockHost) Allows(host string, port int) bool {
 	return m.host != "" && strings.EqualFold(host, m.host) && port == m.port
 }

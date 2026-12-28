@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -251,5 +252,60 @@ func TestLookupReleaseSavedSnapshotCoverage(t *testing.T) {
 	got, at, err := New(opts).LookupRelease(t.Context(), fixtureMBID, []string{"labels"}, snapshot)
 	if err != nil || at == nil || !at.Equal(now.Add(-time.Hour)) || len(got.LabelInfo) != 1 || got.Media != nil || hits.Load() != 0 {
 		t.Fatalf("复用快照错误：%v %v %d", at, err, hits.Load())
+	}
+}
+
+// 本地存着旧编号的请求、新编号的正文：离线各入口与联网结果一致，条目都沿用请求的编号。
+func TestMergedReleaseOfflineMatchesOnline(t *testing.T) {
+	body := strings.Replace(savedFixture, fixtureMBID, currentMBID, 1)
+	var hits atomic.Int32
+	opts := localOptions(t, func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if strings.HasSuffix(r.URL.Path, fixtureMBID) {
+			w.Header().Set("Location", "/ws/2/release/"+currentMBID+"?"+r.URL.RawQuery)
+			w.WriteHeader(http.StatusMovedPermanently)
+		}
+		fmt.Fprint(w, body)
+	})
+	opts.DataDirectory = t.TempDir()
+	now := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	opts.Now = func() time.Time { return now }
+	var savedID, savedRequest string
+	var savedBody []byte
+	online, err := New(opts).WithReleaseSnapshots(func(_ context.Context, id, request string, raw json.RawMessage, _ time.Time) error {
+		savedID, savedRequest, savedBody = id, request, raw
+		return nil
+	}).ReleaseByID(t.Context(), fixtureMBID)
+	if err != nil || online.ID != fixtureMBID || hits.Load() != 2 {
+		t.Fatalf("联网结果 %+v，错误 %v，请求 %d 次", online, err, hits.Load())
+	}
+	if savedID != fixtureMBID || !strings.Contains(savedRequest, fixtureMBID) || string(savedBody) != body {
+		t.Fatalf("快照应按请求的编号保存原文：%s %s", savedID, savedRequest)
+	}
+	cached, err := CachedRelease(opts.DataDirectory, opts.BaseURL, fixtureMBID, now)
+	if err != nil || cached == nil || !reflect.DeepEqual(*cached, online) {
+		t.Fatalf("离线缓存 %+v，错误 %v，期望与联网一致 %+v", cached, err, online)
+	}
+	again, err := New(opts).ReleaseByID(t.Context(), fixtureMBID)
+	if err != nil || !reflect.DeepEqual(again, online) {
+		t.Fatalf("命中缓存 %+v，错误 %v", again, err)
+	}
+	if entity, at, err := New(opts).LookupRelease(t.Context(), fixtureMBID, []string{"labels"}, nil); err != nil || at == nil || entity.ID != fixtureMBID {
+		t.Fatalf("管家读取缓存：%s %v %v", entity.ID, at, err)
+	}
+	snapshots := func(response string) ReleaseSnapshotReader {
+		return func(_ context.Context, _ string, _ time.Time, use func(string, []byte, time.Time) bool) error {
+			use(savedRequest, []byte(response), now)
+			return nil
+		}
+	}
+	opts.DataDirectory = t.TempDir()
+	entity, at, err := New(opts).LookupRelease(t.Context(), fixtureMBID, []string{"labels"}, snapshots(string(savedBody)))
+	if err != nil || at == nil || entity.ID != fixtureMBID || hits.Load() != 2 {
+		t.Fatalf("管家读取快照：%s %v %v，请求 %d 次", entity.ID, at, err, hits.Load())
+	}
+	invalid := strings.Replace(body, currentMBID, "other", 1)
+	if _, at, err := New(opts).LookupRelease(t.Context(), fixtureMBID, []string{"labels"}, snapshots(invalid)); err != nil || at != nil || hits.Load() != 4 {
+		t.Fatalf("正文编号不是合法 UUID 的快照不应采用：%v %v，请求 %d 次", at, err, hits.Load())
 	}
 }

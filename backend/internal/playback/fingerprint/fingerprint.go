@@ -21,7 +21,12 @@ const Version int16 = 1
 
 var ErrTooShort = errors.New("audio is too short for a fingerprint")
 
+// ErrKilled 表示子进程被系统强行结束，多半是内存不足，与文件内容无关。
+var ErrKilled = errors.New("fingerprint process was killed")
+
 type Fingerprinter struct {
+	// Timeout 是计算一首的时限，Open 填默认值。
+	Timeout        time.Duration
 	ffmpeg, fpcalc string
 	fpcalcVersion  string
 }
@@ -42,7 +47,7 @@ func Open(ctx context.Context, ffmpegPath, fpcalcPath string) (*Fingerprinter, e
 	if !platformSupported {
 		return nil, &UnavailableError{Reason: "unsupported_platform"}
 	}
-	f := &Fingerprinter{}
+	f := &Fingerprinter{Timeout: 60 * time.Second}
 	for _, tool := range []struct {
 		name, path, prefix string
 		dest               *string
@@ -130,7 +135,7 @@ func start(cmd *exec.Cmd) error {
 }
 
 func (f *Fingerprinter) calculate(parent context.Context, source *os.File, pcm io.Reader, input []string) (string, error) {
-	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
+	ctx, cancel := context.WithTimeout(parent, f.Timeout)
 	defer cancel()
 	closePCM := sync.OnceFunc(func() {
 		if stream, ok := pcm.(io.Closer); ok {
@@ -177,6 +182,10 @@ func (f *Fingerprinter) calculate(parent context.Context, source *os.File, pcm i
 	decodeErr := decode.Wait()
 	if ctx.Err() != nil {
 		return "", ctx.Err()
+	}
+	// 一个进程被杀，另一个会因管道断开报出自己的错误，所以先看两个进程的退出方式。
+	if killed(decodeErr) || killed(printErr) {
+		return "", fmt.Errorf("%w: ffmpeg: %v, fpcalc: %v", ErrKilled, decodeErr, printErr)
 	}
 	if decodeErr != nil {
 		return "", fmt.Errorf("ffmpeg: %w: %s", decodeErr, decodeLog)

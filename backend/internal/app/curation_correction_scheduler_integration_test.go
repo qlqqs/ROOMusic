@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/provider"
 	"github.com/qlqq/roomusic/backend/internal/upstreammock"
 )
@@ -43,6 +44,24 @@ func schedulerCorrectionScopes(t *testing.T, f *schedulerFixture, n int) []strin
 	projectCorrections(t, f.application, releases...)
 	b3RequireCount(t, f.application, n, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting'`)
 	return releases
+}
+
+// 旧版本把超大的总曲数存进了库里：读取这类专辑不能报错，其他专辑的待办也照常生成。
+func TestPostgreSQLCorrectionScopesWithStoredHugeTrackTotal(t *testing.T) {
+	f := newCurationFixture(t)
+	huge, _ := seedCorrectionRelease(t, f.application, f.rootID, "合成目录 1", "扫描专辑 1")
+	normal, _ := seedCorrectionRelease(t, f.application, f.rootID, "合成目录 2", "扫描专辑 2")
+	mustExec(t, f.application, `UPDATE tracks SET scan_tags='{"track_total":99999999999}' FROM media m WHERE m.id=medium_id AND m.release_id=$1`, huge)
+	projectCorrections(t, f.application, huge, normal)
+	b3RequireCount(t, f.application, 2, `SELECT count(*) FROM curation_correction_scopes WHERE status='waiting'`)
+	f.enable(t)
+	claims, err := f.writer.ReadyCorrections(t.Context(), time.Now(), nil)
+	requireCurationOK(t, err)
+	items, err := f.writer.ClaimCorrections(t.Context(), uuid.New(), claims)
+	requireCurationOK(t, err)
+	if len(items) != 2 {
+		t.Fatalf("应领取两张专辑的修正，实际 %+v", items)
+	}
 }
 
 func correctionRequestItems(t *testing.T, req schedulerRequest, want int) []fillModelInput {
@@ -368,6 +387,56 @@ func TestPostgreSQLCorrectionSchedulerProviderFailuresAndBudget(t *testing.T) {
 		return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='shelved' AND last_error='request_budget' AND attempts=1`) == 1
 	})
 	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM steward_conversations`)
+}
+
+// 只开修正层时，互不相连的临时错误之间各有一次成功，每次都从 5 秒开始等；连着失败才加倍。
+func TestPostgreSQLCorrectionSchedulerBackoffRestartsAfterSuccess(t *testing.T) {
+	const rounds = 6
+	f := newSchedulerFixture(t)
+	correctionSchedulerModel(t, f, "mock-model")
+	schedulerCorrectionScopes(t, f, 1)
+	mock, err := upstreammock.New(upstreammock.Options{})
+	requireCurationOK(t, err)
+	enableCorrectionScheduler(t, f)
+	// 请求内先短重试，含首次五次都失败才交给调度器暂停。
+	exhaust := func(req schedulerRequest, want time.Duration) {
+		t.Helper()
+		for attempt := range 5 {
+			if attempt > 0 {
+				req = f.nextModel(t, "mock-model", false)
+			}
+			failure := schedulerHTTPFailure{status: http.StatusServiceUnavailable}
+			if attempt < 4 {
+				failure.retryAfter = "0"
+			}
+			req.fail <- failure
+		}
+		var p curation.ModelProgress
+		schedulerWait(t, "临时错误后模型段暂停", func() bool {
+			p = f.progress(t)
+			return p.PauseKind != nil && p.Running == 0
+		})
+		if retry := f.clock.options().Now().Add(want); *p.PauseKind != "temporary" || p.RetryAt == nil || !p.RetryAt.Equal(retry) {
+			t.Fatalf("应暂停到 %v，实际 %s、%v", retry, *p.PauseKind, p.RetryAt)
+		}
+		f.clock.now.Add(int64(want))
+	}
+	for round := range rounds {
+		if round > 0 {
+			release, _ := seedCorrectionRelease(t, f.application, f.rootID, fmt.Sprintf("后续目录 %d", round), "扫描专辑")
+			projectCorrections(t, f.application, release)
+		}
+		exhaust(f.nextModel(t, "mock-model", false), 5*time.Second)
+		correctionMockReply(t, mock, f.nextModel(t, "mock-model", false))
+		schedulerWait(t, "恢复后修正完成", func() bool {
+			return countRows(t, f.application, `SELECT count(*) FROM curation_correction_scopes WHERE status='done'`) == round+1
+		})
+	}
+	release, _ := seedCorrectionRelease(t, f.application, f.rootID, "连续失败目录", "扫描专辑")
+	projectCorrections(t, f.application, release)
+	exhaust(f.nextModel(t, "mock-model", false), 5*time.Second)
+	exhaust(f.nextModel(t, "mock-model", false), 10*time.Second)
+	f.pause(t)
 }
 
 func TestPostgreSQLCorrectionSchedulerSSEFailureSetsTemporaryPause(t *testing.T) {

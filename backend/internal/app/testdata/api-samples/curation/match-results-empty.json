@@ -1,5 +1,6 @@
 {
   "body": {
+    "dismissible": false,
     "recheckable": false,
     "results": [],
     "sources": [
@@ -8,7 +9,8 @@
         "enabled": true,
         "id": "musicbrainz",
         "inactive_reason": "curation_disabled",
-        "name": "MusicBrainz"
+        "name": "MusicBrainz",
+        "unresolved": null
       }
     ]
   },

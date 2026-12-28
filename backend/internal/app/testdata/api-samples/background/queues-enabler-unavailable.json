@@ -7,14 +7,16 @@
         "reason": "enabler_unavailable",
         "remaining": 1,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
         "eta_seconds": null,
         "id": "artwork",
         "reason": "enabler_unavailable",
-        "remaining": 0,
+        "remaining": 1,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
@@ -23,14 +25,16 @@
         "reason": "enabler_unavailable",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
         "eta_seconds": null,
         "id": "artist_media",
         "reason": "enabler_unavailable",
-        "remaining": 0,
+        "remaining": 1,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
@@ -39,6 +43,7 @@
         "reason": "enabler_unavailable",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
@@ -47,6 +52,7 @@
         "reason": "enabler_unavailable",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
@@ -55,6 +61,7 @@
         "reason": "enabler_unavailable",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
@@ -63,6 +70,7 @@
         "reason": "enabler_unavailable",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
@@ -71,6 +79,7 @@
         "reason": "enabler_unavailable",
         "remaining": 2,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
@@ -79,6 +88,7 @@
         "reason": "enabler_unavailable",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
@@ -87,6 +97,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -95,6 +106,7 @@
         "reason": "enabler_unavailable",
         "remaining": 3,
         "retry_at": null,
+        "source_name": null,
         "state": "stopped"
       },
       {
@@ -103,6 +115,7 @@
         "reason": "sonic_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -111,6 +124,7 @@
         "reason": "source_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       }
     ]

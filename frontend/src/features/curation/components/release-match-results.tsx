@@ -1,11 +1,12 @@
-import { Ban, Check, ExternalLink, Minus, RotateCcw, Split, Undo2 } from "lucide-react";
+import { Ban, Check, CloudAlert, ExternalLink, Hourglass, Minus, RotateCcw, SearchX, Split, Undo2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { regionName } from "../../catalog";
 import { formatDateTime } from "../../../shared/lib/time";
 import { Button, Disclosure, FailureNotice, useMutationToast, VisuallyHidden } from "../../../shared/ui";
 import { sourceName } from "../../governance";
-import type { MatchReleaseSummaryDTO, ReleaseMatchResultDTO } from "../api/decoders";
-import { matchConflictText, matchMethodText, matchStatusText } from "../curation-text";
+import { type IdentificationSourceDTO, type MatchReleaseSummaryDTO, type ReleaseMatchResultDTO, UNRESOLVED_STATES, type UnresolvedDTO } from "../api/decoders";
+import { matchConflictText, matchMethodText, matchStatusText, unresolvedText } from "../curation-text";
+import { identificationStateOf, identificationStateText, resultOf } from "../identification-state";
 import { useRecheckRelease, useReleaseMatchResults } from "../hooks/use-curation";
 import { useUndoDismissal } from "../hooks/use-match-decisions";
 import { type FactTag, FactTags } from "./fact-tags";
@@ -18,25 +19,38 @@ import { curationMessages } from "../messages";
  * 专辑详情的管理员区块“外部识别”：每个来源一行，行的结构都一样——
  * 左侧结论图标，中间是对应到的发行（或结论）与一排小标签，右侧来源名与查询时间，行尾是操作。
  * 已匹配写发行名（链到外部资料库）与艺人；有冲突把冲突在哪写成标签，下面列出候选，点一下就能定（ADR 0009 第 6.3 节）。
- * 和本地写法不同的外部写法在“取值来历”的对照里采用，这里不再列。折叠时标题旁写出各来源的结论。还没有任何来源的记录时不显示。
+ * 和本地写法不同的外部写法在“取值来历”的对照里采用，这里不再列。折叠时标题旁写出各来源的结论。来源查询出错、在等重试或线索不足时写明原因。还没有任何来源的记录时不显示。
  */
 export function ReleaseMatchResults({ releaseId, refresh }: { releaseId: string; refresh: () => void }) {
   const m = useMessages(curationMessages);
   const results = useReleaseMatchResults(releaseId);
   if (results.data === undefined) return null;
-  const { results: items, recheckable } = results.data;
-  if (items.length === 0 && !recheckable) return null;
-  const retryRow = items.find(item => item.status === "conflict" || item.status === "unmatched");
-  const summary = items.map((item) => m.sourceStatus(resultSourceName(item), statusTextOf(item))).join(m.clauseJoin);
+  const { data } = results;
+  const unresolved = data.sources.flatMap((source) => {
+    const state = UNRESOLVED_STATES.find((known) => known === identificationStateOf(source, resultOf(data, source)));
+    return state === undefined ? [] : [{ source, state }];
+  });
+  const items = data.results.filter((item) => !unresolved.some(({ source }) => source.id === item.source));
+  if (items.length + unresolved.length === 0 && !data.recheckable) return null;
+  const summary = [
+    ...unresolved.map(({ source, state }) => m.sourceStatus(source.name, identificationStateText[state])),
+    ...items.map((item) => m.sourceStatus(resultSourceName(item), statusTextOf(item))),
+  ].join(m.clauseJoin);
+  // “重新查询”针对整张专辑，只放在一行：先是还没有结论的来源，再是有冲突或没认出的，最后是已匹配的；都没有时单独放在上面。
+  const recheckRow = unresolved[0]?.source.id ?? items.find((item) => item.status !== "matched")?.source ?? items.find((item) => item.release_summary !== undefined)?.source;
+  const recheckFor = (row: string | undefined) => (data.recheckable && row === recheckRow ? <RecheckButton releaseId={releaseId} /> : null);
   return (
     <Disclosure title={m.externalIdentification} detail={summary ? m.paren(summary) : ""}>
-      {recheckable && retryRow === undefined && !items.some((item) => item.status === "matched" && item.release_summary !== undefined) ? <RecheckButton releaseId={releaseId} /> : null}
+      {recheckRow === undefined ? recheckFor(undefined) : null}
       <ul className={styles.list} aria-label={m.resultsBySource}>
+        {unresolved.map(({ source, state }) => (
+          <UnresolvedRow key={source.id} source={source} state={state} recheck={recheckFor(source.id)} />
+        ))}
         {items.map((item) =>
           item.status === "matched" && item.release_summary !== undefined ? (
-            <MatchedRow key={item.source} releaseId={releaseId} result={item} summary={item.release_summary} eligible={recheckable === true && retryRow === undefined} refresh={refresh} />
+            <MatchedRow key={item.source} releaseId={releaseId} result={item} summary={item.release_summary} recheck={recheckFor(item.source)} refresh={refresh} />
           ) : (
-            <MatchResultRow key={item.source} releaseId={releaseId} result={item} refresh={refresh} eligible={recheckable !== false && item === retryRow} />
+            <MatchResultRow key={item.source} releaseId={releaseId} result={item} recheck={recheckFor(item.source)} refresh={refresh} />
           ),
         )}
       </ul>
@@ -100,15 +114,16 @@ const sealIcons = {
   conflict: <Split size={16} />,
   unmatched: <Minus size={16} />,
   dismissed: <Ban size={15} />,
+  query_error: <CloudAlert size={16} />,
+  try_later: <Hourglass size={15} />,
+  unidentified: <SearchX size={16} />,
 } as const;
 
 /**
  * 一个来源的一行：四栏（结论图标、正文、来源与时间、操作）继承列表的列，几行的来源名与按钮上下对齐。
  * 结论只用图标形状区分；已匹配的图标是金色底，其余是中性底。
  */
-function SourceRow({ seal, result, children, actions, below }: { seal: keyof typeof sealIcons; result: ReleaseMatchResultDTO; children: ReactNode; actions: ReactNode; below?: ReactNode }) {
-  const m = useMessages(curationMessages);
-  const selection = result.selection;
+function SourceRow({ seal, name, when, children, actions, below }: { seal: keyof typeof sealIcons; name: string; when: ReactNode; children: ReactNode; actions: ReactNode; below?: ReactNode }) {
   return (
     <li className={styles.row}>
       <span className={styles.seal} data-seal={seal} aria-hidden="true">
@@ -116,17 +131,8 @@ function SourceRow({ seal, result, children, actions, below }: { seal: keyof typ
       </span>
       <div className={styles.main}>{children}</div>
       <p className={styles.meta}>
-        <span className={styles.source}>{resultSourceName(result)}</span>
-        {selection !== null ? (
-          <span className={styles.when}>
-            {m.pickedBy(selection.by.kind === "steward")} {formatDateTime(selection.selected_at)}
-          </span>
-        ) : result.checked_at === null ? null : (
-          <span className={styles.when}>
-            {formatDateTime(result.checked_at)}
-            <VisuallyHidden>{m.querySuffix}</VisuallyHidden>
-          </span>
-        )}
+        <span className={styles.source}>{name}</span>
+        {when === null ? null : <span className={styles.when}>{when}</span>}
       </p>
       <div className={styles.actions}>{actions}</div>
       {/* 候选与出错提示占正文到行尾的整宽，候选的“选择”按钮与行尾操作对齐。 */}
@@ -135,8 +141,39 @@ function SourceRow({ seal, result, children, actions, below }: { seal: keyof typ
   );
 }
 
+/** 什么时候查的，或者谁在什么时候选定的。 */
+function whenOf(result: ReleaseMatchResultDTO): ReactNode {
+  const m = messagesFor(curationMessages);
+  if (result.selection !== null) return `${m.pickedBy(result.selection.by.kind === "steward")} ${formatDateTime(result.selection.selected_at)}`;
+  return result.checked_at === null ? null : <QueriedAt time={result.checked_at} />;
+}
+
+function QueriedAt({ time }: { time: string }) {
+  const m = useMessages(curationMessages);
+  return (
+    <>
+      {formatDateTime(time)}
+      <VisuallyHidden>{m.querySuffix}</VisuallyHidden>
+    </>
+  );
+}
+
+/** 还没有结论的来源：状态作标题，下面写原因和下次重试的时间。 */
+function UnresolvedRow({ source, state, recheck }: { source: IdentificationSourceDTO; state: UnresolvedDTO["state"]; recheck: ReactNode }) {
+  const reason = unresolvedText(source);
+  const failedAt = source.unresolved?.failed_at ?? null;
+  return (
+    <SourceRow seal={state} name={source.name} when={failedAt === null ? null : <QueriedAt time={failedAt} />} actions={recheck}>
+      <p className={styles.title}>
+        <span className={styles.titleText}>{identificationStateText[state]}</span>
+      </p>
+      {reason === "" ? null : <p className={styles.note}>{reason}</p>}
+    </SourceRow>
+  );
+}
+
 /** 已匹配：对应到的发行一行，下面一排小标签。人工或管家选定的写出谁选定，行尾可以撤销对应。 */
-function MatchedRow({ releaseId, result, summary, eligible, refresh }: { releaseId: string; result: ReleaseMatchResultDTO; summary: MatchReleaseSummaryDTO; eligible: boolean; refresh: () => void }) {
+function MatchedRow({ releaseId, result, summary, recheck, refresh }: { releaseId: string; result: ReleaseMatchResultDTO; summary: MatchReleaseSummaryDTO; recheck: ReactNode; refresh: () => void }) {
   const m = useMessages(curationMessages);
   const undo = useUndoDismissal(releaseId, refresh);
   useMutationToast(undo, { success: m.undoMatchDone, failure: { messages: { revert_conflict: m.revertConflictLater } } });
@@ -148,11 +185,12 @@ function MatchedRow({ releaseId, result, summary, eligible, refresh }: { release
   return (
     <SourceRow
       seal="matched"
-      result={result}
+      name={resultSourceName(result)}
+      when={whenOf(result)}
       actions={
         <>
           {selected === null ? null : <Button variant="icon" icon={<Undo2 size={16} />} label={m.undoMatch} busy={undo.isPending} disabled={undo.isSuccess} onClick={() => undo.mutate(selected)} />}
-          {eligible ? <RecheckButton releaseId={releaseId} /> : null}
+          {recheck}
         </>
       }
     >
@@ -178,20 +216,21 @@ function MatchedRow({ releaseId, result, summary, eligible, refresh }: { release
  * 未匹配、有冲突或已确认不匹配的一行：结论作标题，冲突在哪写成标签；有冲突时下面列出候选。
  * 已确认不匹配时写出理由，行尾可以撤销；候选不再列出（撤销后回到冲突再选）。
  */
-function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: boolean; releaseId: string; result: ReleaseMatchResultDTO; refresh: () => void }) {
+function MatchResultRow({ releaseId, result, recheck, refresh }: { releaseId: string; result: ReleaseMatchResultDTO; recheck: ReactNode; refresh: () => void }) {
   const m = useMessages(curationMessages);
   const undo = useUndoDismissal(releaseId, refresh);
   const dismissal = undo.isSuccess ? null : (result.dismissal ?? null);
   const actions = (
     <>
       {dismissal === null ? null : <Button variant="icon" icon={<Undo2 size={16} />} label={m.undoNoMatch} busy={undo.isPending} onClick={() => undo.mutate(dismissal.operation_id)} />}
-      {eligible ? <RecheckButton releaseId={releaseId} /> : null}
+      {recheck}
     </>
   );
   return (
     <SourceRow
       seal={dismissal === null ? result.status : "dismissed"}
-      result={result}
+      name={resultSourceName(result)}
+      when={whenOf(result)}
       actions={actions}
       below={
         <>
@@ -201,7 +240,7 @@ function MatchResultRow({ releaseId, result, refresh, eligible }: { eligible: bo
       }
     >
       <p className={styles.title}>
-        <span className={styles.titleText}>{dismissal === null ? matchStatusText[result.status] : m.confirmedNoMatch}</span>
+        <span className={styles.titleText}>{statusTextOf({ ...result, dismissal })}</span>
       </p>
       {dismissal === null ? null : (
         <p className={styles.note}>

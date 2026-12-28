@@ -17,22 +17,26 @@ import (
 
 const FillVerifyVersion = 7
 
-const correctionNeedsVerify = `status='done' AND run_id IS NULL AND redo_requested_at IS NULL AND verify_version<$1`
+// 文字变了的不论状态都要复核；规则升级只复核做完且没有重做请求的。
+const correctionNeedsVerify = `run_id IS NULL AND (verify_version=0 OR status='done' AND redo_requested_at IS NULL AND verify_version<$1)`
 
-// ReverifyCorrections 用保存的建议核对旧范围，每轮最多处理八个，各自提交。
+// ReverifyCorrections 用保存的建议核对旧范围，一直处理到没有需要复核的为止，每个范围各自提交。
+// 批量改标签后几百个范围同时等复核，按轮分批会让旧值长时间不显示。
 func (w *Writer) ReverifyCorrections(ctx context.Context) error {
 	var pending bool
 	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_correction_scopes WHERE `+correctionNeedsVerify+`)`, FillVerifyVersion).Scan(&pending)
 	if err != nil || !pending {
 		return err
 	}
-	for range 8 {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		processed, err := w.reverifyCorrection(ctx)
 		if err != nil || !processed {
 			return err
 		}
 	}
-	return nil
 }
 
 func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
@@ -81,7 +85,7 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		return item.ID == key && item.Digest == digest && slices.Equal(fillMembers(item), ids)
 	})
 	if pos < 0 {
-		if err = projectCorrectionItems(ctx, tx, ids, beforeEvidence, items); err != nil {
+		if err = ProjectCorrectionScopes(ctx, tx, ids, beforeEvidence); err != nil {
 			return false, err
 		}
 		return true, tx.Commit()
@@ -121,14 +125,12 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 		}
 	}
 	checks := CheckFillAnswers(item, answers)
-	if sourceChanged && (hasNewCorrectionSlots(item, saved) || slices.ContainsFunc(checks, func(c FillCheck) bool { return !c.Accepted })) {
-		if err := resetChangedCorrection(ctx, tx, item, previousOwner); err != nil {
-			return false, err
-		}
-		return true, tx.Commit()
+	var asked map[FillSlot]bool
+	if sourceChanged {
+		checks, asked = keepReverifiedChecks(item, saved, answers, checks)
 	}
 	repaired := slices.ContainsFunc(answers, func(c FillCheck) bool { return !c.Carried && c.Repaired })
-	requestRedo := !repaired && slices.ContainsFunc(checks, func(c FillCheck) bool { return !c.Carried && !c.Unverified && fillFormatError(c.Reason) })
+	requestRedo := asked == nil && !repaired && slices.ContainsFunc(checks, func(c FillCheck) bool { return !c.Carried && !c.Unverified && fillFormatError(c.Reason) })
 	ns, err := loadFreshSweepNamespace(ctx, tx)
 	if err != nil {
 		return false, err
@@ -140,7 +142,7 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	}
 	projectionIDs, err := storeCheckedCorrection(ctx, tx, item, checks, beforeEvidence, correctionCompletion{
 		actor: actor, model: model, previousOwner: previousOwner, compare: true, requestRedo: requestRedo,
-		operationKey: operationKey, sourceChanged: sourceChanged,
+		operationKey: operationKey, sourceChanged: sourceChanged, asked: asked,
 	})
 	if err != nil {
 		return false, err
@@ -148,26 +150,34 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	return true, w.commitProjectionChanges(tx, projectionIDs)
 }
 
-func resetChangedCorrection(ctx context.Context, tx *sql.Tx, item FillItem, owner string) error {
-	ids := fillMembers(item)
-	before, err := catalog.LoadCurationEvidence(ctx, tx, ids)
-	if err != nil {
-		return err
+// keepReverifiedChecks 在文字变化后逐条比对旧答案：核对通过，或与存的结果一样（原来没通过、现在同样没通过）的沿用，
+// 变差的连同所在格一起丢掉。有新格或丢掉过的范围返回仍算问过的格，由等待队列带着沿用的值再问一次；全部沿用时返回 nil。
+func keepReverifiedChecks(item FillItem, saved []storedCorrectionCheck, answers, checks []FillCheck) ([]FillCheck, map[FillSlot]bool) {
+	asked := askedCorrectionSlots(item, saved)
+	complete := true
+	WalkFillSlots(item.Releases, func(slot FillSlot, _ int) {
+		complete = complete && asked[slot]
+	})
+	dropped := map[FillSlot]bool{}
+	for i, c := range checks {
+		before := answers[i]
+		if !c.Accepted && (before.Accepted || c.Unverified != before.Unverified || c.Reason != before.Reason) {
+			dropped[item.Slot(before.FillField)] = true
+		}
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE curation_correction_scopes SET status='waiting',attempts=0,last_error=NULL,finished_at=NULL,
- result='[]',model=NULL,operation_id=NULL,verify_version=$2 WHERE directory_key=$1`, item.ID, FillVerifyVersion)
-	if err != nil {
-		return err
+	if complete && len(dropped) == 0 {
+		return checks, nil
 	}
-	// 复核前目录可能已经回到更早的摘要，此时旧操作持有的值也要同步撤下。
-	if err = refreshCorrectionFields(ctx, tx, []string{owner}, ids); err != nil {
-		return err
+	for slot := range dropped {
+		delete(asked, slot)
 	}
-	after, err := catalog.LoadCurationEvidence(ctx, tx, ids)
-	if err != nil {
-		return err
+	var kept []FillCheck
+	for i, c := range checks {
+		if !dropped[item.Slot(answers[i].FillField)] {
+			kept = append(kept, c)
+		}
 	}
-	return requeueCorrectionChanges(ctx, tx, before, after)
+	return kept, asked
 }
 
 type storedCorrectionCheck struct {
@@ -175,7 +185,8 @@ type storedCorrectionCheck struct {
 	SlotFields map[string][]string `json:"slot_fields,omitempty"`
 }
 
-func marshalCorrectionChecks(item FillItem, checks []FillCheck, hasOwner bool) ([]byte, error) {
+// asked 为 nil 时范围的格都已问过；否则只记其中问过的格，没问完的范围不能把新格记成问过。
+func marshalCorrectionChecks(item FillItem, checks []FillCheck, hasOwner bool, asked map[FillSlot]bool) ([]byte, error) {
 	saved := make([]storedCorrectionCheck, len(checks))
 	for i, c := range checks {
 		saved[i].FillCheck = c
@@ -183,14 +194,16 @@ func marshalCorrectionChecks(item FillItem, checks []FillCheck, hasOwner bool) (
 	if hasOwner && len(saved) > 0 {
 		fields := map[string][]string{}
 		WalkFillSlots(item.Releases, func(slot FillSlot, _ int) {
-			fields[slot.Target] = append(fields[slot.Target], correctionSlotName(slot))
+			if asked == nil || asked[slot] {
+				fields[slot.Target] = append(fields[slot.Target], correctionSlotName(slot))
+			}
 		})
 		saved[0].SlotFields = fields
 	}
 	return json.Marshal(saved)
 }
 
-// 格子清单保存在首条结果，包含上轮填“无”的格。角色键保留原标签与出现序号。
+// 格子清单（slot_fields）保存在首条结果，记已经问过的格，包含上轮填“无”的格。角色键保留原标签与出现序号。
 func correctionSlotName(slot FillSlot) string {
 	if slot.Tag == "" {
 		return slot.Field
@@ -198,7 +211,8 @@ func correctionSlotName(slot FillSlot) string {
 	return slot.Field + "/" + strconv.Itoa(slot.Occurrence) + "/" + slot.Tag
 }
 
-func hasNewCorrectionSlots(item FillItem, answers []storedCorrectionCheck) bool {
+// askedCorrectionSlots 返回当前范围里已经问过的格。
+func askedCorrectionSlots(item FillItem, answers []storedCorrectionCheck) map[FillSlot]bool {
 	var known map[string][]string
 	if len(answers) > 0 {
 		known = answers[0].SlotFields
@@ -220,17 +234,18 @@ func hasNewCorrectionSlots(item FillItem, answers []storedCorrectionCheck) bool 
 			}
 		}
 	}
-	added := false
+	asked := map[FillSlot]bool{}
 	WalkFillSlots(item.Releases, func(slot FillSlot, index int) {
-		if known != nil {
-			added = added || !slices.Contains(known[slot.Target], correctionSlotName(slot))
-		} else if index >= 0 {
-			added = added || !roles[slot]
-		} else {
-			added = added || !targets[slot.Target]
+		switch {
+		case known != nil:
+			asked[slot] = slices.Contains(known[slot.Target], correctionSlotName(slot))
+		case index >= 0:
+			asked[slot] = roles[slot]
+		default:
+			asked[slot] = targets[slot.Target]
 		}
 	})
-	return added
+	return asked
 }
 
 // 以当前范围的文件编号定位目标。每格只取最近的同一操作，保留该操作内的行序。

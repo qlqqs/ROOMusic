@@ -2,6 +2,8 @@ package app
 
 import (
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,12 +40,17 @@ type mediaFixture struct {
 
 func newMediaFixture(t *testing.T, respond func(http.ResponseWriter, *http.Request) bool) *mediaFixture {
 	t.Helper()
+	return newLoggedMediaFixture(t, slog.New(slog.NewTextHandler(io.Discard, nil)), respond)
+}
+
+func newLoggedMediaFixture(t *testing.T, logger *slog.Logger, respond func(http.ResponseWriter, *http.Request) bool) *mediaFixture {
+	t.Helper()
 	mock, err := upstreammock.New(upstreammock.Options{})
 	requireCurationOK(t, err)
 	png, err := os.ReadFile("../upstreammock/testdata/cover.png")
 	requireCurationOK(t, err)
 	f := &mediaFixture{}
-	f.identificationFixture = newPluginProgramFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	f.identificationFixture = newLoggedPluginProgramFixture(t, logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.requests = append(f.requests, r.URL)
 		f.mu.Unlock()

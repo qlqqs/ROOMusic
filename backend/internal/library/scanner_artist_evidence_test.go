@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"database/sql"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"reflect"
@@ -73,45 +72,30 @@ func TestCueArtistEvidenceUsesEffectiveSourcesAndIsolatesTracks(t *testing.T) {
 	}
 }
 
-func TestArtistEvidenceStagingRejectsBudgetOverflowBeforeDatabase(t *testing.T) {
-	for _, evidence := range [][]metadata.ArtistTagEvidence{
-		make([]metadata.ArtistTagEvidence, 101),
-		{{Role: "track_artist", RawValue: strings.Repeat("x", 4097)}},
-	} {
-		executor := &artistEvidenceStageExecutor{}
-		err := stageObservation(context.Background(), executor, "scan", "root", ingest.SourceObservation{RelativePath: "Album/01.flac", ArtistTagEvidence: evidence})
-		if err == nil || executor.payload != nil {
-			t.Fatal("超限证据进入暂存")
+// sheet 与分轨的署名合起来超过上限时，每轨仍各自保住主艺人，互不影响。
+func TestCueArtistEvidenceMergesWithinItemLimit(t *testing.T) {
+	performers := func(role, source string, count int) []metadata.ArtistTagEvidence {
+		values := make([]metadata.ArtistTagEvidence, count)
+		for i := range values {
+			values[i] = metadata.ArtistTagEvidence{Role: role, TagKey: "PERFORMER", RawValue: "Name", SourceKind: source, OccurrenceIndex: i}
+		}
+		return values
+	}
+	document := parser.CueDocument{Artist: "Sheet", ArtistTagEvidence: performers("album_artist", "cue_sheet", 60)}
+	first := buildCueVirtualObservation(parser.AudioObservation{}, document, parser.CueTrack{
+		Artist: "Track", Number: 1, PerformerPresent: true, ReferencedFile: "image.flac", ArtistTagEvidence: performers("track_artist", "cue_track", 60),
+	}, "Album/album.cue")
+	second := buildCueVirtualObservation(parser.AudioObservation{}, document, parser.CueTrack{Number: 2, ReferencedFile: "image.flac"}, "Album/album.cue")
+	for name, tc := range map[string]struct {
+		got    []metadata.ArtistTagEvidence
+		source string
+	}{"分轨自带署名": {first.ArtistTagEvidence, "cue_track"}, "继承sheet署名": {second.ArtistTagEvidence, "cue_sheet"}} {
+		want := append(performers("album_artist", "cue_sheet", 60), performers("track_artist", tc.source, 40)...)
+		if !reflect.DeepEqual(tc.got, want) {
+			t.Errorf("%s：合并为 %d 条，期望 sheet 60 条、曲目艺人 40 条", name, len(tc.got))
 		}
 	}
-}
-
-func TestArtistEvidenceScanRejectsOverflowWithDiagnostic(t *testing.T) {
-	for _, format := range []string{"flac", "cue"} {
-		t.Run(format, func(t *testing.T) {
-			root := t.TempDir()
-			value := strings.Repeat("x", 4097)
-			data := []byte("PERFORMER \"" + value + "\"\nFILE \"image.wav\" WAVE\n TRACK 01 AUDIO\n INDEX 01 00:00:00\n")
-			kind := "unsupported_cue"
-			if format == "flac" {
-				comment := "ARTIST=" + value
-				block := binary.LittleEndian.AppendUint32(make([]byte, 4), 1)
-				block = binary.LittleEndian.AppendUint32(block, uint32(len(comment)))
-				block = append(block, comment...)
-				size := len(block)
-				data = append([]byte{'f', 'L', 'a', 'C', 0x84, byte(size >> 16), byte(size >> 8), byte(size)}, block...)
-				kind = "parse_failure"
-			}
-			writeFixtureFile(t, registeredRoot{Path: root}, "track."+format, data)
-			diagnosticError := errors.New("诊断已捕获")
-			executor := newCleanupFailureScanExecutor(t, cleanupFailureScanExecutor{diagnosticError: diagnosticError})
-			err := (&Service{}).scanRoot(context.Background(), executor, "scan", registeredRoot{ID: "root", Path: root})
-			if !errors.Is(err, diagnosticError) || strings.Join(executor.diagnosticKinds, ",") != kind {
-				t.Fatalf("未拒绝超限候选并记录诊断：err=%v kinds=%v", err, executor.diagnosticKinds)
-			}
-			if executor.exitCommits != 1 || executor.exitRollbacks != 0 {
-				t.Fatalf("退出清理事务提交 %d 次、回滚 %d 次，期望仅提交一次", executor.exitCommits, executor.exitRollbacks)
-			}
-		})
+	if !reflect.DeepEqual(document.ArtistTagEvidence, performers("album_artist", "cue_sheet", 60)) {
+		t.Fatal("逐轨合并改动了 sheet 的署名")
 	}
 }

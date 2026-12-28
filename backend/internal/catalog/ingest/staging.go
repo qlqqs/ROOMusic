@@ -274,11 +274,14 @@ func AlignDiscStagingScopes(ctx context.Context, database Execer, scanID, rootID
 
 // AlignModelStagingScopes 固定本轮两次归组共同使用的分配。文件变化或人工结构决定使整份分配失效。
 // 库根可独立存放散曲，新增方案外文件只在子目录中使分配失效。
+// 文件被更新的方案（按操作的创建时间和编号）覆盖时旧方案失效，不看新方案是否仍有效：否则重新归组后改动一个文件，被替换的方案就会复活。
+// 撤销新方案会删掉它的行，旧方案随之恢复生效。
 // 失效方案按集合一次求出，暂存行和曲目各只读一遍；逐方案核对会随“方案数 × 曲目数”变慢。
 // path 与 file 拆成两个等值连接以便走哈希连接，仍以 path 命中优先、再按 path 排序。
 func AlignModelStagingScopes(ctx context.Context, database Execer, scanID, rootID string) error {
 	_, err := database.ExecContext(ctx, `WITH plans AS MATERIALIZED (
- SELECT directory_key,directories,assignments,other_paths FROM local_model_groupings WHERE root_id=$2),
+ SELECT g.directory_key,g.directories,g.assignments,g.other_paths,o.created_at,o.id AS operation_id
+ FROM local_model_groupings g JOIN operations o ON o.id=g.operation_id WHERE g.root_id=$2),
  entries AS MATERIALIZED (
  SELECT p.directory_key,f,f->>'path' AS path,f->>'file' AS file,(f->>'size')::bigint AS size,(f->>'modified')::bigint AS modified,
  (f->>'cue_start')::integer AS cue_start,(f->>'cue_end')::integer AS cue_end
@@ -303,7 +306,10 @@ func AlignModelStagingScopes(ctx context.Context, database Execer, scanID, rootI
  UNION SELECT e.directory_key FROM entries e JOIN tracks t ON t.source_root_id=$2 AND t.relative_path=e.path
  JOIN media m ON m.id=t.medium_id WHERE EXISTS(SELECT FROM release_merges x WHERE x.source_release_id=m.release_id OR x.target_release_id=m.release_id)
  OR EXISTS(SELECT FROM operations o WHERE o.target_id=m.release_id AND o.operation_type IN ('release_merge','release_group_change') AND
- `+manualGroupingDecisionSQL+` AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id)))
+ `+manualGroupingDecisionSQL+` AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=o.id))
+ UNION SELECT older.directory_key FROM names older JOIN names newer ON newer.name=older.name AND newer.directory_key<>older.directory_key
+ JOIN plans po ON po.directory_key=older.directory_key JOIN plans pn ON pn.directory_key=newer.directory_key
+ WHERE (pn.created_at,pn.operation_id)>(po.created_at,po.operation_id))
  , positions AS (
  SELECT DISTINCT ON (id) id,directory_key,f FROM (
  SELECT s.id,e.directory_key,e.f,true AS own,e.path FROM entries e JOIN staged s ON s.relative_path=e.path

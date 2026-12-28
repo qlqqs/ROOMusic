@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/sources"
@@ -76,7 +77,7 @@ func (p *matchWritePlan) planSnapshot(ctx context.Context, db operations.Queryer
 	if err != nil {
 		return err
 	}
-	rows, err := musicbrainz.ReleaseFieldValues(raw, MusicBrainzTrackIDs(p.evidence, m), catalog.NormalizeAlbumTypes)
+	rows, err := musicbrainz.ReleaseFieldValues(raw, MusicBrainzTrackIDs(p.evidence, m), catalog.NormalizeAlbumTypes, metadata.MissingLabelValue)
 	if err != nil {
 		return err
 	}

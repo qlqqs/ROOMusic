@@ -384,7 +384,7 @@ func TestPostgreSQLQueueBatchCandidatesAndManualWake(t *testing.T) {
 	if n := countQueueSQL(calls, "SELECT target_id FROM candidates"); found || n != (backlog+pageSize-1)/pageSize+1 {
 		t.Fatalf("领取耗尽后找到候选=%t，候选页查询 %d 次", found, n)
 	}
-	if n := countQueueSQL(calls, "FROM candidates WHERE target_id=$4::uuid"); n != backlog {
+	if n := countQueueSQL(calls, "FROM candidates WHERE target_id=$5::uuid"); n != backlog {
 		t.Fatalf("主键复核 %d 次，期望 %d", n, backlog)
 	}
 

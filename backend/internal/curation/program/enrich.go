@@ -79,7 +79,7 @@ func externalLabel(labels []sources.Label, number bool) string {
 		}
 		only = value
 	}
-	if (!number && strings.EqualFold(only, "[no label]")) || (number && strings.EqualFold(only, "[none]")) {
+	if metadata.MissingLabelValue(only) {
 		return ""
 	}
 	return only

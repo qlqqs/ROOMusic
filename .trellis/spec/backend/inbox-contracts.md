@@ -10,8 +10,9 @@
 
 | 视图 | 类别 | 纳入条件 |
 | --- | --- | --- |
-| open | source | 可见且有整理资格的发行没有任何来源认出，且 MusicBrainz 或仍安装的插件有尚未忽略的当前未匹配或冲突；或发行有未核对的 unidentified 问题 |
+| open | source | 可见且有整理资格的发行没有任何来源认出，且 MusicBrainz 或仍安装的插件有尚未忽略的当前未匹配或冲突，或启用的来源查询出错且尚未忽略；或发行有未核对的 unidentified 问题 |
 | open | fields | 未核对的字段问题，含插件资料 |
+| open | artwork | 未核对的封面问题，缺少封面或有封面待选 |
 | open | grouping、missing_tracks、correction_shelved | 分别有未核对的归组、缺失曲目、修正搁置问题 |
 | open | claim | 满足旧发行认领条件 |
 | open | artist | 已发布的艺人资料中有未忽略的名称候选、同一外部艺人或待决定的身份建议 |
@@ -25,13 +26,13 @@
 
 问题报告的键为 `report:<id>`，时间取报告创建时间。独立的 `report` 属性是与按编号读取接口相同的完整报告资源，`open` 与 `done` 均为 null。关闭后从列表和计数中移除。字段见[管家问题报告合同](./steward-report-contracts.md)。
 
-待处理发行的 `open` 含 `source,fields,plugin,grouping,missing_tracks,correction_shelved`。`source` 为空或 `{state,candidates}`，状态按 conflict、unmatched、unidentified 的优先顺序选取，候选数为尚未忽略来源的候选条数之和。`plugin` 是 `fields` 中 plugin_unverified 的子计数。归组和搁置为布尔值，字段和缺失曲目为条数。其余对象的 `open` 为 null。已处理对象的 `done` 按类别给出 `{category,count,at,by}` 数组；待处理对象的 `done` 为 null。
+待处理发行的 `open` 含 `source,artwork,fields,plugin,grouping,missing_tracks,correction_shelved`。`source` 为空或 `{state,candidates}`，状态按 conflict、query_error、unmatched、unidentified 的优先顺序选取：能立即选版本的在前，结论不全的排在未匹配之前。候选数为尚未忽略来源的候选条数之和。`artwork` 为空、`artwork_missing` 或 `artwork_unselected`。`plugin` 是 `fields` 中 plugin_unverified 的子计数。归组和搁置为布尔值，字段和缺失曲目为条数。其余对象的 `open` 为 null。已处理对象的 `done` 按类别给出 `{category,count,at,by}` 数组；待处理对象的 `done` 为 null。
 
 已删除插件的有效对应仍算已认出。它留下的未匹配或冲突结论仅在详情可见，不计入 open 列表、摘要、候选数或整张忽略。撤销最后一个对应后，有已安装来源的待处理结论时，该发行才因该结论重新进入来源类别。
 
 全表按 `at` 降序、`key` 按字节升序排列后分页。时间为 RFC 3339。
 
-- 待处理发行取尚未忽略来源的 `checked_at` 与未核对问题的 `detected_at` 的最大值。历史来源结论无时间且没有问题时取发行创建时间。
+- 待处理发行取尚未忽略来源的 `checked_at`、查询出错来源这一轮首次失败的时间（`retry.since`，没有时用工作行的更新时间）与未核对问题的 `detected_at` 的最大值。每天自动重试不会让出错的发行重新排到前面。历史来源结论无时间且没有问题时取发行创建时间。
 - 认领取原列表的 `last_seen_at`。名称候选用证据发行的归组观测时间，缺少归组证据时用发行创建时间。同一外部艺人用该编号最近建立艺人对应的时间。身份例外用创建时间，待核实项用更新时间。
 - 已处理发行取最新有效操作的创建时间。同一类别有多项时，`count` 为有效条数，`by` 属于最新操作；时间相同时优先操作 UUID 升序。名称候选取所示分块最近忽略操作的时间和处理者。
 

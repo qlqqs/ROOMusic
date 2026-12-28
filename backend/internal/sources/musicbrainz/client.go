@@ -36,7 +36,31 @@ func New(opts Options) *Client {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
+	opts.MaxRedirects, opts.AllowRedirect = 1, serviceRedirect(base)
 	return &Client{baseURL: base, cacheDir: opts.DataDirectory, now: opts.Now, requests: sources.NewRequester(Declaration(), opts)}
+}
+
+// 条目合并后，按旧编号读取返回 301，指向同类条目的新编号并保留查询参数，一次到位。
+// 只放行配置地址之下的这一跳，其余跳转照旧拒绝。
+func serviceRedirect(base string) func(*url.URL) bool {
+	service, err := url.Parse(base)
+	if err != nil {
+		return nil
+	}
+	return func(u *url.URL) bool {
+		return u.Scheme == service.Scheme && sources.SameHostPort(u, service) &&
+			strings.HasPrefix(u.Path, strings.TrimRight(service.Path, "/")+"/")
+	}
+}
+
+// 合并后旧编号读到的正文是现用编号。正文编号合法就视为合并，条目沿用请求的编号，与本地登记和快照保持一致；
+// 不合法返回 false，仍是坏响应。
+func adoptRequestedID(e *Entity, requested string) bool {
+	if !strings.EqualFold(e.ID, requested) && !uuid.Valid(e.ID) {
+		return false
+	}
+	e.ID = strings.ToLower(requested)
+	return true
 }
 
 // WithReleaseSnapshots 让整理查找保存原文；客户端副本共用限流器和响应缓存。
@@ -92,10 +116,18 @@ func (c *Client) Lookup(ctx context.Context, entity, mbid string, inc []string) 
 	var result Entity
 	err := c.get(ctx, entity+"/"+strings.ToLower(mbid), params, func(body []byte) (bool, bool) {
 		var item Entity
-		if json.Unmarshal(body, &item) != nil || item.ID == "" {
+		if json.Unmarshal(body, &item) != nil {
 			return false, false
 		}
-		if entity == "release" && slices.Contains(inc, "recordings") && slices.Contains(inc, "discids") && !hasReleaseTracks(item) {
+		current := item.ID
+		if !adoptRequestedID(&item, mbid) {
+			return false, false
+		}
+		if entity == "release-group" {
+			// 发行组返回现用编号，调用方用它核对发行里嵌套的组。
+			item.ID = current
+		}
+		if entity == "release" && slices.Contains(inc, "recordings") && slices.Contains(inc, "discids") && !completeReleaseTracks(item) {
 			return false, false
 		}
 		result = item
@@ -157,18 +189,6 @@ func validEntities(items []Entity) bool {
 	}
 	for _, item := range items {
 		if item.ID == "" {
-			return false
-		}
-	}
-	return true
-}
-
-func hasReleaseTracks(item Entity) bool {
-	if item.Media == nil {
-		return false
-	}
-	for _, medium := range item.Media {
-		if medium.Tracks == nil {
 			return false
 		}
 	}

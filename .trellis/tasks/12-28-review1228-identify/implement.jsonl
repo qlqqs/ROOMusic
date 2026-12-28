@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/guides/engineering-principles.md", "reason": "规则一处定义，删旧代码，不加兜底"}
+{"file": ".trellis/spec/backend/curation-identification-contracts.md", "reason": "查询顺序、结构判定、差异与结论状态"}
+{"file": ".trellis/spec/backend/curation-match-results-contracts.md", "reason": "人工与管家选定的对应、快照和差异登记"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "声纹步骤、队列取项与 errReleaseChanged 的限制"}
+{"file": ".trellis/spec/backend/curation-redo-contracts.md", "reason": "全部重新查询与 requery_disagrees"}
+{"file": ".trellis/spec/backend/sources-contracts.md", "reason": "来源请求、跳转、坏响应与暂停"}
+{"file": ".trellis/spec/backend/sources-adapters-contracts.md", "reason": "MusicBrainz 适配器的响应要求"}
+{"file": ".trellis/spec/backend/dependency-rules.md", "reason": "叶子包与依赖方向"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

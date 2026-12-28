@@ -12,7 +12,7 @@
 
 `external_snapshots` 以 `(source, entity_type, entity_id, request)` 唯一标记一次请求形状，保存原始 JSON 对象及对应的 `fetched_at`。命中有效的 HTTP 缓存沿用条目的存储时间，后一次取回同一请求时更新原行。结论写入事务按当前发行对应登记快照编号。冲突结论的 `snapshot_id` 仍是候选集校验键，管理员确认后由 `selection.snapshot_id` 保留原校验键供重放；若该次选择缺少发行原文，匹配结论的 `snapshot_id` 也沿用候选校验键。仅认到发行组或录音的结论没有具体发行快照。降级 0121 会移除原文并恢复人工选择的候选编号。
 
-`curation_match_names` 保存通过外部对应核实的 MusicBrainz 名称。字段为 `release_id`、`target_type`（`release` 或 `track`）、`target_id`、`field`、`mb_value`、`external_id`、`basis_link_id` 和 `basis_operation_id`。`curation_artist_negative_pairs` 以无序规范化名字对为主键，保存 `reason`、`model`、`legacy` 和 `decided_at`。名字否定对永久阻止重复询问。
+`curation_match_names` 保存通过外部对应核实的 MusicBrainz 名称。字段为 `release_id`、`target_type`（`release` 或 `track`）、`target_id`、`field`、`mb_value`、`external_id`、`basis_link_id` 和 `basis_operation_id`。匹配名巡检只选至少有一首在场曲目的发行；结构不符、编号找不到、坏响应或输入已变的跳过，下次巡检再试，来源不可用时本次巡检到此为止，下一轮从没处理的那张继续。`curation_artist_negative_pairs` 以无序规范化名字对为主键，保存 `reason`、`model`、`legacy` 和 `decided_at`。名字否定对永久阻止重复询问。
 
 规则 111 起，识别结论由程序给出，不再登记识别项，模型队列也跳过库里留下的识别项。升级投影将这张发行两种未结清的识别项置为 `resolved/superseded`，包括在途和搁置项；之后落下新结论时，仍未结清的识别项按结论结清（`resolveLegacyMatchItems`）。
 
@@ -30,7 +30,23 @@
 
 每项含 `release_id,group_id,title,artist,directory,artwork,source,status,checked_at,snapshot_id,file_digest,dismissal`。本地曲表给出 `track_count,disc_count,discs:[{position,track_count}]`，按碟号列出在库曲数。版本信息取本地字段层的 `barcode,catalog_number` 和在库文件标签的 `has_disc_id`。查询经过取工作结论的 `method,mode,fingerprint`，历史结论缺少的字段为 null。声纹状态沿用 `not_reached,unavailable,used`。确认信息和封面形状与冲突列表相同。
 
-`GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results`、`sources` 数组与 `recheckable`。`sources` 先按识别顺序（0157 起 MusicBrainz 可移动）列出已安装的识别来源，每项含 `id,name,enabled,active,inactive_reason`。有该发行结论的已删除插件按来源编号升序追加，`enabled` 和 `active` 均为 false，`inactive_reason` 为 `removed`，名称取结论的 `source_name`（插件搜索快照名称），缺少名称时用来源编号。
+`GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results`、`sources` 数组，以及 `recheckable`、`dismissible` 两个布尔值。`dismissible` 表示现在能不能确认整张都不匹配，与忽略入口用同一个判断 `loadOpenMatches`。`sources` 先按识别顺序（0157 起 MusicBrainz 可移动）列出已安装的识别来源，每项含 `id,name,enabled,active,inactive_reason,unresolved`。有该发行结论的已删除插件按来源编号升序追加，`enabled` 和 `active` 均为 false，`inactive_reason` 为 `removed`，名称取结论的 `source_name`（插件搜索快照名称），缺少名称时用来源编号。
+
+`unresolved` 说明来源为什么还没有结论，取 null 或 `{state,source,source_name,reason,failed_at,retry_at}`。来源已匹配、有冲突、已忽略、已停用、正在排队或还没查时为 null；旧结论是未匹配，而最近一次重查出错或在等重试时照样给出。取值定义在 `apicontract.UnresolvedStates()` 和 `UnresolvedReasons()`。
+
+| `state` | 含义 | 依据 |
+| --- | --- | --- |
+| `query_error` | 查询出错，每 24 小时自动再试一次 | MusicBrainz 看 `release` 工作行，插件看 `plugin_release` 里自己的游标 |
+| `try_later` | 正在等重试 | 同上 |
+| `unidentified` | 本地线索不足，没法查 | `release` 为 `done` 且没有 MusicBrainz 结论；插件游标为 `skipped` 且没有结论 |
+
+`source` 是真正出错的来源，识别 MusicBrainz 时可能是 `acoustid` 或本机声纹计算 `local_fingerprint`；`source_name` 是它的显示名称。`reason` 原样取 `retry.reason`：
+
+- `source_unavailable`：来源本身连不上；`request_failed`：来源对别的请求正常，只有这张发行的请求一直失败；`rate_limited`：来源限流；
+- `invalid_response`：来源返回的内容无效；`invalid_query`：来源不接受这次查询；
+- `fingerprint_failed`：本机算不出声纹；`internal_error`：没有归类的错误。
+
+`failed_at` 是最近一次失败的时间，`retry_at` 是下次自动重试的时间，不会再重试时为 null。别的来源已认出等情况会结束插件的整行，这时还在等重试的插件按还没查处理，`unresolved` 为 null。来源断开得久时，等它恢复的专辑不逐张重试，`retry_at` 会停在已经过去的时间，界面这时只写原因。`unidentified` 的原因和两个时间都是 null。
 
 `results` 按 `source` 与来源表关联，保留已删除插件的结论。未执行的来源和仍安装但已关闭开关的来源没有结果行。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences`、`found_via_hint` 和 `operation_id`。所有来源的 `matched` 行都返回当前对应绑定的操作 UUID，无绑定或其他状态返回 null。删除插件后仍可用该编号撤销自动对应。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
@@ -44,28 +60,22 @@
 
 `POST /api/v1/admin/curation/releases/{id}/match-selection` 接受 `{source,snapshot_id,external_id}`，要求 `Idempotency-Key`。后端在发行锁内重新读取快照、候选、外部发行和本地证据，选择必须仍是当前候选。摘要、文件、来源结果或候选发生变化，或已确认不对应时，返回 `409 item_stale`。已标记为“不再提出”的对应返回 `409 suppressed`。成功响应是更新后的匹配结果并包含实际 `operation_ids`。
 
-管理员用 `POST /api/v1/admin/curation/releases/{id}/match-dismissal` 确认不对应。冲突提交 `{source:"musicbrainz",snapshot_id,reason}`。未匹配须另传列表返回的 `file_digest`，快照为空时可省略 `snapshot_id` 或传 null。理由去除首尾空白后须为 1～1000 字。服务端在治理事务中校验匹配结论、快照、整理资格和当前文件摘要。过期返回 `409 item_stale`，不同键重复确认返回 `409 conflict`。`Idempotency-Key` 必填，同键同义回放原收据 `{operation_id}`。单来源撤销删除该操作拥有的确认记录。整张形式 `{scope:"release",reason}` 在发行锁内记录 MusicBrainz 和仍安装插件中尚未忽略的 unmatched/conflict 来源及文件摘要，同时核对当前未核对的 `unidentified`。MusicBrainz 沿用单来源表；插件来源清单归属本次操作，同一文件摘要且结论仍为未匹配或冲突时生效。已有忽略保持原归属。一次 `POST /api/v1/operations/{id}/revert` 恢复整组，原有过期核对或忽略行一并恢复。后续操作已接管需要恢复的核对或 MusicBrainz 忽略时返回 `409 revert_conflict`，整笔回滚。
-
-待处理页用 `POST /api/v1/admin/curation/releases/{id}/external-match/preview` 预览，用同路径去掉 `/preview` 确认。两者接收 `{entity:"release",source,external_id}`。MusicBrainz 接受发行编号或地址；插件接受该来源的专辑编号。预览返回 `target,edition,level,changes`，MusicBrainz 带 `matched_mbid`，插件带 `source,external_id`。`changes` 为字段改动数组。执行要求 UUID 幂等键，返回 `ExternalMatchResult` 并登记来源 `web`。点名发行直接写到所选版本，层级为 `release`。MusicBrainz 同时保存其发行组编号。撤销拥有该对应的操作后恢复先前的冲突或未匹配结论。
-
-管理员可在聊天或 MCP 中用 `match_release_external` 选定候选。MusicBrainz 输入为 `{release_id,entity,mbid}`，`source` 缺省或为 `musicbrainz`。插件输入为 `{release_id,entity:"release",source:"plugin:<id>",external_id}`，读取曲表后按碟号与曲序写入能对位的曲目，不核对整张结构。程序入口是 `ModelMatcher.PreviewExternal(ctx, in ExternalMatchInput, actor string)` 和 `ModelMatcher.SelectExternal(ctx, in ExternalMatchInput, actor, key string, origin operations.Origin, requestID string)`，分别返回 `ExternalMatchPreview`、`ExternalMatchResult` 和错误。预览按当前证据展示目标版本的标题、艺人、碟曲数、对应层级和可补字段。执行在事务外重新取详情，请求前记下工作状态代次、状态与在库文件摘要；进入与人工选候选相同的发行锁后先与之核对，不符即返回 `item_stale`（先于 `already_matched` 等按当前证据的判断），再绑定文件摘要、发行证据摘要、工作状态及代次。
-
-| 条件 | 拒绝码与处置 |
-| --- | --- |
-| 发行不存在或不可见 | `not_found` |
-| 发行可见但没有整理资格 | `not_eligible` |
-| 已有版本或组级对应，或单轨散曲已有录音对应 | `already_matched`，先用 `revert_operation` 撤销 |
-| 所选编号的外部对应已被撤销并标记 | `suppressed`，到自动整理设置的“不再提出”中清除 |
-| UUID 无效、类型无效、专辑选录音或散曲选发行 | `invalid_input` |
-| 所选编号查无详情 | `not_found` |
-| 已确认不对应，或点名期间文件、发行证据、资格或工作结论变化 | `item_stale`，重新读取 |
-| 同一操作者用同一幂等键请求其他目标 | `idempotency_conflict` |
+“确认都不匹配”、粘贴编号和管家点名的接口与拒绝码见[管理接口合同第 7.2.1 节](./curation-admin-contracts.md#721-忽略与点名)。
 
 人工或管家选定 MusicBrainz 编号后，以该编号的最新详情建立对应，规则记为 `selected`。点名发行始终对应到该发行，版本字段按现有规则补空。曲名、艺人、时长、ISRC、声纹、碟曲数及文件中的发行或发行组标签差异均不影响点名。
 
+已有发行或发行组对应（散曲为录音对应）的专辑再次识别时，不论工作状态，先按对应的归属处理；版次复核、模型复核和全部重新查询仍排在前面。
+
+- 人工、管家或模型线索建立的对应不再核对。同一事务登记新的文件与输入摘要，工作状态为已匹配，对应不变。来源结论已是已匹配时不动；不是已匹配时按现有对应写回已匹配，清掉冲突和候选。这条路线没有查询来源，`checked_at` 保持原值。
+- 程序写的发行或录音对应按编号核对，吻合就照常匹配。只到发行组的对应没有版本可核对，带着它做一次普通识别：认到就照常匹配，没认到也没有候选因 `existing_link` 被挡时采用这次的结论。编号核对不吻合，或组级对应挡住了候选时，排除本操作写的对应，重新识别一次：
+  - 认回同一个发行或录音，采用这次识别的结果照常匹配，不撤回对应。登记的录音对着这张发行的另一个位置时除外，按下一条重写。
+  - 认到别的且结果确定（已匹配、非 `unverified`、不是只认到共同署名），在同一事务撤回旧对应并重新排队，依据「原对应与现有曲目不再吻合」，下一轮按普通识别写入新对应。旧对应不能整笔撤回（`revert_conflict`）时保留，按没有确定结果处理。
+  - 没有确定结果，保留旧对应，记按编号核对的冲突；组级对应记带着它识别的那次结论。
+- 重新识别中途来源出错时保存断点，下次先核对旧对应，再从断点接着识别。组级对应的断点带着第一次识别的结论，下次不重做第一次。
+
 配对时按碟号和曲序排列本地曲目与外部音频曲目。碟数相同时逐碟处理，曲数相同的碟按位置配对，其余碟按放宽曲名的最长公共子序列配对。碟数不同时先将两侧按全局顺序拉平，再按同一曲名规则配对。本地占位曲名只参与位置配对。未配上或外部缺少录音编号的曲目只随专辑建立发行对应。计划中的对应遇到抑制或已被其他编号占用时拒绝写入。
 
-管家按用户选定的版本要求核对「有冲突」和「未匹配」的专辑。找到符合要求的发行时，用 `match_release_external` 提议关联。外部资料库收录有限，查完仍找不到符合要求的版本，就用 `api_dismiss_match_conflict` 提议忽略这张发行在当前来源的匹配。`reason` 写明查过什么、为什么没对上。只认出了专辑或录音、严格核对后仍分不清具体版本，也按此处理。查询失败导致核查没完成时保留待处理。遇到“不再提出”时先用 `api_list_operations` 按 `release_id` 查明撤销操作及被撤销的对应，再向用户说明。只有本地证据表明确有错时才请用户修正。
+管家按用户选定的版本要求核对「有冲突」和「未匹配」的专辑。找到符合要求的发行时，用 `match_release_external` 提议关联。外部资料库收录有限，查完仍找不到符合要求的版本，就用 `api_dismiss_match_conflict` 提议忽略这张发行在当前来源的匹配。`reason` 写明查过什么、为什么没对上。只认出了专辑或录音、严格核对后仍分不清具体版本，也按此处理。查询失败导致核查没完成时保留待处理。`sources[].unresolved` 为 `query_error` 的发行先看原因：来源已恢复就用 `api_recheck_release` 重查，找到合适的版本就点名，确认没有再用 `scope=release` 忽略。遇到“不再提出”时先用 `api_list_operations` 按 `release_id` 查明撤销操作及被撤销的对应，再向用户说明。只有本地证据表明确有错时才请用户修正。
 
 管家点名无需冲突待定项。`recording` 仅用于 `loose_unknown` 的单轨散曲，按所选录音编号直接对应到本地曲目，结果层级为 `recording`。
 
@@ -73,9 +83,9 @@
 
 管家操作没有程序批次，`LoadProgramProjectionChanges` 的 `OtherOperation` 会触发队列重新投影。程序维护按现有对应补署名、艺人和适用的封面、歌词；管家写入的自动署名字段按版本对应操作派生的键核对来源，复用字段署名回填。管理员点名执行独立于后台总开关，仍须通过 MusicBrainz 来源开关和扫描闸门。后台运行后才执行后续补齐。
 
-`POST /api/v1/admin/curation/releases/{id}/recheck` 不带请求体，对可见且可整理的未匹配、冲突、搁置或因线索不足而识别不了的发行登记程序重查，返回 `202`。识别不了的发行也计入批量重查未定范围和进度的可重查数。单张重查也接受启用插件留下的未匹配或冲突。与 MusicBrainz 在同一语句中重排该发行共用的 `plugin_release` 工作行，工作器依识别先后逐个运行启用的插件，绕过人工请求之前的否定快照。同一张的待执行请求合并。已匹配或尚未处理的发行返回 `409 not_unlisted`。`POST /api/v1/admin/curation/model/retry` 触发当前模型失败段重试并返回模型进度。
+`POST /api/v1/admin/curation/releases/{id}/recheck` 不带请求体，对可见且可整理的未匹配、冲突、查询出错、搁置或因线索不足而识别不了的发行登记程序重查，返回 `202`。没定下来的插件来源同样可以重查：启用的插件，结论为未匹配或有冲突，或者查询出错，并且没有任何来源已匹配（`unsettledPluginSourcesSQL`）。停用 MusicBrainz 时只看插件。与 MusicBrainz 在同一语句中重排该发行共用的 `plugin_release` 工作行，工作器依识别先后逐个运行启用的插件，绕过人工请求之前的否定快照。同一张的待执行请求合并。已匹配或尚未处理的发行返回 `409 not_unlisted`。`POST /api/v1/admin/curation/model/retry` 触发当前模型失败段重试并返回模型进度。
 
-`POST /api/v1/admin/curation/recheck` 批量登记相同范围的发行。进度的 `releases.recheckable` 是按发行去重的可重查数，单张的 `match-results` 返回布尔值 `recheckable`。已撤销候选的抑制标记继续生效。
+`POST /api/v1/admin/curation/recheck` 批量登记相同范围的发行，返回发行数；插件部分另外排除人工、管家选定和已忽略的来源，只有这部分的发行才重排插件工作行。进度的 `releases.recheckable` 和全库重做预览的 `unsettled` 与它用同一段 SQL（`recheckableCTE`），按发行去重，单张的 `match-results` 返回布尔值 `recheckable`。已撤销候选的抑制标记继续生效。
 
 `GET /api/v1/admin/curation/shelved` 使用标准分页，按搁置时间倒序、同一时间按项编号返回。每行有 `id, release_id, title, artist, reason, detail, shelved_at`。与模型进度共用可见性条件，独立的手动艺人批次另行统计。`POST …/shelved/{id}/retry` 重试单项，`POST …/shelved/retry` 重试全部。重试清除该项的停止原因、空答次数和退避时间，重新进入对应模型队列。批量重查与搁置重试都要求管理员、同源和 UUID 型 `Idempotency-Key`，返回 `{count}`。同一操作者重放同键同范围取得原数量，改变范围返回 `409 idempotency_conflict`。
 
@@ -128,4 +138,4 @@
 
 首次请求固定这批发行的对应操作编号，每页最多处理 100 张发行，通过按来源撤销使用的治理执行器撤销对应及其派生操作。写入已被其他操作接管时按操作返回 `skipped` 和原因码，常见为 `revert_conflict`、`already_reverted`、`not_revertible`。请求体可带 `cursor`，首次省略。响应的 `next_cursor` 为字符串时，使用同一请求键、范围和该游标继续，直至返回 `null`。前端逐页累加两个计数；每张发行只分到一页。正常撤销会按现有各类操作的规则留下“不再提出”记录。回放以管理员和请求键为单位，同键同范围同游标返回该页首次的完整响应，包括首次计数及跳过清单。同键改范围返回 `409 idempotency_conflict`。无效续页游标、无效或缺少范围、键返回 `400 invalid_input`，无效分页返回 `400 invalid_pagination`，无法解码的撤销请求返回 `400 invalid_json`。无会话为 `401 unauthorized`，成员为 `403 forbidden`，写入来源不受信任为 `403 origin_forbidden`，数据库不可用为 `503 database_unavailable`，治理执行失败为 `500 operation_failed`。错误信封为 `{error:{code,message},request_id}`。
 
-规则升级、手动重新查询和 90 天到期均可重查自动认组或版本存疑的对应。查询使用本地真实条码、目录号，复核同组唯一命中版本的详情。旧对应和仍由旧匹配持有的字段、新版本对应及补值、来源结论与工作状态在同一事务内提交。程序替换沿用治理记录并跳过人工撤销的抑制标记。手动或到期复核无唯一命中时保留当前对应并安排下次检查。升级复核未换版时继续按当前规则识别。识别时排除这张发行的旧匹配操作仍持有的对应，保留其他对应与撤销标记；若所有候选仍仅因该操作的对应而被挡，保留旧对应并在 90 天后复核。规则 112 起，只有组级对应的发行被重新认到同组确切版本时，程序在一个事务里撤回旧组对应和仍归它的补值、建立版本对应、按发行和曲目写入同一详情快照的字段并更新识别结论，依据记为“规则升级后认到确切版本”。新工作状态记录当前规则并清除升级重查标记。组级结论仍通过时保留原组对应；已有版本对应在这一步不会因识别到同组另一版而切换。无法区分时保留原对应，确定不通过时在同一事务撤回并重新排队。来源失败保留原对应并从断点重试。`GET /releases/{id}/match-results` 的 `recheckable` 和现有手动重查入口共用资格判定。
+规则升级、手动重新查询和 90 天到期均可重查自动认组或版本存疑的对应。查询使用本地真实条码、目录号，复核同组唯一命中版本的详情。旧对应和仍由旧匹配持有的字段、新版本对应及补值、来源结论与工作状态在同一事务内提交。程序替换沿用治理记录并跳过人工撤销的抑制标记。换版按现用的发行组判断同组：MusicBrainz 合并组以后，本地登记的仍是旧编号，找到的组与登记的编号不同时读一次原对应取它现在的组，相同就算同组，一次处理最多读一次。规则升级时复核按模型线索建立的组级对应，同样用现用编号比较，登记的编号不改。手动或到期复核无唯一命中时保留当前对应并安排下次检查。升级复核未换版时继续按当前规则识别。识别时排除这张发行的旧匹配操作仍持有的对应，保留其他对应与撤销标记；若所有候选仍仅因该操作的对应而被挡，保留旧对应并在 90 天后复核。规则 112 起，只有组级对应的发行被重新认到同组确切版本时，程序在一个事务里撤回旧组对应和仍归它的补值、建立版本对应、按发行和曲目写入同一详情快照的字段并更新识别结论，依据记为“规则升级后认到确切版本”。新工作状态记录当前规则并清除升级重查标记。组级结论仍通过时保留原组对应；已有版本对应在这一步不会因识别到同组另一版而切换。无法区分时保留原对应，确定不通过时在同一事务撤回并重新排队。来源失败保留原对应并从断点重试。`GET /releases/{id}/match-results` 的 `recheckable` 和现有手动重查入口共用资格判定。

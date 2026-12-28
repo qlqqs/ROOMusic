@@ -53,12 +53,6 @@ func TestPostgreSQLCurationUnmatchedExternalMatch(t *testing.T) {
 				operationID := unmatchedDismissalReceipt(t, dismissal)
 				checkWebRejection()
 				f.undo(t, operationID)
-
-				mustExec(t, app, `UPDATE tracks SET source_size=coalesce(source_size,0)+1
-					WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, in.ReleaseID)
-				checkWebRejection()
-				b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, in.ReleaseID)
-				seed()
 			}
 			read := func(state string) unmatchedTestPage {
 				t.Helper()
@@ -146,4 +140,27 @@ func TestPostgreSQLCurationUnmatchedExternalMatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+// 文件变化后旧结论不再作数，但专辑仍没有对应，粘贴编号照样可以预览和写入。
+func TestPostgreSQLExternalMatchAfterFileChange(t *testing.T) {
+	sample := stewardMatchAlbum("合成待点名发行", 2)
+	f := newStewardMatchFixture(t, []metricSample{sample}, nil)
+	app := f.application
+	in := f.input(t, sample)
+	seedUnmatchedResult(t, app, in.ReleaseID, nil)
+	mustExec(t, app, `UPDATE tracks SET source_size=coalesce(source_size,0)+1
+		WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, in.ReleaseID)
+	for i, suffix := range []string{"/preview", ""} {
+		b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1`, in.ReleaseID)
+		response := app.request(t, http.MethodPost, curationBase+"/releases/"+in.ReleaseID+"/external-match"+suffix,
+			map[string]string{"entity": in.Entity, "source": "musicbrainz", "external_id": in.MBID}, &f.admin, idempotencyHeader(uuid.New()))
+		requireStewardAPIStatus(t, response, http.StatusOK)
+		var out curation.ExternalMatchResult
+		requireCurationOK(t, json.Unmarshal(response.Body.Bytes(), &out))
+		if out.MatchedMBID != in.MBID || out.Level != "release" || uuid.Valid(out.OperationID) != (i == 1) {
+			t.Fatalf("文件变化后粘贴编号%s 返回 %s", suffix, response.Body)
+		}
+	}
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM external_links WHERE object_type='release' AND object_id=$1 AND external_id=$2`, in.ReleaseID, in.MBID)
 }

@@ -48,7 +48,7 @@ func (c *Client) LookupRelease(ctx context.Context, id string, fields []string, 
 			return false
 		}
 		var entity Entity
-		if json.Unmarshal(raw, &entity) != nil || !strings.EqualFold(entity.ID, id) || !releaseFieldsPresent(entity, fields) {
+		if json.Unmarshal(raw, &entity) != nil || !adoptRequestedID(&entity, id) || !releaseFieldsPresent(entity, fields) {
 			return false
 		}
 		if len(held) != len(fields) || slices.ContainsFunc(fields, func(wanted string) bool { return !slices.Contains(held, wanted) }) {
@@ -93,7 +93,7 @@ func (c *Client) LookupRelease(ctx context.Context, id string, fields []string, 
 		return false
 	}, func(body []byte) (bool, bool) {
 		var entity Entity
-		if json.Unmarshal(body, &entity) != nil || !strings.EqualFold(entity.ID, id) {
+		if json.Unmarshal(body, &entity) != nil || !adoptRequestedID(&entity, id) {
 			return false, false
 		}
 		if slices.Contains(fields, "recordings") && !completeReleaseTracks(entity) {
@@ -156,6 +156,8 @@ func releaseFieldsPresent(e Entity, fields []string) bool {
 	return true
 }
 
+// 曲表完整：每张介质的曲目数与声明一致。没有录入曲目的介质（DVD、下载卡）声明 0 首且不带 tracks，
+// 算完整；声明了曲数却没给曲目、连声明也没有的是坏响应。
 func completeReleaseTracks(e Entity) bool {
 	if e.Media == nil {
 		return false

@@ -1,6 +1,7 @@
 package musicbrainz
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -18,14 +19,16 @@ import (
 
 const (
 	fixtureMBID = "abcde012-3456-3789-8abc-def012345678"
+	// 正文里的编号与请求不同，相当于请求的条目已合并到它。
+	currentMBID = "20000000-0000-4000-8000-000000000001"
 	creditJSON  = `[{"name":"署名","joinphrase":" & ","artist":{"id":"art","name":"标准名"}}]`
-	releaseJSON = `{"id":"rel","title":"发行","date":"2001","country":"JP","status":"Official","barcode":"0123456789012","artist-credit":` + creditJSON + `,
+	releaseJSON = `{"id":"` + currentMBID + `","title":"发行","date":"2001","country":"JP","status":"Official","barcode":"0123456789012","artist-credit":` + creditJSON + `,
  "label-info":[{"catalog-number":"CAT-1","label":{"name":"厂牌"}}],"release-group":{"id":"grp","title":"专辑","primary-type":"Album","first-release-date":"2000"},
  "media":[{"position":1,"format":"CD","title":"第一碟","track-count":1,"discs":[{"id":"disc-id"},{"id":"disc-alt"}],
  "tracks":[{"position":1,"number":"A1","id":"trk","title":"曲名","length":1010,"artist-credit":` + creditJSON + `,"recording":{"id":"rec","title":"录音","length":2030,"isrcs":["USABC2300001"]}}]},
  {"position":2,"format":"Digital Media","title":"第二碟","track-count":0,"tracks":[]}]}`
-	recordingJSON = `{"id":"rec","title":"录音","length":2030,"isrcs":["USABC2300001"],"artist-credit":` + creditJSON + `,"releases":[{"id":"rel","title":"发行"}]}`
-	artistJSON    = `{"id":"art","name":"标准名","sort-name":"排序","type":"Person","country":"JP","disambiguation":"区别","aliases":[{"name":"别名","primary":true,"locale":"zh"}]}`
+	recordingJSON = `{"id":"` + currentMBID + `","title":"录音","length":2030,"isrcs":["USABC2300001"],"artist-credit":` + creditJSON + `,"releases":[{"id":"rel","title":"发行"}]}`
+	artistJSON    = `{"id":"` + currentMBID + `","name":"标准名","sort-name":"排序","type":"Person","country":"JP","disambiguation":"区别","aliases":[{"name":"别名","primary":true,"locale":"zh"}]}`
 )
 
 // 本地服务与适配器走完整 HTTP 链路，每个用例有独立的限速器。
@@ -67,7 +70,7 @@ func TestLookupProjections(t *testing.T) {
 			t.Fatal(err)
 		}
 		length := int64(1010)
-		want := sources.Release{ID: "rel", Title: "发行", Date: "2001", Country: "JP", Status: "Official", Barcode: "0123456789012", Artists: credits, Complete: true,
+		want := sources.Release{ID: fixtureMBID, Title: "发行", Date: "2001", Country: "JP", Status: "Official", Barcode: "0123456789012", Artists: credits, Complete: true,
 			Labels: []sources.Label{{Name: "厂牌", CatalogNumber: "CAT-1"}}, Group: sources.Group{ID: "grp", Title: "专辑", PrimaryType: "Album", FirstReleaseDate: "2000"},
 			Media: []sources.Medium{
 				{Position: 1, Title: "第一碟", Format: "CD", TrackCount: 1, DiscIDs: []string{"disc-id", "disc-alt"},
@@ -83,7 +86,7 @@ func TestLookupProjections(t *testing.T) {
 			`"id":"rel","title":"发行","track-count":8,"media":[{"position":1,"track-count":2}]`, 1)
 		c := queryClient(t, "recording/"+fixtureMBID, url.Values{"inc": {"artist-credits isrcs releases"}}, 200, body)
 		got, err := c.RecordingByID(ctx, id)
-		if err != nil || got.ID != "rec" || got.Title != "录音" || got.LengthMS == nil || *got.LengthMS != 2030 || !slices.Equal(got.Artists, credits) || !slices.Equal(got.ISRCs, []string{"USABC2300001"}) || len(got.Releases) != 1 || got.Releases[0].ID != "rel" || got.Releases[0].Complete {
+		if err != nil || got.ID != fixtureMBID || got.Title != "录音" || got.LengthMS == nil || *got.LengthMS != 2030 || !slices.Equal(got.Artists, credits) || !slices.Equal(got.ISRCs, []string{"USABC2300001"}) || len(got.Releases) != 1 || got.Releases[0].ID != "rel" || got.Releases[0].Complete {
 			t.Fatalf("录音投影=%+v %v", got, err)
 		}
 		release := got.Releases[0]
@@ -94,11 +97,161 @@ func TestLookupProjections(t *testing.T) {
 	t.Run("artist", func(t *testing.T) {
 		c := queryClient(t, "artist/"+fixtureMBID, url.Values{"inc": {"aliases url-rels"}}, 200, artistJSON)
 		got, err := c.ArtistByID(ctx, id)
-		want := sources.Artist{ID: "art", Name: "标准名", SortName: "排序", Type: "Person", Country: "JP", Disambiguation: "区别", Aliases: []sources.Alias{{Name: "别名", Locale: "zh", Primary: true}}}
+		want := sources.Artist{ID: fixtureMBID, Name: "标准名", SortName: "排序", Type: "Person", Country: "JP", Disambiguation: "区别", Aliases: []sources.Alias{{Name: "别名", Locale: "zh", Primary: true}}}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("艺人投影=%+v %v", got, err)
 		}
 	})
+}
+
+// 条目合并后，旧编号返回 301，再返回新编号的正文。发行、录音、艺人沿用请求的编号，发行组返回现用编号。
+func TestMergedEntityFollowsRedirect(t *testing.T) {
+	bodies := map[string]string{
+		"release": releaseJSON, "recording": recordingJSON, "artist": artistJSON,
+		"release-group": `{"id":"` + currentMBID + `","title":"专辑","releases":[{"id":"` + fixtureMBID + `","media":[{"position":1,"track-count":1}]}],
+ "relations":[{"type":"wikidata","url":{"resource":"https://www.wikidata.org/wiki/Q42"}}]}`,
+	}
+	for _, tc := range []struct {
+		name, entity, want string
+		call               func(context.Context, *Client) (string, error)
+	}{
+		{"发行", "release", fixtureMBID, func(ctx context.Context, c *Client) (string, error) {
+			r, err := c.ReleaseByID(ctx, fixtureMBID)
+			return r.ID, err
+		}},
+		{"管家读取的发行", "release", fixtureMBID, func(ctx context.Context, c *Client) (string, error) {
+			r, _, err := c.LookupRelease(ctx, fixtureMBID, []string{"labels", "recordings"}, nil)
+			return r.ID, err
+		}},
+		{"录音", "recording", fixtureMBID, func(ctx context.Context, c *Client) (string, error) {
+			r, err := c.RecordingByID(ctx, fixtureMBID)
+			return r.ID, err
+		}},
+		{"艺人", "artist", fixtureMBID, func(ctx context.Context, c *Client) (string, error) {
+			a, err := c.ArtistByID(ctx, fixtureMBID)
+			return a.ID, err
+		}},
+		{"发行组", "release-group", currentMBID, func(ctx context.Context, c *Client) (string, error) {
+			g, err := c.ReleaseGroupDetails(ctx, fixtureMBID, true)
+			return g.ID, err
+		}},
+		{"发行组链接", "release-group", "Q42", func(ctx context.Context, c *Client) (string, error) {
+			links, err := c.ReleaseLinks(ctx, sources.ReleaseLinks{ReleaseGroupMBID: fixtureMBID})
+			return links.WikidataID, err
+		}},
+		{"发行组介绍链接", "release-group", "https://www.wikidata.org/wiki/Q42", func(ctx context.Context, c *Client) (string, error) {
+			links, err := c.ReferenceLinks(ctx, "release-group", fixtureMBID)
+			if len(links) != 1 {
+				return "", err
+			}
+			return links[0]["url"], err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests []string
+			c := New(localOptions(t, func(w http.ResponseWriter, r *http.Request) {
+				requests = append(requests, r.URL.RequestURI())
+				if r.URL.Path == "/ws/2/"+tc.entity+"/"+fixtureMBID {
+					w.Header().Set("Location", "/ws/2/"+tc.entity+"/"+currentMBID+"?"+r.URL.RawQuery)
+					w.WriteHeader(http.StatusMovedPermanently)
+				}
+				io.WriteString(w, bodies[tc.entity])
+			}))
+			got, err := tc.call(t.Context(), c)
+			if err != nil || got != tc.want {
+				t.Fatalf("合并后读到 %q，错误 %v，期望 %q", got, err, tc.want)
+			}
+			if len(requests) != 2 || strings.Replace(requests[0], fixtureMBID, currentMBID, 1) != requests[1] {
+				t.Fatalf("应只跳转一次并保留查询参数：%v", requests)
+			}
+		})
+	}
+}
+
+func TestRedirectOutsideServiceRejected(t *testing.T) {
+	const target = "/release/" + currentMBID
+	for _, tc := range []struct {
+		name     string
+		location func(*url.URL) string
+		hits     int32
+		code     egress.ErrorCode
+	}{
+		{"第二跳", func(*url.URL) string { return "/ws/2" + target }, 2, egress.CodeTooManyRedirects},
+		{"换主机", func(u *url.URL) string { return "http://localhost:" + u.Port() + "/ws/2" + target }, 1, egress.CodeAddressNotAllowed},
+		{"换端口", func(u *url.URL) string { return "http://" + u.Hostname() + ":1/ws/2" + target }, 1, egress.CodeAddressNotAllowed},
+		{"换成默认端口", func(u *url.URL) string { return "http://" + u.Hostname() + "/ws/2" + target }, 1, egress.CodeAddressNotAllowed},
+		{"跳出基础路径", func(*url.URL) string { return "/ws/20" + target }, 1, egress.CodeAddressNotAllowed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var hits atomic.Int32
+			var service *url.URL
+			opts := localOptions(t, func(w http.ResponseWriter, _ *http.Request) {
+				hits.Add(1)
+				w.Header().Set("Location", tc.location(service))
+				w.WriteHeader(http.StatusMovedPermanently)
+				io.WriteString(w, releaseJSON)
+			})
+			var err error
+			if service, err = url.Parse(opts.BaseURL); err != nil {
+				t.Fatal(err)
+			}
+			_, err = New(opts).ReleaseByID(t.Context(), fixtureMBID)
+			var denied *egress.Error
+			if !errors.As(err, &denied) || denied.Code != tc.code || hits.Load() != tc.hits {
+				t.Fatalf("跳转应被拒绝为 %s，得到 %v，请求 %d 次", tc.code, err, hits.Load())
+			}
+		})
+	}
+}
+
+// 没有录入曲目的介质声明 0 首且不带 tracks；声明有曲目却没给曲表，或连声明都没有，仍是坏响应。
+func TestReleaseMediumWithoutTracks(t *testing.T) {
+	const toc = `"id":"` + tocDiscID + `","sectors":267125,"offset-count":12,"releases":[`
+	for _, tc := range []struct {
+		name, medium string
+		valid        bool
+	}{
+		{"无曲表视频碟", `{"position":2,"format":"DVD-Video","track-count":0}`, true},
+		{"下载卡", `{"position":2,"format":"Digital Media","track-count":0}`, true},
+		{"空曲表", `{"position":2,"format":"DVD-Video","track-count":0,"tracks":[]}`, true},
+		{"声明五首却没有曲表", `{"position":2,"format":"CD","track-count":5}`, false},
+		{"声明五首却是空曲表", `{"position":2,"format":"CD","track-count":5,"tracks":[]}`, false},
+		{"没有声明也没有曲表", `{"position":2,"format":"CD"}`, false},
+	} {
+		body := `{"id":"` + fixtureMBID + `","title":"发行","media":[{"position":1,"format":"CD","track-count":1,
+ "tracks":[{"position":1,"id":"trk","title":"曲名","recording":{"id":"rec"}}]},` + tc.medium + `]}`
+		for _, call := range []struct {
+			name, body string
+			read       func(context.Context, *Client) (int, error)
+		}{
+			{"按编号", body, func(ctx context.Context, c *Client) (int, error) {
+				r, err := c.ReleaseByID(ctx, fixtureMBID)
+				return len(r.Media), err
+			}},
+			{"带曲表的实体查询", body, func(ctx context.Context, c *Client) (int, error) {
+				e, err := c.Lookup(ctx, "release", fixtureMBID, []string{"recordings", "discids"})
+				return len(e.Media), err
+			}},
+			{"按光盘", `{` + toc + body + `]}`, func(ctx context.Context, c *Client) (int, error) {
+				m, err := c.ReleasesByDisc(ctx, fixtureTOC)
+				if len(m.Releases) != 1 {
+					return 0, err
+				}
+				return len(m.Releases[0].Media), err
+			}},
+		} {
+			t.Run(tc.name+"/"+call.name, func(t *testing.T) {
+				c := New(localOptions(t, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, call.body) }))
+				media, err := call.read(t.Context(), c)
+				if tc.valid && (err != nil || media != 2) {
+					t.Fatalf("空介质不应挡住读取：介质 %d，错误 %v", media, err)
+				}
+				if !tc.valid && !errors.Is(err, sources.ErrUnavailable) {
+					t.Fatalf("曲表缺失应是坏响应，得到介质 %d，错误 %v", media, err)
+				}
+			})
+		}
+	}
 }
 
 func TestSearchQueries(t *testing.T) {
@@ -118,7 +271,7 @@ func TestSearchQueries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := queryClient(t, "release", url.Values{"query": {tc.query}, "limit": {tc.limit}}, 200, `{"releases":[`+releaseJSON+`]}`)
 			got, err := tc.call(c)
-			if err != nil || len(got) != 1 || got[0].ID != "rel" || got[0].Complete {
+			if err != nil || len(got) != 1 || got[0].ID != currentMBID || got[0].Complete {
 				t.Fatalf("搜索投影=%+v %v", got, err)
 			}
 			want := []sources.Medium{
@@ -134,14 +287,14 @@ func TestSearchQueries(t *testing.T) {
 		length := int64(120000)
 		c := queryClient(t, "recording", url.Values{"limit": {"10"}, "query": {`recording:"A\?" AND artist:"B" AND dur:[115000 TO 125000]`}}, 200, `{"recordings":[`+recordingJSON+`]}`)
 		got, err := c.SearchRecordings(ctx, sources.RecordingQuery{Title: "A?", Artist: "B", LengthMS: &length})
-		if err != nil || len(got) != 1 || got[0].ID != "rec" {
+		if err != nil || len(got) != 1 || got[0].ID != currentMBID {
 			t.Fatalf("录音=%+v %v", got, err)
 		}
 	})
 	t.Run("artist", func(t *testing.T) {
 		c := queryClient(t, "artist", url.Values{"query": {`"\\\+\-\&\&\|\|\!\(\)\{\}\[\]\^\"\~\*\?\:\/"`}, "limit": {"10"}}, 200, `{"artists":[`+artistJSON+`]}`)
 		got, err := c.SearchArtists(ctx, `\+-&&||!(){}[]^"~*?:/`)
-		if err != nil || len(got) != 1 || got[0].ID != "art" {
+		if err != nil || len(got) != 1 || got[0].ID != currentMBID {
 			t.Fatalf("艺人=%+v %v", got, err)
 		}
 	})
@@ -219,9 +372,13 @@ func TestInvalidIdentifiers(t *testing.T) {
 	}
 }
 
+const tocDiscID = "bDCCdX8vZbnGiGD4tcN8aGNdkZc-"
+
+var fixtureTOC = sources.DiscTOC{Leadout: 267125, Offsets: []int{150, 22717, 41837, 58273, 72053, 91327, 104601, 115341, 132131, 143885, 159823, 174551}}
+
 func TestDiscTOC(t *testing.T) {
-	const id = "bDCCdX8vZbnGiGD4tcN8aGNdkZc-"
-	toc := sources.DiscTOC{Leadout: 267125, Offsets: []int{150, 22717, 41837, 58273, 72053, 91327, 104601, 115341, 132131, 143885, 159823, 174551}}
+	const id = tocDiscID
+	toc := fixtureTOC
 	if got, err := DiscID(toc); err != nil || got != id {
 		t.Fatalf("disc ID=%q %v，期望 %s", got, err, id)
 	}
@@ -236,13 +393,13 @@ func TestDiscTOC(t *testing.T) {
 		exact         bool
 	}{
 		{"exact", `{"id":"` + id + `","sectors":267125,"offset-count":12,"releases":[` + releaseJSON + `]}`, 200, 1, true},
-		{"fuzzy", `{"release-count":1,"release-offset":0,"releases":[{"id":"rel"}]}`, 200, 1, false},
+		{"fuzzy", `{"release-count":1,"release-offset":0,"releases":[{"id":"` + currentMBID + `"}]}`, 200, 1, false},
 		{"missing", `{"error":"not found"}`, 404, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := queryClient(t, "discid/"+id, url.Values{"inc": {"recordings artist-credits labels release-groups"}, "cdstubs": {"no"}, "toc": {"1 12 267125 150 22717 41837 58273 72053 91327 104601 115341 132131 143885 159823 174551"}}, tc.status, tc.body)
 			got, err := c.ReleasesByDisc(t.Context(), toc)
-			if err != nil || got.Exact != tc.exact || len(got.Releases) != tc.count || (tc.count == 1 && (got.Releases[0].ID != "rel" || got.Releases[0].Complete != tc.exact)) {
+			if err != nil || got.Exact != tc.exact || len(got.Releases) != tc.count || (tc.count == 1 && (got.Releases[0].ID != currentMBID || got.Releases[0].Complete != tc.exact)) {
 				t.Fatalf("光盘结果=%+v %v", got, err)
 			}
 		})
@@ -282,7 +439,7 @@ func Test整理搜索保留完整性和原始曲数(t *testing.T) {
 
 func Test整理ISRC合并搜索(t *testing.T) {
 	c := queryClient(t, "recording", url.Values{"query": {"isrc:USABC2300001 OR isrc:USABC2300002"}, "limit": {"100"}}, 200,
-		`{"count":1,"offset":0,"recordings":[`+strings.Replace(recordingJSON, `"id":"rec"`, `"id":"`+fixtureMBID+`"`, 1)+`]}`)
+		`{"count":1,"offset":0,"recordings":[`+strings.Replace(recordingJSON, `"id":"`+currentMBID+`"`, `"id":"`+fixtureMBID+`"`, 1)+`]}`)
 	page, err := c.SearchRecordingPage(t.Context(), RecordingSearch{ISRCs: []string{" us-abc-23-00002 ", "USABC2300001", "USABC2300002"}})
 	if err != nil || !page.Complete || page.Returned != 1 || page.ReleaseCounts[fixtureMBID] != 1 ||
 		len(page.Items) != 1 || !slices.Equal(page.Items[0].ISRCs, []string{"USABC2300001"}) {

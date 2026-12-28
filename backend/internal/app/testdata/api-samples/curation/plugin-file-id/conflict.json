@@ -1,5 +1,6 @@
 {
   "body": {
+    "dismissible": false,
     "recheckable": false,
     "results": [
       {
@@ -75,14 +76,16 @@
         "enabled": true,
         "id": "musicbrainz",
         "inactive_reason": null,
-        "name": "MusicBrainz"
+        "name": "MusicBrainz",
+        "unresolved": null
       },
       {
         "active": true,
         "enabled": true,
         "id": "plugin:itunes-demo",
         "inactive_reason": null,
-        "name": "iTunes 示例音乐源"
+        "name": "iTunes 示例音乐源",
+        "unresolved": null
       }
     ]
   },

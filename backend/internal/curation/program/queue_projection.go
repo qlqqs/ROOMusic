@@ -64,7 +64,7 @@ func (w *Worker) refreshQueueProjection(ctx context.Context) error {
 	if !opts.fingerprints {
 		// 关闭 AcoustID 或移除本地工具后，识别应继续使用其余分支。重新开启时重新登记需求。
 		if _, err = w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE subject='release' AND status='try_later'
-            AND result->'retry'->>'step'='acoustid' AND result->'retry'->>'source' IN ('acoustid','local_fingerprint') AND next_attempt_at>$1`, opts.now); err != nil {
+            AND result->'retry'->>'step'='acoustid' AND result->'retry'->>'source' IN ('acoustid','`+curation.LocalFingerprint+`') AND next_attempt_at>$1`, opts.now); err != nil {
 			return err
 		}
 		if _, err = w.db.ExecContext(ctx, `DELETE FROM curation_work_states WHERE subject='fingerprint' AND needs_work`); err != nil {
@@ -324,11 +324,10 @@ func releaseQueueNeeds(e catalog.CurationEvidence, state curation.WorkState, d r
 	if snapshotRequest(state) != nil || albumTypeBackfillGroup(e, state) != "" {
 		return true
 	}
-	if state.Status == "query_error" && state.MatchRuleVersion == MatchRuleVersion && state.RequeryMatchVersion != MatchRuleVersion {
+	// 查询出错和等重试的到没到期、来源恢复没有，由领取查询判断，投影不重新登记。
+	if state.MatchRuleVersion == MatchRuleVersion && (state.Status == "query_error" && state.RequeryMatchVersion != MatchRuleVersion ||
+		state.Status == "try_later" && state.RetrySource != "") {
 		return false
-	}
-	if state.Status == "try_later" && state.RetrySource != "" && state.MatchRuleVersion == MatchRuleVersion {
-		return state.NextAttemptAt != nil && !opts.now.Before(*state.NextAttemptAt)
 	}
 	if len(e.StaleAuto) > 0 {
 		return true

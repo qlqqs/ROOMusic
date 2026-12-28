@@ -53,7 +53,7 @@
 
 插件曲表不完整时，专辑名与艺人按部分覆盖规则核对通过，且本地每首都能按曲名和严格时长配到返回曲表中的不同曲目、没有反证，即认作部分覆盖并标为版本存疑，即使双方曲数相同、外部曲号有空缺或本地已重编曲号。
 
-一个来源认出即结束。每个插件每轮每张发行至多八次能力调用，达到上限仍须请求时记 `request_limit`。工作行的 `result.plugins` 逐源保存路线、已用额度、已完成的请求和状态。暂不可用时接着问后续插件；最终仍有错误时 `result.retry.source` 与重试时间指向最早可重试的插件。响应结构错误记在该插件的 `query_error` 状态。快照按来源存储，未匹配到期九十天再查；插件或规则升级先用既有证据重判，已匹配的发行保留。
+一个来源认出即结束。每个插件每轮每张发行至多八次能力调用，达到上限仍须请求时记 `request_limit`。工作行的 `result.plugins` 逐源保存路线、已用额度、已完成的请求和状态。暂不可用时接着问后续插件；最终仍有插件要重试时 `result.retry` 取自其中一个：自己退避的先于等来源的，同类取最早到期的。响应结构错误直接记该插件的 `query_error`（重查已有对应时同样给三次）。游标的 `retry` 与 `recheck_at` 保存失败原因和下次时间，规则见[第 4.3 节](#43-来源退避单项失败和进度字段)。快照按来源存储，未匹配到期九十天再查；插件或规则升级先用既有证据重判，已匹配的发行保留。
 
 发行和曲目对应经写入器落在 `plugin:<id>` 下。只补缺失的专辑名（占位）、专辑艺人、厂牌、目录号、条码、年份、流派、专辑类型，以及占位或推断的曲名、占位的曲目艺人。版本存疑或部分覆盖时，只建立发行对应，只补年份、专辑艺人（及跟随对应的封面）。流派值照常写入但不显示（流派不由外部补空）。归一化曲表存于 `external_snapshots(source,'release',album_id,'album_tracks')`，字段关联快照与对应操作。该来源的对应撤下时，基于它的快照字段同步撤下，撤销的对应进入抑制记录。
 
@@ -79,7 +79,7 @@
 
 ## 4. 出错、限流与队列
 
-429 和 503 请求在 10 秒内最多重试 5 次并遵从 `Retry-After`。来源连续失败从 5 秒起倍增，成功后清零。`Retry-After` 较长时等待可超过 180 秒。来源恢复时从失败步骤继续，前面结果使用缓存。专属于一张专辑的解析或声纹错误前两次间隔 5 秒、10 秒，第三次状态为 `query_error`。移除来源失败后的额外放慢间隔。
+429 和 503 请求在 10 秒内最多重试 5 次并遵从 `Retry-After`。来源连续失败从 5 秒起倍增，成功后清零。`Retry-After` 较长时等待可超过 180 秒。来源恢复时从失败步骤继续，前面结果使用缓存。移除来源失败后的额外放慢间隔。失败算来源的还是算单项的、各等多久，见[第 4.3 节](#43-来源退避单项失败和进度字段)。
 
 识别、封面、歌词、艺人资料和本地声纹各有一条队列，每条一次处理一项并行运行。识别一次处理一张专辑。来源闸门在排队后、缓存读取前和每次重试前检查总开关、开启者和源开关。总开关关闭、开启者失效或源关闭时不出站，也不返回缓存结果。
 
@@ -89,33 +89,63 @@
 
 `track_acoustic_fingerprints` 以 `track_id` 为主键，保存 `pipeline_version`、`content_fingerprint`、`source_size`、`source_modified_at`、CUE 起止帧、`status`（`done` 或 `failed`）、`fingerprint`、`duration_seconds`、`failure_category`（`too_short`、`decode_failed`、`timeout`）、`attempts` 和 `computed_at`。`curation_source_keys` 以 `(source,name)` 为主键，保存加密密文、末四位、`status`（`unchecked`、`valid`、`invalid`）、更新者和时间。
 
-没有标签编号、条码、目录号和 ISRC 的项先进入本地声纹队列。其余项走到声纹步骤时按曲目缓存。缓存有效要求管线版本、内容指纹、大小、微秒修改时间和 CUE 区间全部相同。音频分析使用已打开的安全句柄，ffmpeg 读前 120 秒、11025 Hz、单声道 s16le，单曲 60 秒超时。向 AcoustID 发送整首或 CUE 区间的真实时长。精确时长小于 10 秒记 `too_short`，永久解码失败和超时保留诊断，源读取失败、文件变化和未知时长不写缓存。
+没有标签编号、条码、目录号和 ISRC 的项先进入本地声纹队列。其余项走到声纹步骤时按曲目缓存。缓存有效要求管线版本、内容指纹、大小、微秒修改时间和 CUE 区间全部相同。音频分析使用已打开的安全句柄，ffmpeg 读前 120 秒、11025 Hz、单声道 s16le，单曲 60 秒超时。向 AcoustID 发送整首或 CUE 区间的真实时长。精确时长小于 10 秒记 `too_short`，解不了码记 `decode_failed`，超时保留诊断，源读取失败、文件变化和未知时长不写缓存。`too_short` 与 `decode_failed` 由文件内容决定，文件不变就沿用缓存、不再重算，这首按永久失败不参与抽样；超时、源文件暂时读不到、子进程启动失败、ffmpeg 或 fpcalc 被系统以 SIGKILL 结束（多为内存不足）按临时失败处理，后两种只记日志、不写缓存。子进程自己崩溃（SIGSEGV、SIGABRT）仍记 `decode_failed`。
 
 AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 active。源状态依次可能是 `curation_disabled`、`enabler_unavailable`、`source_disabled`、`fingerprint_unavailable`、`bundled_key_rejected`、`key_missing` 或 `key_invalid`；网络搜索另有 `search_unconfigured`，插件源另有 `hash_changed`（文件被修改）和 `invalid_manifest`（清单无效）。出站成功才把本次使用且密文未变化的 `unchecked` 密钥改为 `valid`。无效密钥按 compare-and-set 标记为 `invalid`，缓存命中不验证密钥。AcoustID 请求串行，最小间隔 334 毫秒，约每秒 3 次。429/503 和上游错误码按来源合同重试，声纹查询失败不会改写发行结论。
 
-声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合[第 2.2 节](./curation-identification-contracts.md#22-查询顺序)条件时按名字查。单曲要求唯一录音且时长在 `max(5 秒,2%)` 容差内，声纹或 ISRC 证实录音时可按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)接受有关联的标题和艺人差异。声纹步骤提前查询后，识别队列直接消费缓存结果。来源停用而跳过的步骤保存在工作结果的 `skipped_sources` 中，键为来源 ID，值为步骤。来源开关或密钥使其恢复可用时，配置写入事务按标记重新排队。旧声纹结果 `fingerprint=unavailable` 也可触发补查；声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹计算或本地读取失败按专辑专属错误计次。
+声纹结果按曲数、碟数、录音 ID、分数和时长过滤。具体版本需所有碟曲数一致、可比较曲目达到一半且没有 `acoustid_mismatch`、`acoustid_sparse`、`acoustid_spread`、`too_many` 或 `ambiguous` 冲突，得分低于 0.9 的匹配丢弃。各命中曲目共有的发行若曲数更多，按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)核对子集。有发行候选但彼此不相交仍记 `acoustid_spread`；过滤后没有发行候选时继续正常查询顺序，名字符合[第 2.2 节](./curation-identification-contracts.md#22-查询顺序)条件时按名字查。单曲要求唯一录音且时长在 `max(5 秒,2%)` 容差内，声纹或 ISRC 证实录音时可按[第 2.3 节](./curation-identification-contracts.md#23-结构判定和发行组)接受有关联的标题和艺人差异。声纹步骤提前查询后，识别队列直接消费缓存结果。来源停用而跳过的步骤保存在工作结果的 `skipped_sources` 中，键为来源 ID，值为步骤。来源开关或密钥使其恢复可用时，配置写入事务按标记重新排队。旧声纹结果 `fingerprint=unavailable` 也可触发补查；声纹从不可用变为可用时，可重开此前跳过声纹的遗留 `no_match` 或 `uncertain` 发行。指纹临时失败按专辑专属错误计次，前两次按原间隔重试；第三次把断点移到名字查询（`step=name`、`fingerprint=unavailable`）并立即重新到期，不落 `query_error`。
 
 ### 4.2 队列取项、稳定确认和中断恢复
 
 识别、封面、歌词、艺人资料和声纹各有一条队列，队列标识固定为 `release`、`artwork`、`lyrics`、`artist_media`、`fingerprint`。每条队列一次处理一项，彼此并行。优先级依次为手动触发、新入库、可检索编号、已有缺口和本地信息完整项，同档按入库时间倒序。封面和艺人资料只有识别建立对应后才进入队列，歌词不依赖外部对应。封面和歌词的写入、撤下只更新相应媒体主题。对已有外部歌词的器乐版本，队列优先执行规则撤下，再记录完成。
 
-扫描收尾按展示发行比较成员签名。成功扫描的证据可用。仅有[局部失败](./library-scan-pipeline.md)时，按发行一次聚合全部 `present` 曲目，要求每首都满足 `tracks.observed_at >= scan_runs.started_at`，且音频文件和 CUE sheet 均不属于本轮保存失败的候选。其他失败、取消、中断的证据不可用。证据不足本身不撤销已有确认，成员变动或未读仍按原规则使确认失效。
+扫描收尾按展示发行比较成员签名。成功扫描的证据可用。仅有[局部失败](./library-scan-pipeline.md)时，按发行一次聚合全部 `present` 曲目，要求每首都满足 `tracks.observed_at >= scan_runs.started_at`，且音频文件和 CUE sheet 均不属于本轮保存失败的候选。其他失败、取消、中断的证据不可用。证据不足本身不撤销已有确认，成员变动或等待中的文件仍按原规则使确认失效。
 
-本轮证据可用且覆盖全部成员才写签名。签名变化时更新 `releases.curation_changed_at`。新增确认还要求签名与上次一致，且没有未读或变动的成员。确认后最后变化满 60 秒才稳定。整理程序在取得稳定输入后重新计算 `file_digest` 和输入摘要，摘要变化则结束旧项并按新代次入队。
+本轮证据可用且覆盖全部成员才写签名。签名变化时更新 `releases.curation_changed_at`。新增确认还要求签名与上次一致，且没有等待中或变动的成员。确认后最后变化满 60 秒才稳定。整理程序在取得稳定输入后重新计算 `file_digest` 和输入摘要，摘要变化则结束旧项并按新代次入队。
+
+没读进来的来源（`ConfirmationFile.Unread`）照样算成员、进入签名，它变化、修好或删掉都会让专辑重新确认。其中只有等待中的（`Waiting`）挡住确认：刚写入不久、读取期间变化、内容全零的音频，以及引用它们的 CUE。解析失败、格式不支持、没有权限、断链、读不了的子目录、存不进去的观察、有错的 CUE 或 CUE 引用的音频读不了，都不挡确认，专辑按读得到的曲目整理（2026-12-28 用户选定）；扫描报告照旧列出这些文件。
 
 确认扫描合并读取到期发行的实际成员目录。窗口未领取或 `curation_retry_at` 已到期才允许领取，领取与创建扫描同事务。新窗口计数从 1 开始，同一窗口再领加 1，最多 32767。领取时即写入下次重试时间，首次等 15 分钟，之后逐次翻倍，最长 12 小时。整次失败、取消或中断时保留退避，局部失败中证据不足或未完全覆盖的发行也保留退避。
 
-成功扫描涉及的发行，以及局部失败中证据可用且覆盖完整的发行，清空重试时间并将计数归零，保留已领取的窗口时间。自身坏文件挡住确认也算得出结论，同一窗口不再重试。
+证据可用且覆盖完整的发行（成功扫描的证据都可用）清空重试时间并将计数归零，保留已领取的窗口时间；只覆盖了部分成员目录的成功扫描不清。等待中的文件挡住确认也算得出结论，同一窗口不再重试。
+
+未确认、而且不会自己确认的发行由 `ingest.ConfirmationStalledSQL` 判定：确认扫描读不到成员（没有扫描文件或有根目录停用），或当前窗口已试过至少两次、或试过但没有约好重试，或最后变化晚于调用方给的时间。全库重做的剩余数用它排除这类发行。
 
 发行处理返回“输入已变化”（`errReleaseChanged`）时，队列只刷新这一项、不确认，随后可能立即重新领取同一张。因此只有确实检测到并发变化，或本轮已提交写入时，才能返回它。条件不变时每次都会返回的路径会让队列在同一张上空转。2026-11-27 的 109 升级就因此卡住整条发行队列。
 
+识别队列每次取项前先刷新受影响的投影，再执行本地复核（`ReverifyCorrections`），改过标签的旧修正不等队列走完就重新显示并可领取。
+
 程序批次首次写入时打开，满 500 条、运行 1 小时、轮次结束、暂停或关闭时结束。空批次删除。每一步的幂等键由目标、主题、规则版本、代次和步骤派生，重启后回放原结果。总开关关闭、开启者失效、暂停或扫描运行时不读取证据、不出站。
 
-### 4.3 来源退避和进度字段
+### 4.3 来源退避、单项失败和进度字段
 
-各来源独立限速。429 和 503 请求在 10 秒内最多重试 5 次并遵循 `Retry-After`。其他可重试错误在队列路径立即暂停来源。来源连续失败按 5、10、20、40、80、160、180 秒暂停，随后按 `Retry-After` 等待，成功一次清零。来源恢复后从记录的失败步骤继续，前序结果走缓存。专属于一张发行的解析、参数拒绝或本地声纹错误按项计次，前两次间隔 5、10 秒，第三次状态为 `query_error`。来源等待不增加发行失败次数。
+各来源独立限速。429 和 503 请求在 10 秒内最多重试 5 次并遵循 `Retry-After`。其他可重试错误在队列路径立即暂停来源。来源连续失败按 5、10、20、40、80、160、180 秒暂停，随后按 `Retry-After` 等待，成功一次清零。来源恢复后从记录的失败步骤继续，前序结果走缓存。插件的上游失败记到 `plugin:<编号>`；恢复看整次调用，见[插件合同](./plugin-contracts.md)。
 
-`GET /api/v1/admin/curation/progress` 的 `queues` 每个程序队列一项（`curation.ProgramQueueSubjects`，共七个），每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`invalid_response`、`invalid_query` 或 `fingerprint_failed`。声纹预查的速度统计只计实际 AcoustID 请求。 队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
+暂停和恢复分两步：窗口内为“暂停”，窗口已过但还没有真实成功为“未恢复”（`QueuePolicy.HasFailure`）。未恢复期间，`result.retry.kind='source'` 且等这个来源的行一律不算到期。普通候选照常领取；某科目没有普通候选时，才为每个窗口已过的来源取**一项**等待行试探，没有自己失败过的在前，再按最久没更新的，同一来源同一时刻只由一个科目试探。来源恢复后，各科目等它的行全部设为到期。某科目启用的来源全部在暂停窗口内时不领取普通候选；识别有不联网也能完成的工作，不受此限。MusicBrainz 未恢复期间插件识别直接放行。
+
+五个联网科目共用同一组判断（`program/item_retry.go`）：
+
+| 失败 | 归谁 | 识别、插件识别 | 封面、歌词、专辑介绍、艺人资料 |
+| --- | --- | --- | --- |
+| 碰上别的请求引起的暂停；`rate_limited`；本项引起 `source_unavailable`（含插件超时），核对来源也失败 | 来源 | `try_later`，`kind=source`，原因照来源的，不计次，等来源恢复 | 同左 |
+| 本项引起 `source_unavailable`（含插件超时），核对来源成功（`request_failed`） | 本项 | `kind=album`，隔 10、20 分钟，第三次 `query_error` | `kind=album`，10 分钟起倍增，最长 24 小时，没有终态 |
+| `invalid_response`、`invalid_query`、`fingerprint_failed`、不能用的图片 | 本项 | 隔 5、10 秒，第三次 `query_error`；插件普通识别第一次就记 `query_error` | 同上；先问完其余来源再退避 |
+| 没有归类的错误（`internal_error`，如写入冲突） | 本项 | 隔 5、10 秒，第三次 `query_error` | 同上 |
+
+唯一的判断处是 `Worker.itemAtFault`，识别、插件识别、资料和补写都用它。声纹队列把错误交回识别，由识别判断一次。
+
+- **核对来源**（`QueuePolicy.Works`）：本项引起 `source_unavailable` 时，立刻把该来源最近一次成功的请求再发一次。成功按来源恢复处理，窗口清掉、等它的行到期；失败不再加长窗口。429、503 算核对失败。同一次处理里，同一个窗口核对失败后不再核对。
+- 内置来源记最近一次出站并解析成功的 JSON 请求，图片下载不记。重发不看暂停窗口、不读写缓存、不重试、不占请求额度，出站前照常检查来源开关并重新取密钥，只看状态码，2xx 或 404 算成功。插件重做整次调用。
+- 记下的请求只在内存里。启动以来还没有成功过的请求时，上次已在同一来源上记为 `kind=album` 的接着计次，其余算来源的；之后别的请求成功，再按核对结果判断。
+- 核对会联网，不在事务或持锁时做；核对途中上下文取消时返回取消，不保存状态。
+- `query_error` 每 24 小时自动再试一次，再失败仍是 `query_error`；期间全库重做不等它。到期重试时来源断开的，仍是 `query_error`、`retry.kind=source`，不参加试探，来源恢复后马上再查，最迟 24 小时后再试。自动重试的查询途中也一直是 `query_error`，MusicBrainz 与插件相同，待处理列表不会短暂少掉这一项。
+- `result.retry` 保存 `source`、`reason`、`failed_at`（本项的请求最近一次失败）和 `since`（这一轮首次失败）。碰上别的请求引起的暂停时，后两者不变；到期重试再失败沿用原 `since`。算到本项的请求失败，原因一律是 `request_failed`，`result.retry`、插件游标和 `requery_error` 相同；`source_unavailable` 只表示来源本身连不上。
+- 媒体等待先写入已取到的资料再保存，摘要按写入后的证据计算，代次不推进。
+- 已匹配发行的补写失败不改发行状态，延后记录只在内存里；扫描、手动重查和重启后重新试。名字巡检在 MusicBrainz 停用时直接算走完，下次巡检再看。
+- 单项失败记日志 `curation.program.item_failed`，含 `subject`、`target_id`、`release_id`、`source`、`reason`，整轮继续。只有上下文取消、整理停用或暂停、正在扫描、读写工作状态失败会结束整轮。
+
+
+`GET /api/v1/admin/curation/progress` 的 `queues` 每个程序队列一项（`curation.ProgramQueueSubjects`，共七个），每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`request_failed`、`invalid_response`、`invalid_query`、`fingerprint_failed` 或 `internal_error`。声纹预查的速度统计只计实际 AcoustID 请求。任一队列没有可处理的项而有项在等重试，或启用的来源全部在暂停窗口内且没有正在处理时，状态为 `paused`，并给出 `source`、`retry_at` 和原因；说不出来源的内部错误 `source` 为 null。`ready` 不计等来源恢复的行。`remaining` 计入各科目等来源和自己退避的行，不计 `query_error`。同一队列里等来源的行先于自己退避的行给出；只剩自己退避的行时，`pause_reason` 是那一行的原因，`retry_at` 是它的下次时间，不写来源连不上。队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
 
 ## 整理链与元数据待办
 

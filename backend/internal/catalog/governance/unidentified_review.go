@@ -10,14 +10,19 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
-// 调用方已锁定发行。只核对当前未核对的依据，同时保存可能已过期的原核对行。
-func ReviewOpenUnidentified(ctx context.Context, tx *sql.Tx, id, op string) (previous json.RawMessage, changed bool, err error) {
-	var basis []byte
-	err = tx.QueryRowContext(ctx, `SELECT basis FROM catalog_attention_reviews WHERE release_id=$1 AND kind='unidentified' AND NOT reviewed`, id).Scan(&basis)
+// OpenUnidentified 返回发行未核对的“无法识别”问题的依据。
+func OpenUnidentified(ctx context.Context, q operations.Queryer, id string) (basis []byte, open bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT basis FROM catalog_attention_reviews WHERE release_id=$1 AND kind='unidentified' AND NOT reviewed`, id).Scan(&basis)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}
-	if err != nil {
+	return basis, err == nil, err
+}
+
+// 调用方已锁定发行。只核对当前未核对的依据，同时保存可能已过期的原核对行。
+func ReviewOpenUnidentified(ctx context.Context, tx *sql.Tx, id, op string) (previous json.RawMessage, changed bool, err error) {
+	basis, open, err := OpenUnidentified(ctx, tx, id)
+	if err != nil || !open {
 		return nil, false, err
 	}
 	old, err := loadIssueReview(ctx, tx, id, IssueCategoryUnidentified)

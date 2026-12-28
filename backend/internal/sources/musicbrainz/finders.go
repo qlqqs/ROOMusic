@@ -45,7 +45,7 @@ func (c *Client) ReleaseByID(ctx context.Context, id string) (sources.Release, e
 	var raw json.RawMessage
 	err = c.requests.GetJSON(ctx, request.String(), func(body []byte) (bool, bool) {
 		var e Entity
-		if json.Unmarshal(body, &e) != nil || e.ID == "" || !hasReleaseTracks(e) {
+		if json.Unmarshal(body, &e) != nil || !adoptRequestedID(&e, id) || !completeReleaseTracks(e) {
 			return false, false
 		}
 		item, raw = e, body

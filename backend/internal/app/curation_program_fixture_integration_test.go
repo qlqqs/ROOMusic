@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -207,6 +208,14 @@ func programString(t *testing.T, app *integrationTestApplication, query string, 
 		t.Fatalf("%s: %v", query, err)
 	}
 	return value
+}
+
+// programRetryTime 读取工作状态 result.retry 里的时间，field 为 failed_at 或 since，没有时为零。
+func programRetryTime(t *testing.T, app *integrationTestApplication, subject, id, field string) time.Time {
+	t.Helper()
+	var at sql.NullTime
+	requireCurationOK(t, app.database.QueryRow(`SELECT (result->'retry'->>$3)::timestamptz FROM curation_work_states WHERE subject=$1 AND target_id=$2`, subject, id, field).Scan(&at))
+	return at.Time
 }
 func programStrings(t *testing.T, app *integrationTestApplication, query string, args ...any) []string {
 	t.Helper()

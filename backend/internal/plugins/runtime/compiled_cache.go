@@ -183,6 +183,7 @@ func (e *Engine) compile(ctx context.Context, wasm []byte) (*extism.CompiledPlug
 			h.log(ctx, l, string(msg))
 		}
 	}, i64, nil)
-	manifest := extism.Manifest{Wasm: []extism.Wasm{extism.WasmData{Data: wasm}}, Timeout: 10000, Memory: &extism.ManifestMemory{MaxPages: pagesPerMemory}}
+	// 时限由 Call 的计时器经上下文执行；这里再设 Timeout 会把限速等待也算进去。
+	manifest := extism.Manifest{Wasm: []extism.Wasm{extism.WasmData{Data: wasm}}, Memory: &extism.ManifestMemory{MaxPages: pagesPerMemory}}
 	return extism.NewCompiledPlugin(ctx, manifest, extism.PluginConfig{EnableWasi: true, RuntimeConfig: e.config}, []extism.HostFunction{upstream, logging})
 }

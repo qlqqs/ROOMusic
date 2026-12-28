@@ -43,6 +43,8 @@ func editionPage(rows ...sources.Release) curation.ReleasePage {
 	return curation.ReleasePage{Items: rows, PageInfo: curation.PageInfo{Count: &count, Offset: &offset, Returned: count, Limit: 100, Complete: true}}
 }
 
+func sameGroupID(linked, found string) (bool, error) { return linked == found, nil }
+
 func TestExactEditionLocalIdentifiers(t *testing.T) {
 	for _, tc := range []struct {
 		name, method string
@@ -127,7 +129,7 @@ func TestExactEditionLocalIdentifiers(t *testing.T) {
 				finder.releases[bad.ID] = bad
 				detailRead = true
 			}
-			got, method, err := exactEdition(t.Context(), e, finder)
+			got, method, err := exactEdition(t.Context(), e, finder, sameGroupID)
 			if !errors.Is(err, tc.wantErr) || method != tc.method || (got != nil) != (tc.method != "") ||
 				got != nil && got.ID != edition.ID || !reflect.DeepEqual(finder.lookups, tc.lookups) ||
 				(len(finder.releaseReads) == 1 && finder.releaseReads[0] == edition.ID) != detailRead {

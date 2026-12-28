@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/sources/musicbrainz"
 )
 
@@ -106,7 +107,7 @@ func metricSnapshotValues(t *testing.T, app *integrationTestApplication, edition
 			}
 		}
 	}
-	rows, err := musicbrainz.ReleaseFieldValues(raw, recordings, catalog.NormalizeAlbumTypes)
+	rows, err := musicbrainz.ReleaseFieldValues(raw, recordings, catalog.NormalizeAlbumTypes, metadata.MissingLabelValue)
 	requireCurationOK(t, err)
 	values := map[string]map[string]any{}
 	for _, row := range rows {

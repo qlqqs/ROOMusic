@@ -374,13 +374,6 @@ func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder
 		}
 		return app.request(t, http.MethodPost, path+suffix, input, &f.admin, headers)
 	}
-	stalePreview := post("/preview", "")
-	requireAPIError(t, stalePreview, http.StatusConflict, "item_stale")
-	samples.record("errors/curation-external-match-preview-stale", stalePreview, http.StatusConflict)
-	staleApply := post("", uuid.New())
-	requireAPIError(t, staleApply, http.StatusConflict, "item_stale")
-	samples.record("errors/curation-external-match-stale", staleApply, http.StatusConflict)
-
 	evidence, err := f.writer.LoadCurationEvidence(t.Context(), []string{releaseID})
 	requireCurationOK(t, err)
 	e := evidence[releaseID]
@@ -427,6 +420,13 @@ func recordConflictExternalMatchSamples(t *testing.T, samples *apiSampleRecorder
 	requireSelectedPrefixLinks(t, app, entry, first, result.OperationID)
 	b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_release_match_results
  WHERE release_id=$1 AND source='musicbrainz' AND status='matched'`, releaseID)
+	// 已经有对应的发行不能再粘贴编号。
+	stalePreview := post("/preview", "")
+	requireAPIError(t, stalePreview, http.StatusConflict, "item_stale")
+	samples.record("errors/curation-external-match-preview-stale", stalePreview, http.StatusConflict)
+	staleApply := post("", uuid.New())
+	requireAPIError(t, staleApply, http.StatusConflict, "item_stale")
+	samples.record("errors/curation-external-match-stale", staleApply, http.StatusConflict)
 
 	f.undo(t, result.OperationID)
 	if got := readSnapshot(); got != before {

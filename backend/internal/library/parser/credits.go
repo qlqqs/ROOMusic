@@ -119,33 +119,29 @@ type personnelPair struct {
 	job  string
 }
 
-func addID3PairedCredits(observation *AudioObservation, frameID string, payload []byte) error {
+func addID3PairedCredits(observation *AudioObservation, frameID string, payload []byte) {
 	values := decodeID3ArtistValues(payload)
 	if len(values) > 1 {
-		return addNULPairedCredits(observation, frameID, values)
+		addNULPairedCredits(observation, frameID, values)
+		return
 	}
 	for _, raw := range values {
-		if err := addPersonnelCredits(observation, frameID, raw); err != nil {
-			return err
-		}
+		addPersonnelCredits(observation, frameID, raw)
 	}
-	return nil
 }
 
-func addNULPairedCredits(observation *AudioObservation, key string, values []string) error {
+func addNULPairedCredits(observation *AudioObservation, key string, values []string) {
 	// 保持原有 NUL 成对规则：奇数尾项丢弃，原文不预先 trim。
 	for i := 0; i+1 < len(values); i += 2 {
-		if err := addPersonnelPair(observation, key, values[i], values[i+1]); err != nil {
-			return err
-		}
+		addPersonnelPair(observation, key, values[i], values[i+1])
 	}
-	return nil
 }
 
-func addPersonnelCredits(observation *AudioObservation, key, raw string) error {
+func addPersonnelCredits(observation *AudioObservation, key, raw string) {
 	kind := personnelTagKind(key)
 	if kind != "PERSONNEL" && strings.Contains(raw, "\x00") {
-		return addNULPairedCredits(observation, key, strings.Split(strings.TrimRight(raw, "\x00"), "\x00"))
+		addNULPairedCredits(observation, key, strings.Split(strings.TrimRight(raw, "\x00"), "\x00"))
+		return
 	}
 	for _, line := range strings.Split(raw, "\n") {
 		var pairs []personnelPair
@@ -163,12 +159,9 @@ func addPersonnelCredits(observation *AudioObservation, key, raw string) error {
 			if kind == "PERSONNEL" && (pair.job == "" || pair.name == "") {
 				continue
 			}
-			if err := addPersonnelPair(observation, key, pair.job, pair.name); err != nil {
-				return err
-			}
+			addPersonnelPair(observation, key, pair.job, pair.name)
 		}
 	}
-	return nil
 }
 
 func parseInvolvedPeopleLine(line string) []personnelPair {
@@ -206,7 +199,7 @@ func alternatingPersonnelPairs(parts []string) []personnelPair {
 	return pairs
 }
 
-func addPersonnelPair(observation *AudioObservation, key, job, raw string) error {
+func addPersonnelPair(observation *AudioObservation, key, job, raw string) {
 	assignments := metadata.MapCreditRole(job)
 	fallbackRole := "producer"
 	switch personnelTagKind(key) {
@@ -230,11 +223,8 @@ func addPersonnelPair(observation *AudioObservation, key, job, raw string) error
 		}
 		key = key[:end]
 	}
-	if err := captureArtistTagRole(observation, assignments[0].Role, key, raw); err != nil {
-		return err
-	}
+	captureArtistTagRole(observation, assignments[0].Role, key, raw)
 	for _, assignment := range assignments {
 		addAssignedCredits(observation, assignment, raw, "tag")
 	}
-	return nil
 }

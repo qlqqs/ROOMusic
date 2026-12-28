@@ -187,12 +187,12 @@
       "matched": 0,
       "processed": 1,
       "query_error": 0,
-      "recheckable": 1,
+      "recheckable": 0,
       "total": 1,
       "try_later": 0,
       "unmatched": 1
     },
-    "rule_version": 121,
+    "rule_version": 122,
     "state": "idle"
   },
   "status": 200

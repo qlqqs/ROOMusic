@@ -90,7 +90,9 @@ func (f *scanFeedback) excludeCandidate(root registeredRoot, candidate ingest.Or
 	}
 }
 
-func (f *scanFeedback) observeHeld(root, relative string, size int64, kind string) {
+// observeHeld 记下没有读进来的来源。它仍算专辑成员，变化、修好或删掉都会让专辑重新确认；
+// 只有 waiting（刚写入、读取期间变化或内容全零，还会自己变）的来源挡住确认。
+func (f *scanFeedback) observeHeld(root, relative string, size int64, kind string, waiting bool) {
 	if f == nil {
 		return
 	}
@@ -102,6 +104,7 @@ func (f *scanFeedback) observeHeld(root, relative string, size int64, kind strin
 	f.observeFile(root, relative, size, true, false)
 	key := scanFileKey{root, relative}
 	file := f.observedFiles[key]
+	file.Waiting = file.Waiting || waiting
 	file.Tree = tree
 	directory := file.Directory
 	if tree {

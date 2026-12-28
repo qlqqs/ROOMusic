@@ -7,6 +7,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -15,6 +16,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -23,6 +25,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -31,6 +34,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -39,6 +43,7 @@
         "reason": "key_missing",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -47,6 +52,7 @@
         "reason": "source_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -55,6 +61,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -63,6 +70,7 @@
         "reason": "model_missing",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "unconfigured"
       },
       {
@@ -71,6 +79,7 @@
         "reason": "model_missing",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "unconfigured"
       },
       {
@@ -79,6 +88,7 @@
         "reason": "model_missing",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "unconfigured"
       },
       {
@@ -87,6 +97,7 @@
         "reason": null,
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "done"
       },
       {
@@ -95,6 +106,7 @@
         "reason": "model_missing",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "unconfigured"
       },
       {
@@ -103,6 +115,7 @@
         "reason": "sonic_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       },
       {
@@ -111,6 +124,7 @@
         "reason": "source_off",
         "remaining": 0,
         "retry_at": null,
+        "source_name": null,
         "state": "disabled"
       }
     ]
