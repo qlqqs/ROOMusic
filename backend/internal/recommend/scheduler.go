@@ -95,15 +95,15 @@ func (s *Service) generateActive(ctx context.Context, now time.Time, logger *slo
 	if len(ids) == 0 {
 		return nil
 	}
-	idx, err := s.sonic.RecommendationIndex(ctx)
-	if err != nil {
+	// 后台生成不赶时间，先换上最新的索引，避免沿用很久没有查询过的旧版。
+	if err := s.sonic.Refresh(ctx); err != nil {
 		return err
 	}
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := s.withMix(ctx, id, false, false, idx); err != nil && ctx.Err() == nil {
+		if _, err := s.generateCurrent(ctx, id, false, false); err != nil && ctx.Err() == nil {
 			logger.Warn("账号每日推荐生成失败", "event", "recommend.generate_failed", "user_id", id, "error", err)
 		}
 	}

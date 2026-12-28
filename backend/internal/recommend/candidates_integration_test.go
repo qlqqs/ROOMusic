@@ -66,8 +66,11 @@ func TestPostgreSQLDailyMixTasteAndClusters(t *testing.T) {
 		exec(`INSERT INTO rating_tracks(user_id,track_id,rating) VALUES($1,$2,$3)`, user, id, c.rating)
 	}
 	testsupport.RefreshFieldLayers(t, db, release)
-	idx, err := similar.New(catalog.NewStore(db), func() bool { return true }, func(...string) {}, nil).RecommendationIndex(ctx)
-	if err != nil {
+	var idx *similar.Index
+	if err := similar.New(catalog.NewStore(db), func() bool { return true }, func(...string) {}, nil).WithRecommendationIndex(ctx, func(current *similar.Index) error {
+		idx = current
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := db.BeginTx(ctx, nil)
@@ -91,24 +94,21 @@ func TestPostgreSQLDailyMixTasteAndClusters(t *testing.T) {
 		}
 	}
 	t.Run("冷启动流派分层", func(t *testing.T) {
-		pool := familiarCandidates(100)
-		for i, c := range pool {
-			genre := 0
+		library := newMixLibrary(t, distinctTracks(100, func(i int, track *mixTrack) {
 			if i >= 70 {
-				genre = 1
+				track.genre = 1
 			}
-			c.sound = byID[ids[genre]].sound
-			c.indexed = true
-			c.plays = 0
-			c.weight = 0
+		}))
+		selected, fresh, err := generate(ctx, library.index(), nil, "user", "2026-03-08", 1)
+		if err != nil {
+			t.Fatal(err)
 		}
-		selected, fresh := generate(pool, "user", "2026-03-08", 1)
 		if len(selected) != 50 || !slices.Equal(selected, fresh) {
 			t.Fatal("冷启动的 50 首应全部标为新歌")
 		}
 		var smaller int
 		for _, id := range selected {
-			if id >= "070" {
+			if slices.Index(library.ids, id) >= 70 {
 				smaller++
 			}
 		}
@@ -117,21 +117,22 @@ func TestPostgreSQLDailyMixTasteAndClusters(t *testing.T) {
 		}
 	})
 	t.Run("熟悉与新歌名额", func(t *testing.T) {
-		pool := familiarCandidates(90)
-		for i, c := range pool {
-			c.sound = byID[ids[i%4]].sound
-			c.indexed = true
-			if i >= 40 {
-				c.plays = 0
-				c.weight = 0
-			}
+		library := newMixLibrary(t, distinctTracks(90, nil))
+		idx := library.index()
+		listed := make([]*candidate, 40)
+		for i := range listed {
+			at, _ := idx.Find(library.ids[i])
+			listed[i] = &candidate{TrackIdentity: idx.Identity(at), at: at, indexed: true, weight: 1, plays: 3, daysSincePlay: 14}
 		}
-		selected, fresh := generate(pool, "user", "2026-03-08", 1)
+		selected, fresh, err := generate(ctx, idx, listed, "user", "2026-03-08", 1)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if len(selected) != 50 || len(fresh) != 20 {
 			t.Fatalf("选曲 %d 首、新歌 %d 首", len(selected), len(fresh))
 		}
 		for _, id := range fresh {
-			if id < "040" {
+			if slices.Index(library.ids, id) < 40 {
 				t.Fatalf("累计播放三次的歌被选入新歌 %s", id)
 			}
 		}
@@ -144,7 +145,11 @@ func TestPostgreSQLDailyMixTasteAndClusters(t *testing.T) {
 				c.weight = 1
 				seeds[i] = &c
 			}
-			centers := cluster(seeds)
+			taste, err := tasteSounds(ctx, idx, seeds)
+			if err != nil {
+				t.Fatal(err)
+			}
+			centers := cluster(taste)
 			if len(centers) != tc.k {
 				t.Fatalf("中心数 %d，期望 %d", len(centers), tc.k)
 			}

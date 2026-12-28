@@ -3,6 +3,7 @@ package similar
 import (
 	"context"
 	"math"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/playback/sonic"
 )
@@ -40,15 +41,24 @@ func (s *Service) SeededTracks(ctx context.Context, seeds []Seed, allow map[stri
 			return nil, 0, ErrNotFound
 		}
 	}
-	idx, err := s.snapshot(ctx)
-	if err != nil {
-		return nil, 0, err
-	}
-	start := Start{Allow: allow, Exclude: exclude, OmitStart: true}
+	var tracks []string
+	var matched int
+	err = s.read(ctx, func(idx *Index) (err error) {
+		tracks, matched, err = idx.selectSeeded(ctx, seeds, Start{Allow: allow, Exclude: exclude, OmitStart: true}, maxWeight, count, s.random)
+		return err
+	})
+	return tracks, matched, err
+}
+
+func (idx *Index) selectSeeded(ctx context.Context, seeds []Seed, start Start, maxWeight float64, count int, random func() float64) ([]string, int, error) {
+	start.Exclude = slices.Clone(start.Exclude)
 	seedAlbums := map[string]bool{}
 	var sum [sonic.EmbeddingDim]float64
 	for _, seed := range seeds {
-		v, ok := idx.seed(Start{Kind: seed.Type, ID: seed.ID})
+		v, ok, err := idx.seed(ctx, Start{Kind: seed.Type, ID: seed.ID})
+		if err != nil {
+			return nil, 0, err
+		}
 		if !ok {
 			return nil, 0, ErrPending
 		}
@@ -78,6 +88,5 @@ func (s *Service) SeededTracks(ctx context.Context, seeds []Seed, allow map[stri
 		}
 	}
 	v := quantize(&raw)
-	tracks, n := idx.selectWithSeed(start, count, s.random, &v, seedAlbums)
-	return tracks, n, nil
+	return idx.selectWithSeed(ctx, start, count, random, &v, seedAlbums)
 }

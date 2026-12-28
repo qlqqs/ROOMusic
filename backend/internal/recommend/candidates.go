@@ -14,20 +14,21 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/similar"
 )
 
-func candidates(ctx context.Context, tx *sql.Tx, idx *similar.RecommendationIndex, user, date string, now time.Time) ([]*candidate, error) {
+// candidates 只为有播放、收藏、评分或近期推荐记录的曲目建项。索引内的其余曲目都是未听过、无口味权重、
+// 未推荐过的少听候选，由 generate 直接按索引下标处理。
+func candidates(ctx context.Context, tx *sql.Tx, idx *similar.Index, user, date string, now time.Time) ([]*candidate, error) {
 	tracks := map[string]*candidate{}
 	get := func(id string) *candidate {
-		if tracks[id] == nil {
-			tracks[id] = &candidate{TrackIdentity: similar.TrackIdentity{ID: id}, daysSincePlay: 90}
+		t := tracks[id]
+		if t == nil {
+			t = &candidate{TrackIdentity: similar.TrackIdentity{ID: id}, daysSincePlay: 90}
+			if at, ok := idx.Find(id); ok {
+				t.TrackIdentity, t.at, t.indexed = idx.Identity(at), at, true
+			}
+			tracks[id] = t
 		}
-		return tracks[id]
+		return t
 	}
-	idx.EachTrack(func(identity similar.TrackIdentity, sound similar.SoundTrack) {
-		t := get(identity.ID)
-		t.TrackIdentity = identity
-		t.sound = sound
-		t.indexed = true
-	})
 	history, err := listening.RecommendationWeights(ctx, tx, user, now)
 	if err != nil {
 		return nil, err
@@ -80,10 +81,9 @@ func candidates(ctx context.Context, tx *sql.Tx, idx *similar.RecommendationInde
 		if err := rows.Scan(&id, &last); err != nil {
 			return nil, err
 		}
-		if t := tracks[id]; t != nil {
-			t.lastMix = last
-		}
+		get(id).lastMix = last
 	}
+	// 没有身份的是未分析且不作熟悉候选的曲目。
 	out := slices.Collect(maps.Values(tracks))
 	return slices.DeleteFunc(out, func(t *candidate) bool { return t.Album == "" }), rows.Err()
 }
@@ -92,22 +92,7 @@ func candidates(ctx context.Context, tx *sql.Tx, idx *similar.RecommendationInde
 func loadFamiliar(ctx context.Context, tx *sql.Tx, tracks map[string]*candidate, pending []string) error {
 	store := catalog.NewStore(tx)
 	for batch := range slices.Chunk(pending, 1000) {
-		rows, err := tx.QueryContext(ctx, `SELECT t.id FROM tracks t JOIN library_roots r ON r.id=t.source_root_id
-   WHERE t.id=ANY($1::text[]::uuid[]) AND t.source_status='present' AND r.status='active'`, batch)
-		if err != nil {
-			return err
-		}
-		var active []string
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				rows.Close()
-				return err
-			}
-			active = append(active, id)
-		}
-		err = rows.Err()
-		rows.Close()
+		active, err := activeTracks(ctx, tx, batch)
 		if err != nil {
 			return err
 		}
@@ -136,4 +121,23 @@ func loadFamiliar(ctx context.Context, tx *sql.Tx, tracks map[string]*candidate,
 		}
 	}
 	return nil
+}
+
+// activeTracks 返回其中在场且根目录启用的曲目。
+func activeTracks(ctx context.Context, tx *sql.Tx, ids []string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT t.id FROM tracks t JOIN library_roots r ON r.id=t.source_root_id
+ WHERE t.id=ANY($1::text[]::uuid[]) AND t.source_status='present' AND r.status='active'`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var active []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		active = append(active, id)
+	}
+	return active, rows.Err()
 }

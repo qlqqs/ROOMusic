@@ -2,6 +2,7 @@ package recommend
 
 import (
 	"cmp"
+	"context"
 	"math"
 	"slices"
 
@@ -36,26 +37,48 @@ func unit(v *similar.Center) {
 	}
 }
 
-// 用权重最高的歌初始化，再以距已有中心最远的种子初始化其他中心。
-func cluster(taste []*candidate) []center {
+type tasteTrack struct {
+	sound  similar.SoundTrack
+	weight float64
+}
+
+// tasteSounds 取出口味权重最高的至多 200 首的向量。
+func tasteSounds(ctx context.Context, idx *similar.Index, tracks []*candidate) ([]tasteTrack, error) {
+	slices.SortStableFunc(tracks, func(a, b *candidate) int { return cmp.Compare(b.weight, a.weight) })
+	tracks = tracks[:min(len(tracks), 200)]
+	members := make([]int32, len(tracks))
+	for i, t := range tracks {
+		members[i] = t.at
+	}
+	sounds, err := idx.Sounds(ctx, members)
+	if err != nil {
+		return nil, err
+	}
+	taste := make([]tasteTrack, len(tracks))
+	for i, t := range tracks {
+		taste[i] = tasteTrack{sounds[i], t.weight}
+	}
+	return taste, nil
+}
+
+// cluster 接收按权重降序的口味曲目，用权重最高的歌初始化，再以距已有中心最远的种子初始化其他中心。
+func cluster(taste []tasteTrack) []center {
 	if len(taste) == 0 {
 		return nil
 	}
-	slices.SortStableFunc(taste, func(a, b *candidate) int { return cmp.Compare(b.weight, a.weight) })
-	taste = taste[:min(len(taste), 200)]
 	k := min(4, max(1, int(math.Round(math.Sqrt(float64(len(taste))/10)))))
 	var centers []center
-	seed := taste[0]
+	seed := &taste[0]
 	for range k {
 		v := new(similar.Center)
 		seed.sound.AddTo(v, 1)
 		centers = append(centers, center{vector: v})
 		least := 1.0
 		seed = nil
-		for _, t := range taste {
-			_, score := nearest(t.sound, centers)
+		for i := range taste {
+			_, score := nearest(taste[i].sound, centers)
 			if score < least-1e-10 {
-				least, seed = score, t
+				least, seed = score, &taste[i]
 			}
 		}
 		if seed == nil {

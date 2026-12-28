@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/backup"
@@ -536,11 +537,14 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		prioritize = analysisWorker.Prioritize
 	}
 	similarService := similar.New(catalogStore, analysisSettings.SonicAvailable, prioritize, nil)
+	if database != nil && lifecycle != nil {
+		similarService.WithBackground(lifecycle, settings.DataDirectory, logger)
+	}
 	if assembly.similarService != nil {
 		similarService = assembly.similarService(catalogStore)
 	}
 	if sonicAnalyzer != nil {
-		zonesService.SetAutoplay(zoneAutoplay{similarService}.tracks)
+		zonesService.SetAutoplay(zoneAutoplay{similarService, catalogStore}.tracks)
 	}
 	similarapi.Register(mux, guard, catalogStore, similarService)
 	recommendations := recommend.New(database, similarService, settings.Backup.Location, assembly.recommendationClock)
@@ -548,7 +552,13 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	recommendapi.Register(mux, guard, recommendations)
 	recommendationDone := make(chan struct{})
 	if database != nil && lifecycle != nil {
-		go func() { defer close(recommendationDone); recommendations.Run(lifecycle, logger) }()
+		go func() {
+			defer close(recommendationDone)
+			var refresh sync.WaitGroup
+			refresh.Go(func() { similarService.Run(lifecycle) })
+			recommendations.Run(lifecycle, logger)
+			refresh.Wait()
+		}()
 	} else {
 		close(recommendationDone)
 	}

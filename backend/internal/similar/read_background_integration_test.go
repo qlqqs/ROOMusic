@@ -74,8 +74,12 @@ func TestPostgreSQLSimilarReadVersionAndReload(t *testing.T) {
 		}
 		return got
 	}
+	// 已有索引时查询不等待刷新，先换上最新索引再核对。
 	wantMembers := func(want ...string) {
 		t.Helper()
+		if err := service.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
 		selected := query(ctx)
 		slices.Sort(selected)
 		expected := slices.Clone(want[1:])
@@ -83,17 +87,18 @@ func TestPostgreSQLSimilarReadVersionAndReload(t *testing.T) {
 		if !slices.Equal(selected, expected) {
 			t.Fatalf("相似结果 %v，期望 %v", selected, expected)
 		}
-		if len(service.index.byID) != len(want) {
-			t.Fatalf("索引成员数 %d，期望 %v", len(service.index.byID), want)
+		index := service.index.Load()
+		if index.Len() != len(want) {
+			t.Fatalf("索引成员数 %d，期望 %v", index.Len(), want)
 		}
 		for _, id := range want {
-			if service.index.byID[id] == nil {
+			if _, ok := index.Find(id); !ok {
 				t.Errorf("索引缺少 %s", id)
 			}
 		}
 	}
 	wantMembers(seed, original)
-	initial := service.index
+	initial := service.index.Load()
 	holder, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +111,10 @@ func TestPostgreSQLSimilarReadVersionAndReload(t *testing.T) {
 	limited, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	query(limited)
-	if service.index != initial {
+	if err := service.Refresh(limited); err != nil {
+		t.Fatal(err)
+	}
+	if service.index.Load() != initial {
 		t.Fatal("无写入时重建了索引")
 	}
 	if err := holder.Rollback(); err != nil {
@@ -118,15 +126,24 @@ func TestPostgreSQLSimilarReadVersionAndReload(t *testing.T) {
 	if result := query(ctx); !slices.Equal(result, []string{original, added}) {
 		t.Fatalf("重析前相似分数相同时应按 ID 排序：%v", result)
 	}
-	before := service.index.byID[original]
-	unchanged := service.index.byID[seed]
+	stored := func(id string) (version, *record) {
+		t.Helper()
+		index := service.index.Load()
+		at, ok := index.Find(id)
+		if !ok {
+			t.Fatalf("索引缺少 %s", id)
+		}
+		return index.versions[at], index.delta[index.loc[at]&^inMemory]
+	}
+	before, beforeRecord := stored(original)
+	_, unchanged := stored(seed)
 	exec(`UPDATE track_embeddings SET embedding=$2 WHERE track_id=$1`, original, vector(1))
 	wantMembers(seed, original, added)
-	after := service.index.byID[original]
-	if service.index.byID[seed] != unchanged {
+	after, afterRecord := stored(original)
+	if _, seedRecord := stored(seed); seedRecord != unchanged {
 		t.Fatal("只重析一首时重新装载了种子向量")
 	}
-	if before == after || before.analyzedAt != after.analyzedAt || before.rowVersion == after.rowVersion || before.vector == after.vector {
+	if before.analyzedAt != after.analyzedAt || before.row == after.row || beforeRecord.vector == afterRecord.vector {
 		t.Fatal("同一分析时间的向量重写未替换已有向量")
 	}
 	if result := query(ctx); !slices.Equal(result, []string{added, original}) {
