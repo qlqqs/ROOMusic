@@ -29,7 +29,7 @@
 
 ### 迁移
 
-- 一条迁移，临时编号 0200（合入集成分支时按顺序重排），附 `.down.sql`（删触发器、函数、表）。开头 `SET CONSTRAINTS ALL IMMEDIATE;`。
+- 一条迁移，编号取基线最新号加一（合入集成分支时按顺序重排），附 `.down.sql`（删触发器、函数、表）。开头 `SET CONSTRAINTS ALL IMMEDIATE;`。
 
 ## 主代理决定
 
