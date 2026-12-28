@@ -2,7 +2,11 @@ package zones
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/zones/queue"
 )
 
 func (c Command) allowedOnDevice(kind string) bool {
@@ -12,7 +16,13 @@ func (c Command) allowedOnDevice(kind string) bool {
 	return kind != "subsonic" || c.Command == "set_settings"
 }
 
+// sameTracks 判断曲目序列与现有条目的长度、次序是否完全相同，ID 不区分大小写。
+func sameTracks(entries []queue.Entry, trackIDs []string) bool {
+	return slices.EqualFunc(entries, trackIDs, func(e queue.Entry, id string) bool { return strings.EqualFold(e.TrackID, id) })
+}
+
 // SaveClientQueue 将客户端的队列、游标和位置一次提交，播放仍由客户端负责。
+// 曲目序列与现有队列相同时保留条目，只更新当前项、位置和保存时间。
 func (s *Service) SaveClientQueue(ctx context.Context, userID, zoneID string, ids []string, index int, seconds float64) error {
 	if !validSeconds(seconds) {
 		return ErrInvalidInput

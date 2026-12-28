@@ -20,11 +20,13 @@ func (s *Store) InsertEntries(ctx context.Context, userID, zoneID, afterEntryID 
 func (s *Store) DeleteEntry(ctx context.Context, userID, zoneID, entryID string) (bool, error)
 func (s *Store) MoveEntry(ctx context.Context, userID, zoneID, entryID string, toIndex int) (bool, error)
 func (s *Store) ReplaceEntries(ctx context.Context, userID, zoneID string, entries []queue.Entry) error
-func (s *Store) UpdateZone(ctx context.Context, userID string, zone PersistedZone) error
+func (s *Store) UpdateZone(ctx context.Context, userID string, before, zone PersistedZone) error
 ```
 
 `LoadUser` 返回 `(UserState, error)`，`UserState` 含 `Devices []PersistedDevice`、`Zones []PersistedZone`；`PersistedZone.Queue` 为 `queue.State`。
 空插入锚点表示队首，空替换表示清空；版本号由调用方计算，`UpdateZone` 不写 `Queue.Entries`。
+`UpdateZone` 的 `before` 是写入前的状态，由调用方在播放区锁内取当前内存状态传入。服务的事务用它的 `QueueRevision` 防止并发目录移除被旧缓存覆盖，不符时返回 `ErrRevisionConflict`。
+`history`、`shuffle_bag` 只在相对 `before` 有变化时才出现在 `UPDATE` 里：随机袋可达上万个 ID，保存位置、暂停和改设置不重写它。目录移除曲目的写入（`writeZoneState`）用同一规则。
 
 `PlaybackSettings.Headroom` 与其他设置同事务写入，注册默认值、读取和 DTO／渲染端口使用同一份设置。`db` 必须有限、在 −30…0 内且为 0.1 的步进；存储读取遇到非对象、缺失/null 字段、类型不符、未知字段或非法 `db` 时整项回退默认值，不因坏设置阻断播放区加载，也不在只读加载中修复数据库。JSONB 列不额外添加字段形状或范围 CHECK，校验由 zones 拥有。
 

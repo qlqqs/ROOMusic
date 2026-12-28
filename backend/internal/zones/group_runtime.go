@@ -147,7 +147,7 @@ func (s *Service) updateGroupProjection(ctx context.Context, userID string, z *z
 				}
 			}
 		}
-		return st.UpdateZone(ctx, userID, p)
+		return st.UpdateZone(ctx, userID, z.persisted, p)
 	}); err != nil {
 		return err
 	}

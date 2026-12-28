@@ -96,9 +96,30 @@ func TestPostgreSQLSubsonicPlayQueueSync(t *testing.T) {
 		t.Fatalf("网页读取的客户端队列、位置或播放状态不符：%+v / %+v", clientQueue, clientState)
 	}
 
+	// 重发同一队列只移动游标与位置，条目 ID 和队列版本不变。
+	requireKept := func(index int) {
+		t.Helper()
+		queue, state := jukeboxQueue(web, clientZone), jukeboxSnapshotZone(web, clientZone)
+		if !reflect.DeepEqual(queue, clientQueue) || state.Current == nil || state.Current.EntryID != clientQueue.Entries[index].EntryID {
+			t.Fatalf("重发同一队列后：%+v / %+v，原队列 %+v", queue, state, clientQueue)
+		}
+	}
 	for _, index := range []int{0, 2} {
+		f.clock.Advance(time.Second)
 		save(t, "savePlayQueueByIndex", url.Values{"id": ids, "currentIndex": {strconv.Itoa(index)}, "position": {"6789"}})
 		requireQueue(ids, index, 6789, clientA)
+		requireKept(index)
+	}
+	f.clock.Advance(time.Second)
+	save(t, "savePlayQueue", url.Values{"id": ids, "current": {ids[1]}, "position": {"4321"}})
+	requireQueue(ids, 1, 4321, clientA)
+	requireKept(1)
+	reordered := []string{ids[1], ids[0], ids[2]}
+	save(t, "savePlayQueue", url.Values{"id": reordered, "current": {ids[1]}, "position": {"1000"}})
+	requireQueue(reordered, 0, 1000, clientA)
+	replaced := jukeboxQueue(web, clientZone)
+	if replaced.QueueRevision != clientQueue.QueueRevision+1 || replaced.Entries[0].EntryID == clientQueue.Entries[1].EntryID {
+		t.Fatalf("换了次序应整队替换：%+v，原队列 %+v", replaced, clientQueue)
 	}
 
 	const other = "sync-other-member"

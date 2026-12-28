@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/qlqq/roomusic/backend/internal/zones/queue"
 )
 
 func (s *Store) CreateDevice(ctx context.Context, userID string, d PersistedDevice, p PersistedZone) error {
@@ -20,7 +22,10 @@ func (s *Store) CreateDevice(ctx context.Context, userID string, d PersistedDevi
 	if err != nil {
 		return fmt.Errorf("create playback zone: %w", err)
 	}
-	return s.UpdateZone(ctx, userID, p)
+	// 新插入的行历史与随机袋为空。
+	created := p
+	created.Queue = queue.State{}
+	return s.UpdateZone(ctx, userID, created, p)
 }
 func (s *Store) UpdateDevice(ctx context.Context, userID string, d PersistedDevice) error {
 	caps, err := json.Marshal(d.Capabilities)
