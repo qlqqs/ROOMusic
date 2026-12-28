@@ -56,7 +56,7 @@
 
 `track_display_durations(track_id, duration_seconds)` 由 `tracks` 左联 `track_analyses`。扫描时长为 S，解码时长 D = `duration_ms / 1000.0`；
 只有可用结果且 `duration_ms > 0` 时，S 未知（NULL、≤ 0、NaN、无穷）或 `ABS(D-S) > max(1 秒, 1% × D)` 才取 D，否则保持 S。
-阈值只在 SQL 函数 `catalog_scanned_duration_seconds` 定义（0197），视图与读取版本触发器都调用它；读取代码不重复判断，不写回扫描拥有的 `tracks.duration_seconds`。相差恰好阈值时保留扫描时长。
+阈值只在 SQL 函数 `catalog_scanned_duration_seconds` 定义（0198），视图与读取版本触发器都调用它；读取代码不重复判断，不写回扫描拥有的 `tracks.duration_seconds`。相差恰好阈值时保留扫描时长。
 函数参数全用标量、不设 `STRICT`、函数体是单个表达式，规划器才能展开它；改动后用 `EXPLAIN VERBOSE` 确认视图里没有函数调用。0123 起该视图名为 `track_scanned_durations`，`track_display_durations` 在它之上按字段层覆盖。
 CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到父文件结尾，逐轨使用同一规则。
 
@@ -64,7 +64,7 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
 播放器进度和拖动仍用浏览器 `audio.duration`；无 Xing 头的 VBR MP3 可能与列表不同，不做前端时间轴换算。
 0036 只加两个可空列和视图，不改写数据；down 先删视图再删两列，0033 的 down 才删整表。
 
-### 读取版本 `merge`（0197）
+### 读取版本 `merge`（0198）
 
 合并巡检、队列投影、整理分类与收件箱的缓存以 `catalog_read_versions.merge_inputs` 为键，它们只经上面两个视图读取分析结果。`track_analyses` 的插入、更新只在本语句让某首曲目的扫描时长改变时推进 `merge`：更新按曲目比较前后两行，插入与“没有分析结果”比较，不看字段层。删除、清空照常推进，标签改基不推进。
 以 `merge` 为键的读取要用到响度、波形等其他列时，先把那些列加进触发器函数 `catalog_queue_analysis_read_change` 的比较，否则缓存不会失效。
@@ -81,7 +81,7 @@ CUE 的分析时长本来就是 `-ss/-t` 解码的片段时长，末轨解码到
 - `ListAnalysisCandidates(ctx, version, limit, filter)` 与 `NextAnalysisRetry(ctx, version, filter)` 共用 `AnalysisCandidateFilter`。仅 `Loudness=true` 时选响度缺项并计算响度重试，`Model` 非空时按模型和 `TagsVersion` 选声音缺项。全库两项都不派时直接 `idle`，不查扫描状态或全库候选。
 - `Only` 按传入顺序取候选，`Exclude` 排除在途曲目。全库先派两项都缺的，再按有无可用响度（无者优先）、是否 CUE 虚拟轨（非 CUE 优先）、`release_id, disc_number, position, id` 排序。
 - 全库候选每次取一页 2000 首（`backgroundPageSize`），取一页要整体读曲目与两张分析表。先后次序在一次取页的快照内成立。分析器版本、分析设置（`modeVersion`）或扫描标记（`ChangedScanTimeSQL`）变化、扫描进行中都丢弃余下的页；手里有页时扫描标记每分钟最多读一次，页用完时必读。
-- `ListAnalysisCandidates`、`NextAnalysisRetry` 与 `AnalysisProgress` 经覆盖索引 `track_analyses_state_idx`、`track_embeddings_state_idx`（0197）读分析状态，不读带波形、标签的主表；剩余时间估算也用后者。各索引的列要与这三条查询从该表读到的列保持一致，多读一列就会退回整表扫描。
+- `ListAnalysisCandidates`、`NextAnalysisRetry` 与 `AnalysisProgress` 经覆盖索引 `track_analyses_state_idx`、`track_embeddings_state_idx`（0198）读分析状态，不读带波形、标签的主表；剩余时间估算也用后者。各索引的列要与这三条查询从该表读到的列保持一致，多读一列就会退回整表扫描。
 - 两个索引的键都只用 `analyzed_at`，其余列放 `INCLUDE`：它与主表写入顺序一致，分析进行中回主表核对可见性时是顺序读。换成 `track_id`，或键多于一列（如 `(model, analyzed_at)`，规划器会低估顺序一致性），分析进行中就会放弃索引。按 240 万行推算，向量表的索引约 470 MB，建索引约 25–70 秒。
 - 每次派发全库曲目前，页首不超过工作位数的一批用 `Only` 按主键复核，派发复核读到的快照。已分析或已缺失的从页里去掉，不派发、不记失败、不进入退避。
 - 每次只执行本首所缺的分析。两项均缺时先做响度，再重新安全打开来源做向量。两项共用 CUE 起止定位、DSD 解码路径和同一个并发槽位。
