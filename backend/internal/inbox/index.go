@@ -155,6 +155,14 @@ func (r *Reader) currentPage(ctx context.Context, tx *sql.Tx, view, category str
 	if err := json.Unmarshal(rawKeys, &keys); err != nil {
 		return nil, nil, err
 	}
+	var found summary
+	if err := json.Unmarshal(rawCounts, &found); err != nil {
+		return nil, nil, err
+	}
+	// 查询只返回有项的类别，其余保留 0。
 	counts := newSummary()
-	return keys, counts, json.Unmarshal(rawCounts, &counts)
+	for view, values := range counts {
+		maps.Copy(values, found[view])
+	}
+	return keys, counts, nil
 }
