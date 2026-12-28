@@ -22,11 +22,11 @@
 
 ## 验收
 
-- [ ] 3 首的专辑，对应写入后有 1 首被扫描清掉：操作记录显示可撤销，预览不列那一首，撤销后发行、专辑组和其余曲目的对应都去掉，也不为清掉的曲目写忽略记录。
-- [ ] 对应里的对象全部清掉、发行还在时，操作不可撤销，原因与现在相同。
-- [ ] 对应被别的操作改过时，仍返回 `409 revert_conflict`。
-- [ ] 艺人从条目 X（带 Wikidata）改到条目 Y（没有 Wikidata）：X 的 Wikidata 对应、图片和简介都撤下；撤销后全部恢复，再撤销最初那次对应也成功。
-- [ ] Wikidata 是后来单独填写的，改 MusicBrainz 编号时保留。
-- [ ] 只换 Wikidata 条目时，MusicBrainz 编号保留。
-- [ ] 撤销更正之前又填了别的 Wikidata 时，保留后填的，不报错。
-- [ ] 两处过时合同与代码一致，`curation-write-contracts.md` 第 3.2 节、`curation-artist-contracts.md` 写明上面两条新规则。
+- [x] 3 首的专辑，对应写入后有 1 首被扫描清掉：操作记录显示可撤销，预览不列那一首，撤销后发行、专辑组和其余曲目的对应都去掉，也不为清掉的曲目写忽略记录。
+- [x] 对应里的对象全部清掉、发行还在时，操作不可撤销，原因与现在相同。
+- [x] 对应被别的操作改过时，仍返回 `409 revert_conflict`。
+- [x] 艺人从条目 X（带 Wikidata）改到条目 Y（没有 Wikidata）：X 的 Wikidata 对应、图片和简介都撤下；撤销后全部恢复，再撤销最初那次对应也成功。
+- [x] Wikidata 是后来单独填写的，改 MusicBrainz 编号时保留。
+- [x] 只换 Wikidata 条目时，MusicBrainz 编号保留。
+- [x] 撤销更正之前又填了别的 Wikidata 时，保留后填的，不报错。
+- [x] 两处过时合同与代码一致，`curation-write-contracts.md` 第 3.2 节、`curation-artist-contracts.md` 写明上面两条新规则。
