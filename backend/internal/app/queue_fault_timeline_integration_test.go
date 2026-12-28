@@ -190,6 +190,7 @@ func (f *faultTimeline) wantOutage(t *testing.T, from time.Duration, waiting str
 }
 
 // newReleaseFaultTimeline 建好专辑、启动程序并走完第一轮。serve 按时刻和专辑决定 MusicBrainz 的状态码。
+// albums 按处理次序给出。坏专辑不排第一：来源还没成功过时无从核对，它的失败先算来源断开。
 func newReleaseFaultTimeline(t *testing.T, albums string, serve func(at time.Duration, album string) int) (*faultTimeline, *programFixture) {
 	t.Helper()
 	f := newProgramFixture(t)
@@ -220,10 +221,12 @@ func newReleaseFaultTimeline(t *testing.T, albums string, serve func(at time.Dur
 	f.gate = curation.NewSources(f.application.database, curation.SourceRegistration{Declaration: musicbrainz.Declaration(), Releases: mb, Recordings: mb},
 		curation.SourceRegistration{Declaration: lrclib.Declaration(), Lyrics: f.source},
 		curation.SourceRegistration{Declaration: coverartarchive.Declaration(), Covers: f.source}).WithScanCheck(f.scanCheck)
+	var order []string
 	for _, album := range albums {
 		id, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: "TITLE" + string(album), artist: "ART" + string(album), tracks: []string{"present", "present"}})
-		line.ids[string(album)] = id
+		line.ids[string(album)], order = id, append(order, id)
 	}
+	queueOrder(t, f.application, order...)
 	mustExec(t, f.application, `UPDATE releases SET curation_confirmed=true`)
 	f.enable(t)
 	f.start(t)
@@ -262,7 +265,7 @@ func TestPostgreSQLQueueFaultyAlbum(t *testing.T) {
 	t.Run("一张一直失败", func(t *testing.T) {
 		t.Parallel()
 		bad := failing("A", failed)
-		f, _ := newReleaseFaultTimeline(t, "ABCD", func(at time.Duration, album string) int {
+		f, _ := newReleaseFaultTimeline(t, "BACD", func(at time.Duration, album string) int {
 			if at >= 2*days {
 				return http.StatusOK
 			}
@@ -288,7 +291,7 @@ func TestPostgreSQLQueueFaultyAlbum(t *testing.T) {
 	})
 	t.Run("两张都一直失败", func(t *testing.T) {
 		t.Parallel()
-		f, _ := newReleaseFaultTimeline(t, "ABCD", failing("AB", failed))
+		f, _ := newReleaseFaultTimeline(t, "CABD", failing("AB", failed))
 		f.settled(t, "CD")
 		f.until(t, days+30*minutes)
 		for _, album := range []string{"A", "B"} {
@@ -299,7 +302,7 @@ func TestPostgreSQLQueueFaultyAlbum(t *testing.T) {
 	t.Run("限流与失败交替", func(t *testing.T) {
 		t.Parallel()
 		// 每五分钟轮换一次，前五分钟是限流。
-		f, _ := newReleaseFaultTimeline(t, "ABCD", func(at time.Duration, album string) int {
+		f, _ := newReleaseFaultTimeline(t, "BACD", func(at time.Duration, album string) int {
 			switch {
 			case album != "A":
 				return http.StatusOK
@@ -327,7 +330,7 @@ func TestPostgreSQLQueueFaultyAlbum(t *testing.T) {
 	})
 	t.Run("重启前算过本项的接着计次", func(t *testing.T) {
 		t.Parallel()
-		f, program := newReleaseFaultTimeline(t, "ABCD", failing("A", failed))
+		f, program := newReleaseFaultTimeline(t, "BACD", failing("A", failed))
 		f.until(t, 5*minutes)
 		f.restart(t, program)
 		f.until(t, 30*minutes)
@@ -399,7 +402,7 @@ func TestPostgreSQLQueueSourceOutage(t *testing.T) {
 	})
 	t.Run("查询出错到期时断开", func(t *testing.T) {
 		t.Parallel()
-		f, _ := newReleaseFaultTimeline(t, "ABCD", func(at time.Duration, album string) int {
+		f, _ := newReleaseFaultTimeline(t, "BACD", func(at time.Duration, album string) int {
 			if album == "A" && at < 2*time.Hour || at >= days && at < days+2*time.Hour {
 				return http.StatusInternalServerError
 			}
@@ -442,15 +445,19 @@ func newPluginFaultTimeline(t *testing.T, serve func(at time.Duration, album str
 	wasm := runtimetest.Build(t, t.TempDir(), "../../plugins/examples/track-nested-demo", "../plugins/testdata/scripted.go")
 	f.install(t, m, wasm, sources.AlbumSearch, sources.AlbumTracks)
 	f.enable(t, identFirst, true)
-	line.add(t, f, "ABCD")
+	line.add(t, f, "BACD")
 	return line, f
 }
 
+// add 按处理次序加入专辑。
 func (f *faultTimeline) add(t *testing.T, plugin *identificationFixture, albums string) {
 	t.Helper()
+	var order []string
 	for _, album := range albums {
-		f.ids[string(album)], _ = plugin.release(t, "TITLE"+string(album), false)
+		id, _ := plugin.release(t, "TITLE"+string(album), false)
+		f.ids[string(album)], order = id, append(order, id)
 	}
+	queueOrder(t, f.app, order...)
 }
 
 func TestPostgreSQLQueueFaultyPlugin(t *testing.T) {
@@ -474,7 +481,7 @@ func TestPostgreSQLQueueFaultyPlugin(t *testing.T) {
 		times, _ := f.between(0, 6*minutes)
 		start := times[0]
 		for i := range probes {
-			probes[i] += start
+			probes[i] += start.Truncate(time.Second)
 		}
 		f.wantOutage(t, 0, "ABCD", false, probes...)
 		// 坏响应没有留在缓存里，下一次试探就读到恢复后的内容，等待的全部处理完。

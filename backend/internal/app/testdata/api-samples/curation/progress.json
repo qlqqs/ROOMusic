@@ -142,7 +142,7 @@
       "matched": 0,
       "processed": 1,
       "query_error": 0,
-      "recheckable": 1,
+      "recheckable": 0,
       "total": 2,
       "try_later": 0,
       "unmatched": 0
