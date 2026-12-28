@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "扫描保存路径的语句规则、JIT 与事务"}
+{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "暂存、保存批事务、失败分类与清理的合同"}
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "解析缓存与增量扫描的合同"}
+{"file": ".trellis/spec/backend/scan-feedback-contracts.md", "reason": "扫描报告分类与汇总的合同"}
+{"file": ".trellis/spec/backend/library-scan-projections.md", "reason": "投影与后台补建的合同"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

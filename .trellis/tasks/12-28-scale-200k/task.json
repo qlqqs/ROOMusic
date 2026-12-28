@@ -1,0 +1,30 @@
+{
+  "id": "scale-200k",
+  "name": "scale-200k",
+  "title": "20 万张专辑规模优化",
+  "description": "按 20 万张专辑（约 240 万首）的曲库规模，审查并实测数据库结构、扫描读写、浏览搜索、Subsonic、自动整理、后台任务、前端大列表与升级迁移，出报告后分批优化",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "qlqq",
+  "assignee": "qlqq",
+  "createdAt": "2026-12-28",
+  "completedAt": null,
+  "branch": "qlqqs/scale-200k",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-28-scale-scan-batch",
+    "12-28-scale-scan-watch",
+    "12-28-scale-scan-incremental"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
