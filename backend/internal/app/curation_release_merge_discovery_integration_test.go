@@ -141,7 +141,9 @@ func TestPostgreSQLCurationReleaseMergeProposed(t *testing.T) {
 		mustExec(t, f.application, `UPDATE curation_settings SET model='synthetic' WHERE id=1`)
 		f.sourceEnabled(t, "lrclib", false)
 		mustExec(t, f.application, `UPDATE tracks SET source_status='present',disc_number=2 WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, f.b)
-		external := uuid.New()
+		remote := programAlbum("Album A", "Artist A")
+		f.source.releases[remote.ID] = remote
+		external := remote.ID
 		releases := []string{f.a, f.b}
 		for _, release := range releases {
 			seedReleaseMergeLink(t, f.curationFixture, release, external, uuid.New(), 2, 2)
