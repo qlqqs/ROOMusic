@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -212,15 +211,49 @@ func QueueRecovered(ctx context.Context, source string, check SourceCheck) {
 
 type outboundKey struct{}
 
-// TrackOutbound 返回的 answered 报告 ctx 上有没有真正出站并成功的请求（2xx 或 404），命中缓存不算。
-func TrackOutbound(ctx context.Context) (tracked context.Context, answered func() bool) {
-	var seen atomic.Bool
-	return context.WithValue(ctx, outboundKey{}, &seen), seen.Load
+// Outbound 记下一次调用向上游请求的情况。
+type Outbound struct {
+	mu       sync.Mutex
+	answered bool
+	cached   []func()
+}
+
+// TrackOutbound 开始记录 ctx 上的请求。
+func TrackOutbound(ctx context.Context) (context.Context, *Outbound) {
+	o := &Outbound{}
+	return context.WithValue(ctx, outboundKey{}, o), o
+}
+
+// Answered 报告有没有真正出站并成功的请求（2xx 或 404），命中缓存不算。
+func (o *Outbound) Answered() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.answered
+}
+
+// Discard 删掉这次用到的缓存响应，下次重新请求上游。
+func (o *Outbound) Discard() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, remove := range o.cached {
+		remove()
+	}
+	o.cached = nil
 }
 
 func markOutbound(ctx context.Context) {
-	if seen, ok := ctx.Value(outboundKey{}).(*atomic.Bool); ok {
-		seen.Store(true)
+	if o, ok := ctx.Value(outboundKey{}).(*Outbound); ok {
+		o.mu.Lock()
+		o.answered = true
+		o.mu.Unlock()
+	}
+}
+
+func (r *Requester) trackCached(ctx context.Context, key string) {
+	if o, ok := ctx.Value(outboundKey{}).(*Outbound); ok {
+		o.mu.Lock()
+		o.cached = append(o.cached, func() { r.cache.remove(ctx, key) })
+		o.mu.Unlock()
 	}
 }
 

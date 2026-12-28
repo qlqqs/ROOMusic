@@ -55,6 +55,7 @@ func (p *Source) callDecoded(ctx context.Context, name string, input any, decode
 }
 
 // invoke 执行一次调用。answered 表示调用得出了结果，并且这次真的向上游请求成功过。
+// 插件要求稍后再试或结果无效时，不留这次用到的上游响应，否则重试只会读到同一份内容；超时保留，重试接着用已经拿到的部分。
 func (p *Source) invoke(ctx context.Context, name string, input []byte, decode func([]byte) bool) (answered bool, err error) {
 	s := p.store
 	s.mu.RLock()
@@ -71,7 +72,7 @@ func (p *Source) invoke(ctx context.Context, name string, input []byte, decode f
 		wasm, loadErr = p.verified(ctx)
 		return wasm, loadErr
 	}
-	tracked, upstreamAnswered := sources.TrackOutbound(ctx)
+	tracked, outbound := sources.TrackOutbound(ctx)
 	r, err := s.engine.Call(tracked, p.Manifest.ID, load, name, input, p.fetch)
 	if errors.Is(loadErr, ErrInvalid) {
 		return false, sources.ErrNotFound
@@ -87,7 +88,7 @@ func (p *Source) invoke(ctx context.Context, name string, input []byte, decode f
 	}
 	if err == nil {
 		// 只用缓存得出的结果说明不了上游现在怎样；没有声明上游的插件只看调用本身。
-		answered = upstreamAnswered() || len(p.Manifest.Upstreams) == 0
+		answered = outbound.Answered() || len(p.Manifest.Upstreams) == 0
 		switch r.Code {
 		case 0:
 			if decode(r.Output) {
@@ -99,9 +100,11 @@ func (p *Source) invoke(ctx context.Context, name string, input []byte, decode f
 			}
 			return answered, sources.ErrNotFound
 		case 2:
+			outbound.Discard()
 			return false, sources.ErrTryLater
 		}
 	}
+	outbound.Discard()
 	return false, p.invalid(ctx, name)
 }
 
