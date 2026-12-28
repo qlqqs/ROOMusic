@@ -34,29 +34,26 @@ type ProgramChanges struct {
 	Suppressions                                         int64
 }
 
-// 整理自己的批次不触发全库重算：程序写入后直接更新本项，模型写入登记受影响的发行（见 runBatchOperation）。
-// 用户与管家的写入仍触发。
 const programProjectionFields = `
  (SELECT max(finished_at) FROM scan_runs),
  (SELECT updated_at FROM curation_settings WHERE id=1),
  (SELECT u.updated_at FROM steward_user_settings u JOIN curation_settings c ON c.enabled_by=u.user_id WHERE c.id=1),
  GREATEST((SELECT max(updated_at) FROM curation_source_settings), (SELECT max(updated_at) FROM curation_source_keys)),
  (SELECT max(created_at) FROM curation_suppressions),
- GREATEST((SELECT created_at FROM operations WHERE batch_id IS NULL AND operation_type<>'model_correction'
- AND (operation_type<>'release_group_change' OR origin->>'provider' IS DISTINCT FROM 'local_tracks')
+ GREATEST((SELECT created_at FROM operations WHERE ` + projectionOperationSQL + `
  ORDER BY created_at DESC LIMIT 1),
  (SELECT max(latest.created_at) FROM curation_batches b CROSS JOIN LATERAL
- (SELECT o.created_at FROM operations o WHERE o.batch_id=b.id AND o.operation_type<>'model_correction'
- ORDER BY o.created_at DESC LIMIT 1) latest WHERE b.tier NOT IN ('program','model'))),
+ (SELECT o.created_at FROM operations o WHERE ` + projectionBatchOperationSQL + `
+ ORDER BY o.created_at DESC LIMIT 1) latest WHERE ` + projectionBatchSQL + `)),
  (SELECT count(*) FROM curation_suppressions),
- (SELECT max(manual_requested_at) FROM curation_work_states WHERE needs_work AND manual_requested_at IS NOT NULL
- AND manual_requested_at IS DISTINCT FROM redo_requested_at)`
+ (SELECT max(manual_requested_at) FROM curation_work_states WHERE ` + manualRequestSQL + `)`
 
 func (c *ProgramChanges) projectionFields() []any {
 	return []any{&c.Scan, &c.Settings, &c.ArtistSettings, &c.Sources, &c.Suppression, &c.OtherOperation, &c.Suppressions, &c.ManualRequest}
 }
 
 // LoadProgramProjectionChanges 仅读取会使投影失效的输入。到期状态在按主键领取时复核。
+// 扫描、用户与管家的写入和手动请求只更新受影响的发行，其余字段变化时整轮投影。
 func LoadProgramProjectionChanges(ctx context.Context, q operations.Queryer) (ProgramChanges, error) {
 	var c ProgramChanges
 	err := q.QueryRowContext(ctx, "SELECT "+programProjectionFields).Scan(c.projectionFields()...)
