@@ -15,7 +15,7 @@ describe("Cover", () => {
   it("有封面：从同源的封面接口加载，带接口给的宽高、懒加载与异步解码；卡片里是装饰", () => {
     const { container } = render(<Cover artwork={artwork} title="第九交响曲" variant="card" />);
     const img = image(container);
-    expect(img.getAttribute("src")).toBe("/api/v1/artworks/0f3c.png");
+    expect(img.getAttribute("src")).toBe("/api/v1/artworks/0f3c.png?size=512");
     expect(img.getAttribute("width")).toBe("600");
     expect(img.getAttribute("height")).toBe("400");
     expect(img.getAttribute("loading")).toBe("lazy");
@@ -30,6 +30,12 @@ describe("Cover", () => {
     const { container } = render(<Cover artwork={artwork} title="第九交响曲" variant="detail" />);
     expect(screen.getByRole("img", { name: "《第九交响曲》封面" })).toBe(image(container));
     expect(image(container).getAttribute("loading")).toBe("eager");
+    expect(image(container).getAttribute("src")).toBe("/api/v1/artworks/0f3c.png?size=512");
+  });
+
+  it.each([36, 40, 48, undefined] as const)("小缩略图（边长 %s）取最小的一档", (size) => {
+    const { container } = render(<Cover artwork={artwork} title="A" variant="thumb" size={size} />);
+    expect(image(container).getAttribute("src")).toBe("/api/v1/artworks/0f3c.png?size=128");
   });
 
   it("加载中、已加载：状态随图片事件变化，版面尺寸不变", () => {
@@ -69,7 +75,7 @@ describe("Cover", () => {
     await userEvent.click(screen.getByRole("button", { name: "重新加载封面" }));
     const second = image(container);
     expect(second).not.toBe(first); // 新的图片元素：浏览器会重新发请求
-    expect(second.getAttribute("src")).toBe("/api/v1/artworks/0f3c.png");
+    expect(second.getAttribute("src")).toBe("/api/v1/artworks/0f3c.png?size=512");
     expect(container.querySelector('[data-state="loading"]')).not.toBeNull();
     expect(screen.queryByRole("button", { name: "重新加载封面" })).toBeNull();
 
@@ -83,6 +89,6 @@ describe("Cover", () => {
     expect(container.querySelector('[data-state="failed"]')).not.toBeNull();
     rerender(<Cover artwork={{ ...artwork, resource_id: "other.png" }} title="A" variant="card" />);
     expect(container.querySelector('[data-state="loading"]')).not.toBeNull();
-    expect(image(container).getAttribute("src")).toBe("/api/v1/artworks/other.png");
+    expect(image(container).getAttribute("src")).toBe("/api/v1/artworks/other.png?size=512");
   });
 });

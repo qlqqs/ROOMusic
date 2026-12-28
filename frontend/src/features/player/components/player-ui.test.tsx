@@ -147,6 +147,27 @@ describe("播放栏、全屏、队列与信号路径", () => {
     await waitFor(() => expect(dialog.hasAttribute("open")).toBe(false));
   });
 
+  it("取图档位：播放栏、队列与“接下来”用 128，全屏唱片用 1024，模糊背景用 128", async () => {
+    const tracks = [playerTrack("1", { artworkId: "cover-1.png" }), playerTrack("2", { artworkId: "cover-2.png" })];
+    await enqueue(tracks);
+    const sources = (container: Element) => [...container.querySelectorAll("img")].map((image) => image.getAttribute("src"));
+    const small = (label: string) => `/api/v1/artworks/cover-${label}.png?size=128`;
+
+    const bar = view(<PlayerBar />);
+    expect(sources(bar.container)).toEqual([small("1")]);
+    bar.unmount();
+    const queue = view(<PlayerQueue headingId="queue-heading" onClose={() => undefined} />);
+    expect(sources(queue.container)).toEqual([small("1"), small("2")]);
+    queue.unmount();
+
+    fullscreenState.open = true;
+    view(<FullscreenPlayer />);
+    const dialog = await screen.findByRole("dialog", { name: "曲目 1" });
+    expect(sources(within(dialog).getByRole("region", { name: "接下来" }))).toEqual([small("2")]);
+    // 依次是背景、唱片、“接下来”。
+    expect(sources(dialog)).toEqual([small("1"), "/api/v1/artworks/cover-1.png?size=1024", small("2")]);
+  });
+
   it("全屏没有歌词时右栏默认是“接下来”：列出当前之后的条目，点一条播放它", async () => {
     const user = userEvent.setup();
     await enqueue([playerTrack("1"), playerTrack("2"), playerTrack("3")]);
@@ -286,10 +307,12 @@ describe("播放栏、全屏、队列与信号路径", () => {
     const original = window.matchMedia;
     window.matchMedia = (query: string) => ({ ...original(query), matches: query === "(max-width: 767px)" });
     try {
-      await enqueue([playerTrack("1")]);
+      await enqueue([playerTrack("1", { artworkId: "cover-1.png" })]);
       fullscreenState.open = true;
       view(<FullscreenPlayer />);
       const dialog = await screen.findByRole("dialog", { name: "曲目 1" });
+      const sizes = () => [...dialog.querySelectorAll("img")].map((image) => image.getAttribute("src")?.split("?").at(-1));
+      expect(sizes()).toEqual(["size=128", "size=1024"]);
       expect(within(dialog).getByText("正在播放")).toBeTruthy();
       const lyricsButton = within(dialog).getByRole("button", { name: "歌词" });
       expect(lyricsButton.getAttribute("aria-pressed")).toBe("false");
@@ -298,6 +321,7 @@ describe("播放栏、全屏、队列与信号路径", () => {
       const play = within(dialog).getByRole("button", { name: "播放" });
       await user.click(lyricsButton);
       expect(within(dialog).getByRole("button", { name: "歌词" }).getAttribute("aria-pressed")).toBe("true");
+      expect(sizes()).toEqual(["size=128", "size=128"]);
       expect(within(dialog).getByRole("group", { name: "歌词文本" })).toBeTruthy();
       expect(within(dialog).getByRole("heading", { name: "曲目 1", level: 2 })).toBeTruthy();
       // 控制区不随视图重建：仍是同一个进度条与播放键。

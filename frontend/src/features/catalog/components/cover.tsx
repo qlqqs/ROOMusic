@@ -55,7 +55,7 @@ function CoverImage({ artwork, title, variant, onRetry }: CoverProps & { artwork
         ) : (
           <img
             className={styles.image}
-            src={artworkPath(artwork.resource_id)}
+            src={artworkPath(artwork.resource_id, 512)}
             width={artwork.width}
             height={artwork.height}
             alt={variant === "card" ? "" : m.coverAlt(title)}
@@ -81,7 +81,7 @@ function ThumbCover({ artwork, size }: { artwork: ArtworkDTO | null; size: Thumb
       {showImage ? (
         <img
           className={styles.thumbImage}
-          src={artworkPath(artwork.resource_id)}
+          src={artworkPath(artwork.resource_id, 128)}
           width={artwork.width}
           height={artwork.height}
           alt=""

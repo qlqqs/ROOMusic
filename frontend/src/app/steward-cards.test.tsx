@@ -78,6 +78,7 @@ describe("管家对话卡片", () => {
     const conversation = within(await screen.findByRole("region", { name: "对话" }));
     const chip = (await conversation.findAllByRole("link", { name: "专辑 第九交响曲，卡拉扬 · 1963 · CD · 2 个发行" })).find((link) => link.textContent === "这一版");
     expect(chip?.getAttribute("href")).toBe(`/albums/${album}`);
+    expect(chip?.querySelector("img")?.getAttribute("src")).toBe("/api/v1/artworks/synthetic-cover?size=128");
     expect(conversation.getByText(/对不上的/)).toBeTruthy();
     expect(conversation.queryByRole("link", { name: /对不上的/ })).toBeNull();
   });
@@ -92,6 +93,8 @@ describe("管家对话卡片", () => {
     expect(cards.getByRole("link", { name: /^专辑 第九交响曲/ }).textContent).toBe("第九交响曲");
     expect(cards.getByRole("button", { name: "播放《第九交响曲》" })).toBeTruthy();
     expect(cards.getAllByRole("button")).toHaveLength(1);
+    const images = [...cards.getAllByRole("listitem")].flatMap((item) => [...item.querySelectorAll("img")]);
+    expect(images.map((image) => image.getAttribute("src"))).toEqual(["/api/v1/artworks/synthetic-cover?size=128"]);
 
     const trackChip = conversation.getByRole("link", { name: "曲目 欢乐颂，卡拉扬 · 24:35" });
     expect(trackChip.textContent).toBe("欢乐颂");

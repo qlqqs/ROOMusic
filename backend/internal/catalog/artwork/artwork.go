@@ -15,6 +15,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // Queryer 是读取封面关联所需的最小数据库能力。
@@ -22,12 +25,23 @@ type Queryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-// Store 是数据目录下 artwork 子目录的受管封面存储。
-type Store struct{ directory string }
+// Store 是数据目录下 artwork 子目录的受管封面存储，连同由它派生的缩略图缓存。
+type Store struct {
+	directory  string
+	thumbnails string
+	flights    singleflight.Group
+	known      knownResources
+}
 
-// NewStore 返回以 dataDirectory/artwork 为根的封面存储。
+// stores 让同一数据目录在进程内只有一个 Store：扫描、整理与各接口各自调用 NewStore，
+// 但缩略图只生成一次，删除封面时大家的“已知存在”记录也一起失效。
+var stores sync.Map
+
+// NewStore 返回以 dataDirectory/artwork 为根的封面存储，同一目录得到同一个实例。
 func NewStore(dataDirectory string) *Store {
-	return &Store{directory: filepath.Join(dataDirectory, "artwork")}
+	directory := filepath.Join(dataDirectory, "artwork")
+	store, _ := stores.LoadOrStore(directory, &Store{directory: directory, thumbnails: filepath.Join(dataDirectory, "cache", "subsonic-art")})
+	return store.(*Store)
 }
 
 // Resource 是已确认存在的受管封面。ID 就是 storage_key：内容哈希加扩展名，同一个 ID 的字节永远不变，
@@ -40,6 +54,7 @@ type Resource struct {
 // Lookup 按资源标识查封面关联，只读数据库、不读文件：调用方可以在确认资源存在后，
 // 凭客户端已有的校验值直接答复“未修改”，省掉读文件。找不到关联或存储键不安全时返回错误。
 func (s *Store) Lookup(ctx context.Context, database Queryer, resourceID string) (Resource, error) {
+	epoch := s.known.current()
 	var key, mime string
 	if err := database.QueryRowContext(ctx, `SELECT storage_key,mime_type FROM release_artworks WHERE storage_key=$1
  UNION ALL SELECT storage_key,mime_type FROM release_external_artworks WHERE storage_key=$1
@@ -54,8 +69,13 @@ func (s *Store) Lookup(ctx context.Context, database Queryer, resourceID string)
 	if !safeStorageKey(key) {
 		return Resource{}, errors.New("unsafe artwork storage key")
 	}
-	return Resource{ID: key, MIMEType: mime}, nil
+	resource := Resource{ID: key, MIMEType: mime}
+	s.known.add(epoch, resource)
+	return resource, nil
 }
+
+// Known 返回最近由 Lookup 确认存在、之后没有被 Discard 删除的资源，不查数据库。
+func (s *Store) Known(resourceID string) (Resource, bool) { return s.known.get(resourceID) }
 
 // Read 读取封面文件的字节。文件不存在或不可读时返回错误。
 func (s *Store) Read(resource Resource) ([]byte, error) {
@@ -229,6 +249,7 @@ func (s *Store) publishFile(key string, source io.Reader) (*os.File, error) {
 	return file, nil
 }
 
+// Discard 在没有任何引用时删除封面文件和它的全部缩略图；仍有引用时什么都不做。
 func (s *Store) Discard(ctx context.Context, db TxBeginner, key string) error {
 	if !safeStorageKey(key) {
 		return errors.New("unsafe artwork storage key")
@@ -255,7 +276,11 @@ func (s *Store) Discard(ctx context.Context, db TxBeginner, key string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM manual_artwork_resources WHERE storage_key=$1`, key); err != nil {
 			return err
 		}
+		s.known.forget(key)
 		if err := os.Remove(filepath.Join(s.directory, key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := s.removeThumbnails(key); err != nil {
 			return err
 		}
 	}

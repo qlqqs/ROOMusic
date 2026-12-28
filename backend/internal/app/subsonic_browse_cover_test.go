@@ -80,7 +80,7 @@ func TestSubsonicBrowseCoverArt(t *testing.T) {
 			t.Fatal(err)
 		}
 		cacheDir := filepath.Join(f.app.dataDirectory, "cache", "subsonic-art")
-		cached, err := os.ReadFile(filepath.Join(cacheDir, key+"-128.png"))
+		cached, err := os.ReadFile(filepath.Join(cacheDir, key[:2], key+"-128.png"))
 		if err != nil || !bytes.Equal(first.Body.Bytes(), cached) {
 			t.Fatalf("缓存文件和 HTTP 缩放结果不一致：%v", err)
 		}

@@ -7,8 +7,8 @@ export type MediaSessionMetadata = {
   title: string;
   artist: string;
   album: string;
-  /** 封面的绝对地址（同源封面接口）；没有封面时为空数组。 */
-  artwork: readonly { src: string }[];
+  /** 封面各档的绝对地址（同源封面接口）与尺寸，系统按需要挑一档；没有封面时为空数组。 */
+  artwork: readonly { src: string; sizes: string }[];
 };
 
 export type MediaSessionPort = {

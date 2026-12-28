@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 const recentPath = "/api/v1/me/plays/recent-releases";
-const group = albumGroup(7, { title: "Goldberg Variations", artist: "Glenn Gould", track_count: 4 });
+const group = albumGroup(7, { title: "Goldberg Variations", artist: "Glenn Gould", track_count: 4, artwork: true });
 const release = releaseDetailOf(group.representative);
 const tracks = release.media.flatMap((medium) => medium.tracks);
 
@@ -92,6 +92,7 @@ describe("概览的“继续播放”", () => {
     expect(within(card).getByRole("link", { name: "Goldberg Variations" }).getAttribute("href")).toBe(`/albums/${group.id}?release=${release.id}`);
     expect(within(card).getByText(`Glenn Gould · ${track(2).title}`)).toBeTruthy();
     expect(within(card).getByText("3 分钟前")).toBeTruthy();
+    expect(card.querySelector("img")?.getAttribute("src")).toBe(`/api/v1/artworks/${group.representative.artwork?.resource_id ?? ""}?size=512`);
     const play = within(card).getByRole("button", { name: `从《${track(2).title}》继续播放` });
     await waitFor(() => expect(play.hasAttribute("disabled")).toBe(false));
 

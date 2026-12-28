@@ -79,12 +79,12 @@ export function useRecentCardPlayback(): { renderCardAction: (item: RecentReleas
   };
 }
 
-/** 封面：同源封面接口的原图，没有或加载失败时是同尺寸的唱片标记。装饰性，专辑名在旁边的文字里。 */
+/** 封面：同源封面接口的缩略图，没有或加载失败时是同尺寸的唱片标记。装饰性，专辑名在旁边的文字里。 */
 function ResumeArtwork({ artworkId }: { artworkId: string | null }) {
   const [failedId, setFailedId] = useState<string | null>(null);
   return (
     <span className={styles.art} aria-hidden="true">
-      {artworkId === null || failedId === artworkId ? <Disc3 size={40} /> : <img src={artworkPath(artworkId)} alt="" onError={() => setFailedId(artworkId)} />}
+      {artworkId === null || failedId === artworkId ? <Disc3 size={40} /> : <img src={artworkPath(artworkId, 512)} alt="" onError={() => setFailedId(artworkId)} />}
     </span>
   );
 }

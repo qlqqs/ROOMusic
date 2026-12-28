@@ -109,11 +109,17 @@ export function fetchSimilarTracks(start: SimilarStart, count: number, signal?: 
 }
 
 /**
- * 封面图片的地址。图片由浏览器直接请求（同源，带会话 Cookie），不经过 apiRequest：它不是 JSON。
+ * 封面取图的档位（最长边像素），按 2 倍像素密度选：128 给不超过 64px 的小图、模糊背景与取色，512 给卡片、页头与详情页的封面，
+ * 1024 给全屏播放器与系统媒体信息。只用这三档，同一张封面在各处共用浏览器与服务端的缓存。
+ */
+export type ArtworkSize = 128 | 512 | 1024;
+
+/**
+ * 封面图片的地址，取不大于 size 的缩略图。图片由浏览器直接请求（同源，带会话 Cookie），不经过 apiRequest：它不是 JSON。
  * 资源 ID 是内容哈希加扩展名，后端保证只含字母、数字、点、下划线与连字符。
  */
-export function artworkPath(resourceId: string): string {
-  return `/api/v1/artworks/${encodeURIComponent(resourceId)}`;
+export function artworkPath(resourceId: string, size: ArtworkSize): string {
+  return `/api/v1/artworks/${encodeURIComponent(resourceId)}?size=${size}`;
 }
 
 // 歌曲列表与它的播放全部 / 随机播放候选（解码见 songs/decoders.ts）。

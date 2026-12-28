@@ -3,12 +3,15 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
@@ -333,34 +336,70 @@ func (handlers *Handlers) artworkResource(w http.ResponseWriter, r *http.Request
 		handlers.guard.WriteUnauthenticated(w, r)
 		return
 	}
-	// 先鉴权、再确认资源存在，最后才比较校验值：未登录与不存在的资源不会因为带着匹配的 ETag 得到 304。
-	resource, err := handlers.artwork.Lookup(r.Context(), handlers.database, r.PathValue("id"))
-	if err != nil {
-		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.T("封面不存在。", "Cover art not found."))
+	size, ok := artworkSize(r)
+	if !ok {
+		httpserver.WriteError(w, r, http.StatusBadRequest, "invalid_size", i18n.T("封面尺寸无效。", "The cover art size is invalid."))
 		return
 	}
-	// 资源标识是内容哈希加扩展名，同一个标识的字节永远不变，直接作为强校验值。private, no-cache 让浏览器每次显示前
-	// 都带着凭据重新验证：内容没变只花一次 304（不读文件），退出登录后验证得到 401，旧封面不再显示。
-	if httpserver.IfNoneMatchHits(r, resource.ID) {
-		setArtworkCacheHeaders(w, resource)
+	// 资源标识是内容哈希加扩展名，同一个标识的字节永远不变，直接作为强校验值，缩略图再加上档位。private, no-cache 让浏览器
+	// 每次显示前都带着凭据重新验证：内容没变只花一次 304（不读文件），退出登录后验证得到 401，旧封面不再显示。
+	id := r.PathValue("id")
+	tag := id
+	if size != 0 {
+		tag = artwork.ThumbnailTag(id, size)
+	}
+	// 先鉴权、再确认资源存在，最后才答复 304：未登录与不存在的资源不会因为带着匹配的 ETag 得到 304。
+	// 校验值匹配而且近期已确认存在的，不再查库。
+	unchanged := httpserver.IfNoneMatchHits(r, tag)
+	resource, known := handlers.artwork.Known(id)
+	if !unchanged || !known {
+		var err error
+		if resource, err = handlers.artwork.Lookup(r.Context(), handlers.database, id); err != nil {
+			httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.T("封面不存在。", "Cover art not found."))
+			return
+		}
+	}
+	if unchanged {
+		setArtworkCacheHeaders(w, tag)
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	data, err := handlers.artwork.Read(resource)
+	mime, data, err := handlers.readArtwork(r.Context(), resource, size)
 	if err != nil {
+		if !httpserver.ClientCanceled(r) && !errors.Is(err, fs.ErrNotExist) {
+			handlers.logger.ErrorContext(r.Context(), "封面读取失败", "error", err)
+		}
 		httpserver.WriteError(w, r, http.StatusNotFound, "not_found", i18n.T("封面不存在。", "Cover art not found."))
 		return
 	}
-	setArtworkCacheHeaders(w, resource)
-	w.Header().Set("Content-Type", resource.MIMEType)
+	setArtworkCacheHeaders(w, tag)
+	w.Header().Set("Content-Type", mime)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data)
 }
 
+// artworkSize 解析缩略图档位，没有 size 参数时为 0（原图）；只接受档位本身，不向上取整。
+func artworkSize(r *http.Request) (int, bool) {
+	values, present := r.URL.Query()["size"]
+	if !present {
+		return 0, true
+	}
+	size, err := strconv.Atoi(values[0])
+	return size, err == nil && len(values) == 1 && artwork.ThumbnailSize(size) == size
+}
+
+func (handlers *Handlers) readArtwork(ctx context.Context, resource artwork.Resource, size int) (string, []byte, error) {
+	if size != 0 {
+		return handlers.artwork.Display(ctx, resource, size)
+	}
+	data, err := handlers.artwork.Read(resource)
+	return resource.MIMEType, data, err
+}
+
 // setArtworkCacheHeaders 写出封面 200 与 304 共用的缓存头（304 必须带上与 200 相同的 ETag 与 Cache-Control）。
-func setArtworkCacheHeaders(w http.ResponseWriter, resource artwork.Resource) {
+func setArtworkCacheHeaders(w http.ResponseWriter, tag string) {
 	w.Header().Set("Cache-Control", "private, no-cache")
-	w.Header().Set("ETag", httpserver.EntityTag(resource.ID))
+	w.Header().Set("ETag", httpserver.EntityTag(tag))
 }
 
 func (h *Handlers) descriptionLanguage(w http.ResponseWriter, r *http.Request) (string, bool) {

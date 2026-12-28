@@ -4,6 +4,7 @@
 // 正在控制的播放区默认是本机；选了别的设备时按 control-target.ts 的规则在它不再可用时回到本机（R4）。媒体键与系统暂停总是发给本机。
 import { defaultPeq, peqToWire } from "../peq/document";
 import { failureOf, isHttpFailure } from "../../../shared/api";
+import type { ArtworkSize } from "../../catalog";
 import type { MediaSessionPort } from "../engine/media-session";
 import type { StorageLike } from "../engine/persistence";
 import { emptyQueue, MAX_QUEUE_ENTRIES, type PlayerTrack, type QueueState, type TrackDisplayMetadata } from "../engine/queue";
@@ -102,7 +103,7 @@ export type PlayerControllerDeps = {
   createAudio: (() => AudioLike) | null;
   mediaSession: MediaSessionPort | null;
   /** 封面资源 ID 对应的绝对地址（给系统媒体信息用）。 */
-  artworkUrl: (artworkId: string) => string;
+  artworkUrl: (artworkId: string, size: ArtworkSize) => string;
   userAgent: string;
   maxTouchPoints: number;
   visibility?: EventStreamDeps["visibility"];
