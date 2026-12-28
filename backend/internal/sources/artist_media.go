@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -51,6 +52,11 @@ type ArtistBio struct {
 func ImageURLID(address string) string {
 	sum := sha256.Sum256([]byte(address))
 	return hex.EncodeToString(sum[:])
+}
+
+// IsImage 按内容开头判断下载到的是不是图片，不看响应头。
+func IsImage(body []byte) bool {
+	return strings.HasPrefix(http.DetectContentType(body), "image/")
 }
 
 func NewWikimediaRequester(d Declaration, opts Options, language string) *Requester {
