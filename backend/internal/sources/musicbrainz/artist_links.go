@@ -23,9 +23,6 @@ func (c *Client) ReleaseLinks(ctx context.Context, links sources.ReleaseLinks) (
 	if err != nil {
 		return links, err
 	}
-	if !strings.EqualFold(entity.ID, links.ReleaseGroupMBID) {
-		return links, sources.ErrNotFound
-	}
 	return urlRelLinks(entity.Relations, links), nil
 }
 
@@ -43,9 +40,6 @@ func (c *Client) ReferenceLinks(ctx context.Context, entity, id string) ([]map[s
 	}
 	if err != nil {
 		return nil, err
-	}
-	if !strings.EqualFold(item.ID, id) {
-		return nil, sources.ErrNotFound
 	}
 	var links []map[string]string
 	for _, rel := range item.Relations {

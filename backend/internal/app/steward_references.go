@@ -140,7 +140,7 @@ func (s stewardReferenceResolver) resolveExternalReferences(ctx context.Context,
 		if err := json.Unmarshal(raw, &release); err != nil {
 			return nil, fmt.Errorf("decode cached MusicBrainz release: %w", err)
 		}
-		if !strings.EqualFold(release.ID, mbid) || strings.TrimSpace(release.Title) == "" {
+		if strings.TrimSpace(release.Title) == "" {
 			continue
 		}
 		result[mbid] = externalReleaseReference(mbid, release)

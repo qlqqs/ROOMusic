@@ -37,7 +37,7 @@ func searchAlbumGroups(ctx context.Context, e catalog.CurationEvidence, names Se
 		if err != nil {
 			return groupSearchFailure(m, err, true)
 		}
-		rows, err := groupEditionsByShape(e, group, id)
+		rows, err := groupEditionsByShape(e, group)
 		if err != nil {
 			return groupSearchFailure(m, err, false)
 		}
@@ -138,13 +138,10 @@ func matchingReleaseGroups(ctx context.Context, e catalog.CurationEvidence, q cu
 	}
 }
 
-// 程序在同名组间比较时只保留完整形态相符的版本。
-func groupEditionsByShape(e catalog.CurationEvidence, group curation.ReleaseGroupDetails, id string) ([]Candidate, error) {
+// 程序在同名组间比较时只保留完整形态相符的版本。候选记组的现用编号，组被合并时与查询用的不同。
+func groupEditionsByShape(e catalog.CurationEvidence, group curation.ReleaseGroupDetails) ([]Candidate, error) {
 	if !group.Complete {
 		return nil, errIncompleteResult
-	}
-	if !strings.EqualFold(group.ID, id) {
-		return nil, sources.ErrInvalidResponse
 	}
 	counts := localDiscCounts(e)
 	var rows []Candidate

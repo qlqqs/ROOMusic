@@ -80,7 +80,7 @@ func exactEdition(ctx context.Context, e catalog.CurationEvidence, f sources.Rel
 				if r.ID == "" {
 					continue
 				}
-				if r.ID != id || !r.Complete || !completeRelease(&r, id) {
+				if !r.Complete || !completeRelease(&r, id) {
 					return nil, "", sources.ErrInvalidResponse
 				}
 			}
@@ -282,7 +282,7 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 		return err
 	}
 	defer tx.Rollback()
-	if err := lockEditionEvidence(ctx, tx, w.writer, state, e, owner); err != nil {
+	if err := lockEditionEvidence(ctx, tx, w.writer, state, e, owner, true); err != nil {
 		return err
 	}
 	review, err := previousReview(state)
@@ -312,17 +312,8 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 			e.ID, now, owner, same, m.AcceptedDifferences, m.MultipleEditions); err != nil {
 			return err
 		}
-	} else {
-		if err := w.writer.WithdrawEditionMatch(ctx, tx, owner, "edition-upgrade-recheck", i18n.T("规则升级后重新核对不通过", "Verification failed under the updated matching rules.")); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND match_operation_id=$2`, e.ID, owner); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='pending',generation=generation+1,result='{}',input_digest='',identity_digest=NULL,
- requery_match_version=NULL,next_attempt_at=NULL,retry_count=0,needs_work=true,updated_at=now() WHERE subject='release' AND target_id=$1`, e.ID); err != nil {
-			return err
-		}
+	} else if err := w.withdrawAndRequeue(ctx, tx, e.ID, owner, "edition-upgrade-recheck", i18n.T("规则升级后重新核对不通过", "Verification failed under the updated matching rules.")); err != nil {
+		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -330,7 +321,21 @@ func (w *Worker) finishEditionUpgrade(ctx context.Context, u *unit, e catalog.Cu
 	return errReleaseChanged
 }
 
-func lockEditionEvidence(ctx context.Context, tx *sql.Tx, writer *curation.Writer, state curation.WorkState, previous catalog.CurationEvidence, owner string) error {
+// 撤回程序自己写的对应并重新排队，下一轮按普通识别写入新的结论。规则撤回不生成“不再提出”标记。
+func (w *Worker) withdrawAndRequeue(ctx context.Context, tx *sql.Tx, id, owner, scope string, basis i18n.Text) error {
+	if err := w.writer.WithdrawEditionMatch(ctx, tx, owner, scope, basis); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND match_operation_id=$2`, id, owner); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE curation_work_states SET status='pending',generation=generation+1,result='{}',input_digest='',identity_digest=NULL,
+ requery_match_version=NULL,next_attempt_at=NULL,retry_count=0,needs_work=true,updated_at=now() WHERE subject='release' AND target_id=$1`, id)
+	return err
+}
+
+// editionOwned 要求这次复核的对应仍在版次存疑或只认到组的结论里；全部重新查询和已有对应的核对不要求。
+func lockEditionEvidence(ctx context.Context, tx *sql.Tx, writer *curation.Writer, state curation.WorkState, previous catalog.CurationEvidence, owner string, editionOwned bool) error {
 	id := previous.ID
 	if err := lockMatchSelection(ctx, tx, id); err != nil {
 		return err
@@ -357,7 +362,7 @@ func lockEditionEvidence(ctx context.Context, tx *sql.Tx, writer *curation.Write
  WHERE s.subject='release' AND e.id=$1 AND ($6 OR EXISTS (SELECT FROM curation_edition_matches m WHERE m.release_id=e.id
  AND m.operation_id=$2 AND (m.version_uncertain OR m.level='release_group')))
  AND s.generation=$3 AND s.updated_at=$4 AND `+sameEditionRequestSQL+` FOR UPDATE OF s)`,
-		id, owner, state.Generation, state.UpdatedAt, state.ManualRequestedAt, full).Scan(&current)
+		id, owner, state.Generation, state.UpdatedAt, state.ManualRequestedAt, full || !editionOwned).Scan(&current)
 	if err != nil {
 		return err
 	}
@@ -413,7 +418,7 @@ func (w *Worker) replaceEdition(ctx context.Context, u *unit, previous catalog.C
 	return w.writer.MatchWrite(ctx, operations.Origin{Source: "curation"}, "", func(tx *sql.Tx, writer *curation.Writer) error {
 		id := previous.ID
 		state := u.releaseState
-		if err := lockEditionEvidence(ctx, tx, writer, state, previous, owner); err != nil {
+		if err := lockEditionEvidence(ctx, tx, writer, state, previous, owner, true); err != nil {
 			return err
 		}
 		load := func() (catalog.CurationEvidence, error) {

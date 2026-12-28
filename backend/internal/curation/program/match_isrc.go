@@ -27,9 +27,6 @@ func readISRCSpread(ctx context.Context, f sources.ReleaseFinder, e catalog.Cura
 			c.Release = nil
 			continue
 		}
-		if detail.ID != c.ExternalID {
-			return sources.ErrInvalidResponse
-		}
 		*c = releaseCandidate(c.Method, detail)
 	}
 	return nil

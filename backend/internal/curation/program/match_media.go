@@ -32,13 +32,19 @@ func videoMediumFormat(format string) bool {
 	return strings.Contains(format, "(dvd-video side)")
 }
 
+// 视频碟和按编号读到的空介质（下载卡等，声明 0 首）不参与音频碟核对。
+// 摘要里的 0 首可能只是缺曲数，不按空介质处理。
+func nonAudioMedium(r sources.Release, m sources.Medium) bool {
+	return videoMediumFormat(m.Format) || r.Complete && m.TrackCount == 0 && len(m.Tracks) == 0
+}
+
 func audioMedia(r sources.Release) ([]sources.Medium, bool) {
-	if !slices.ContainsFunc(r.Media, func(m sources.Medium) bool { return videoMediumFormat(m.Format) }) {
+	if !slices.ContainsFunc(r.Media, func(m sources.Medium) bool { return nonAudioMedium(r, m) }) {
 		return r.Media, false
 	}
 	var audio []sources.Medium
 	for _, m := range r.Media {
-		if !videoMediumFormat(m.Format) {
+		if !nonAudioMedium(r, m) {
 			audio = append(audio, m)
 		}
 	}

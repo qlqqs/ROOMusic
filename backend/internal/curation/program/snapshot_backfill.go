@@ -42,8 +42,6 @@ func (w *Worker) backfillReleaseSnapshot(ctx context.Context, e catalog.Curation
 			status = "unavailable"
 		case err != nil:
 			return sourceFailure(ctx, "musicbrainz", err)
-		case m.Release == nil:
-			return sources.ErrInvalidResponse
 		default:
 			status = "done"
 		}

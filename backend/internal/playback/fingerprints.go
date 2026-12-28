@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
@@ -80,20 +81,24 @@ func (p *Fingerprints) Fingerprint(ctx context.Context, trackID string) (TrackFi
 	status := FingerprintOK
 	result := catalog.AcousticFingerprint{Value: value, DurationSeconds: src.DurationSeconds}
 	if err != nil {
+		// 解码失败与时长不足由文件内容决定，文件不变就不再重算；超时下轮重试。
 		category := "decode_failed"
-		status = FingerprintTransient
+		status = FingerprintPermanent
 		var prepare *analysis.Failure
 		switch {
 		case errors.As(err, &prepare) && (prepare.Category == "source_unavailable" || prepare.Category == "source_changed"):
 			return TrackFingerprint{}, FingerprintTransient, nil
+		case systemFailure(err):
+			p.logger.WarnContext(ctx, "曲目声学指纹计算失败", "event", "playback.fingerprint.failed", "track_id", trackID, "category", "system", "error", err)
+			return TrackFingerprint{}, FingerprintTransient, nil
 		case errors.Is(err, fingerprint.ErrTooShort):
 			category = "too_short"
-			status = FingerprintPermanent
 		case errors.Is(err, context.DeadlineExceeded):
 			category = "timeout"
+			status = FingerprintTransient
 		}
 		result = catalog.AcousticFingerprint{FailureCategory: category}
-		if status != FingerprintPermanent {
+		if category != "too_short" {
 			p.logger.WarnContext(ctx, "曲目声学指纹计算失败", "event", "playback.fingerprint.failed", "track_id", trackID, "category", category, "error", err)
 		}
 	}
@@ -101,10 +106,22 @@ func (p *Fingerprints) Fingerprint(ctx context.Context, trackID string) (TrackFi
 	if !saved || saveErr != nil {
 		return TrackFingerprint{}, FingerprintTransient, saveErr
 	}
-	if status == FingerprintTransient {
+	if status != FingerprintOK {
 		return TrackFingerprint{}, status, nil
 	}
 	return TrackFingerprint{Value: result.Value, DurationSeconds: result.DurationSeconds}, status, nil
+}
+
+// 子进程没能启动或读文件出错与文件内容无关，不记成解码失败。
+func systemFailure(err error) bool {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return false
+	}
+	var start *exec.Error
+	var path *os.PathError
+	var call *os.SyscallError
+	return errors.As(err, &start) || errors.As(err, &path) || errors.As(err, &call)
 }
 
 func (p *Fingerprints) calculate(ctx context.Context, file *os.File, track catalog.TrackAnalysisCandidate) (string, error) {

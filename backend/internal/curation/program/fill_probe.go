@@ -2,7 +2,6 @@ package program
 
 import (
 	"context"
-	"errors"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -46,9 +45,6 @@ func ProbeFillHint(ctx context.Context, e catalog.CurationEvidence, h curation.F
 			if g.ID == "" {
 				p.Reason = "not_found"
 				return p, nil
-			}
-			if g.ID != h.MBID {
-				return p, errors.New("发行组编号不一致")
 			}
 			p.Found = true
 			if !g.Complete {
@@ -94,9 +90,6 @@ func ProbeFillHint(ctx context.Context, e catalog.CurationEvidence, h curation.F
 			if r.ID == "" {
 				continue
 			}
-			if r.ID != c.ExternalID {
-				return p, errors.New("发行编号不一致")
-			}
 			albums = append(albums, r)
 		} else {
 			r, err := queryResult(f.RecordingByID(ctx, c.ExternalID))
@@ -105,9 +98,6 @@ func ProbeFillHint(ctx context.Context, e catalog.CurationEvidence, h curation.F
 			}
 			if r.ID == "" {
 				continue
-			}
-			if r.ID != c.ExternalID {
-				return p, errors.New("录音编号不一致")
 			}
 			recordings = append(recordings, r)
 		}

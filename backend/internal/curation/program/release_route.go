@@ -2,6 +2,7 @@ package program
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -149,24 +150,7 @@ func (w *Worker) searchRelease(ctx context.Context, u *unit, e catalog.CurationE
 	}
 	if fixed {
 		cursor.enter("existing_link")
-		if e.ExternalID != "" {
-			release, err := queryResult(r.ReleaseByID(ctx, e.ExternalID))
-			if err != nil {
-				return MatchResult{}, err
-			}
-			if release.ID != e.ExternalID {
-				return uncertain(newMatch("album", "tag_id"), "existing_link"), nil
-			}
-			return DecideAlbum(e, "tag_id", []sources.Release{release}), nil
-		}
-		recording, err := queryResult(f.RecordingByID(ctx, e.Tracks[0].ExternalID))
-		if err != nil {
-			return MatchResult{}, err
-		}
-		if recording.ID != e.Tracks[0].ExternalID {
-			return uncertain(newMatch("single", "tag_id"), "existing_link"), nil
-		}
-		return DecideSingle(e, "tag_id", []sources.Recording{recording}), nil
+		return w.reviewExistingLink(ctx, u, e, r, f, step, a)
 	}
 	if fingerprintRequired && step == nil {
 		return MatchResult{}, errQueueUnchanged
@@ -276,4 +260,89 @@ func supplementGroup(ctx context.Context, gate *curation.Sources, source string,
 		m.GroupPrimaryType, m.GroupSecondaryTypes = g.PrimaryType, g.SecondaryTypes
 	}
 	return nil
+}
+
+// 人工、管家或靠模型线索选定的对应不再核对，只登记新的文件状态，状态保持已匹配。
+// 程序的对应照旧核对；文件变化后装不下现有曲目时，排除它按普通顺序重新识别，
+// 有确定结果才撤回旧对应并重新排队，没有就保留旧对应、记冲突。
+func (w *Worker) reviewExistingLink(ctx context.Context, u *unit, e catalog.CurationEvidence, r sources.ReleaseFinder, f sources.RecordingFinder, step *FingerprintStep, a sources.ArtistFinder) (MatchResult, error) {
+	owner, err := requeryOwner(ctx, w.db, e)
+	if err != nil {
+		return MatchResult{}, err
+	}
+	if owner == "" {
+		return MatchResult{}, w.keepSelectedLink(ctx, u, e)
+	}
+	m, err := existingLinkMatch(ctx, e, r, f)
+	if err != nil || m.Status == "matched" || u.releaseState.FileDigest == e.FileDigest {
+		return m, err
+	}
+	search, err := w.editionUpgradeEvidence(ctx, e, owner)
+	if err != nil {
+		return MatchResult{}, err
+	}
+	found, err := matchWithOptions(ctx, search, r, f, step, MatchOptions{Artists: a, retry: &u.matchCursor})
+	if err != nil {
+		return found, err
+	}
+	if found.Status != "matched" || found.Snapshot.Unverified || found.Release != nil && found.Release.ID == e.ExternalID {
+		return m, nil
+	}
+	if err := w.ready(ctx); err != nil {
+		return m, err
+	}
+	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return m, err
+	}
+	defer tx.Rollback()
+	if err := lockEditionEvidence(ctx, tx, w.writer, u.releaseState, e, owner, false); err != nil {
+		return m, err
+	}
+	if err := w.withdrawAndRequeue(ctx, tx, e.ID, owner, "file-change-recheck", i18n.T("文件变化后原对应装不下现有曲目", "The existing match no longer fits the local tracks after the files changed.")); err != nil {
+		return m, err
+	}
+	if err := tx.Commit(); err != nil {
+		return m, err
+	}
+	return m, errReleaseChanged
+}
+
+func (w *Worker) keepSelectedLink(ctx context.Context, u *unit, e catalog.CurationEvidence) error {
+	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := lockEditionEvidence(ctx, tx, w.writer, u.releaseState, e, "", false); err != nil {
+		return err
+	}
+	if err := registerLinkedState(ctx, tx, e, w.opts.Now().UTC()); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return errReleaseChanged
+}
+
+func existingLinkMatch(ctx context.Context, e catalog.CurationEvidence, r sources.ReleaseFinder, f sources.RecordingFinder) (MatchResult, error) {
+	if e.ExternalID != "" {
+		release, err := queryResult(r.ReleaseByID(ctx, e.ExternalID))
+		if err != nil {
+			return MatchResult{}, err
+		}
+		if release.ID == "" {
+			return uncertain(newMatch("album", "tag_id"), "existing_link"), nil
+		}
+		return DecideAlbum(e, "tag_id", []sources.Release{release}), nil
+	}
+	recording, err := queryResult(f.RecordingByID(ctx, e.Tracks[0].ExternalID))
+	if err != nil {
+		return MatchResult{}, err
+	}
+	if recording.ID == "" {
+		return uncertain(newMatch("single", "tag_id"), "existing_link"), nil
+	}
+	return DecideSingle(e, "tag_id", []sources.Recording{recording}), nil
 }
