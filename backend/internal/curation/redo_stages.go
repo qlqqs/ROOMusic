@@ -326,12 +326,12 @@ func (r *RedoRunner) remaining(ctx context.Context, tx *sql.Tx, row *redoRow) (i
 		return RequeryRemaining(ctx, tx, row.stamp)
 	case "judgement":
 		if row.Reset != nil {
-			err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items WHERE created_at >= $1 AND status IN ('waiting_model','waiting_route','in_progress') AND artist_web_generation IS NULL
- AND kind NOT IN `+descriptionKinds, row.StartedAt).Scan(&n)
+			err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items p WHERE created_at >= $1 AND status IN ('waiting_model','waiting_route','in_progress') AND artist_web_generation IS NULL
+ AND kind NOT IN `+descriptionKinds+` AND `+verifyNameSourceReadySQL, row.StartedAt).Scan(&n)
 			return n, err
 		}
-		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items WHERE status NOT IN ('resolved','shelved')
- AND judgement_runs @> ARRAY[$1::text]`, row.ID).Scan(&n)
+		err = tx.QueryRowContext(ctx, `SELECT count(*) FROM curation_pending_items p WHERE status NOT IN ('resolved','shelved')
+ AND judgement_runs @> ARRAY[$1::text] AND `+verifyNameSourceReadySQL, row.ID).Scan(&n)
 	}
 	return n, err
 }

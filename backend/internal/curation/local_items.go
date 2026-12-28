@@ -129,7 +129,10 @@ func directoryKeys(r localRelease) []string {
 	return dirs
 }
 
+const localArtistScopeKey = "artist/"
+
 // 以目录、父目录内专辑标签和从 1 开始的共同艺人建索引，一次连通所有有关发行。
+// 修正范围不用艺人键：出处只能来自本专辑的文件和目录，同艺人的其他专辑在请求里用不上。
 func localScopeKeys(r catalog.LocalScopeRelease) []string {
 	var dirs []string
 	for _, t := range r.Tracks {
@@ -152,7 +155,7 @@ func localScopeKeys(r catalog.LocalScopeRelease) []string {
 			keys = appendOnce(keys, "album/"+prefix+textnorm.MergeKey(tag.Value))
 		}
 		if t.Position == 1 && artist != "" && !metadata.IsCompilationPlaceholder(artist) && metadata.FieldAuthenticity("artist", artist, "", false, false) != metadata.Placeholder {
-			keys = appendOnce(keys, "artist/"+prefix+textnorm.Text(artist))
+			keys = appendOnce(keys, localArtistScopeKey+prefix+textnorm.Text(artist))
 		}
 	}
 	return keys
@@ -193,18 +196,23 @@ func connectedLocalGroups(keys map[string][]string, ids []string) [][]string {
 }
 
 func localScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) ([]localAlbum, error) {
-	return loadLocalScopes(ctx, tx, ids, entries, false)
+	data, err := readLocalScopeData(ctx, tx, ids, entries)
+	if err != nil {
+		return nil, err
+	}
+	return data.scopes(ids, false), nil
 }
 
 const manualGroupingOperation = `op.operation_type='local_model_grouping' AND (op.origin->>'source') IS DISTINCT FROM 'curation'
  AND NOT EXISTS(SELECT FROM operations undo WHERE undo.reverts_operation_id=op.id)`
 
-func loadLocalScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence, explicit bool) ([]localAlbum, error) {
-	data, err := readLocalScopeData(ctx, tx, ids, entries)
+// loadCorrectionScopes 只沿目录和专辑标签连通，不为修正加载同艺人的其他专辑。
+func loadCorrectionScopes(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) ([]localAlbum, error) {
+	data, err := readScopeData(ctx, tx, ids, entries, false)
 	if err != nil {
 		return nil, err
 	}
-	return data.scopes(ids, explicit), nil
+	return data.correctionScopes(ids), nil
 }
 
 type localScopeRow struct {
@@ -213,19 +221,37 @@ type localScopeRow struct {
 	conflicts          []byte
 }
 
+// groups 按全部范围键连通，供归组问题和管家重新归组；correctionGroups 不用艺人键，供修正。
 type localScopeData struct {
-	entries map[string]catalog.CurationEvidence
-	files   map[string]catalog.LocalFile
-	rows    []localScopeRow
-	groups  [][]string
+	entries          map[string]catalog.CurationEvidence
+	files            map[string]catalog.LocalFile
+	rows             []localScopeRow
+	groups           [][]string
+	correctionGroups [][]string
 }
 
 func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence) (*localScopeData, error) {
-	groups, err := indexedLocalGroups(ctx, tx, ids)
+	return readScopeData(ctx, tx, ids, entries, true)
+}
+
+// 不需要归组问题时不沿艺人键连通，只读取修正范围的成员。
+func readScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries map[string]catalog.CurationEvidence, grouping bool) (*localScopeData, error) {
+	keys, err := indexedLocalKeys(ctx, tx, ids, grouping)
 	if err != nil {
 		return nil, err
 	}
-	connected := slices.Concat(groups...)
+	data := &localScopeData{}
+	if grouping {
+		data.groups = connectedLocalGroups(keys, ids)
+		for id, values := range keys {
+			keys[id] = withoutArtistKeys(values)
+		}
+	}
+	data.correctionGroups = connectedLocalGroups(keys, ids)
+	connected := slices.Concat(data.groups...)
+	if !grouping {
+		connected = slices.Concat(data.correctionGroups...)
+	}
 	missing := []string{}
 	for _, id := range connected {
 		if _, ok := entries[id]; !ok {
@@ -256,7 +282,7 @@ func readLocalScopeData(ctx context.Context, tx *sql.Tx, ids []string, entries m
 		return nil, err
 	}
 	defer rows.Close()
-	data := &localScopeData{entries: full, files: files, groups: groups}
+	data.entries, data.files = full, files
 	for rows.Next() {
 		var row localScopeRow
 		if err := rows.Scan(&row.id, &row.protected, &row.grouped, &row.conflicts); err != nil {
@@ -276,6 +302,14 @@ func (data *localScopeData) mergeGroups() {
 }
 
 func (data *localScopeData) scopes(ids []string, explicit bool) []localAlbum {
+	return data.build(data.groups, ids, explicit)
+}
+
+func (data *localScopeData) correctionScopes(ids []string) []localAlbum {
+	return data.build(data.correctionGroups, ids, true)
+}
+
+func (data *localScopeData) build(groups [][]string, ids []string, explicit bool) []localAlbum {
 	releases := make(map[string]localRelease, len(data.rows))
 	for _, row := range data.rows {
 		r := makeLocalRelease(data.entries[row.id], data.files)
@@ -313,7 +347,7 @@ func (data *localScopeData) scopes(ids []string, explicit bool) []localAlbum {
 		releases[row.id] = r
 	}
 	var scopes []localAlbum
-	for _, members := range data.groups {
+	for _, members := range groups {
 		var a localAlbum
 		included := false
 		var source []string

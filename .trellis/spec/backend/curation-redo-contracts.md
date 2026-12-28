@@ -71,7 +71,7 @@
   - scan：扫描成功且程序整理跑完一轮；失败、取消或不完整 → 运行 `failed` 并写原因，后续不执行。
   - corrections：同第 2 节，以阶段时间戳打标，没有剩余即完成。
   - query：`keep_settled` 用 unsettled（含插件）；`redo_settled` 用 all，MB 与插件全部从头匹配，旧结论已清除，不记冲突。没有带本阶段时间戳的 `release`、`plugin_release` 工作状态即完成。
-  - judgement：`keep_settled` 方式一；`redo_settled` 不重判（旧结论已清除），等运行开始后新产生的待定项都结束即完成。
+  - judgement：`keep_settled` 方式一；`redo_settled` 不重判（旧结论已清除），等运行开始后新产生的待定项都结束即完成。两种方式计剩余时都不计 MusicBrainz 停用期间的 `verify_name`（`verifyNameSourceReadySQL`，与模型派发同一条件）：停用时它们不派发，计入会让阶段永远结束不了；重新启用后照常处理。
 - 没配模型或需人工解除的模型暂停：corrections、judgement 跳过并记入 `skipped`；MusicBrainz 停用：query 跳过。每日上限、上游额度或临时故障时阶段等待，`reason` 写原因，恢复后继续。
 - `RedoRunner` 随应用启动，每 5 秒或被唤醒时锁运行行推进；重启后从数据库恢复。
 - `POST /redo-runs/{id}/cancel` → `{run}`：backup 阶段立即写终态；reset 阶段已提交的批次不回退，关闭本运行的批次；扫描阶段同时取消扫描；清除本运行的标记；放回且仍等待的项恢复原状态与结论；等待中的影子项 `resolved/canceled`；在途工作照常写回，不再被重复排队。重复取消返回已保存的终态。

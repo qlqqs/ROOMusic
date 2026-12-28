@@ -61,9 +61,11 @@ func cleanLocalKeys(ctx context.Context, tx *sql.Tx, ids []string) (map[string][
 	return result, rows.Err()
 }
 
-func indexedLocalGroups(ctx context.Context, tx *sql.Tx, seeds []string) ([][]string, error) {
+// indexedLocalKeys 从种子出发沿范围键求连通，返回每个相连发行的键。不带艺人键时只沿目录和专辑标签连通。
+func indexedLocalKeys(ctx context.Context, tx *sql.Tx, seeds []string, withArtist bool) (map[string][]string, error) {
+	members := map[string][]string{}
 	if len(seeds) == 0 {
-		return nil, nil
+		return members, nil
 	}
 	dirtyIDs, err := catalog.LocalScopeDirtyCandidates(ctx, tx, seeds, localScopeKeyVersion)
 	if err != nil {
@@ -73,6 +75,11 @@ func indexedLocalGroups(ctx context.Context, tx *sql.Tx, seeds []string) ([][]st
 	if err != nil {
 		return nil, err
 	}
+	if !withArtist {
+		for id, keys := range dirty {
+			dirty[id] = withoutArtistKeys(keys)
+		}
+	}
 	dirtyByKey := map[string][]string{}
 	for id, keys := range dirty {
 		for _, key := range keys {
@@ -80,7 +87,6 @@ func indexedLocalGroups(ctx context.Context, tx *sql.Tx, seeds []string) ([][]st
 		}
 	}
 
-	members := map[string][]string{}
 	visitedKeys := map[string]bool{}
 	frontier := seeds
 	for len(frontier) > 0 {
@@ -108,6 +114,9 @@ func indexedLocalGroups(ctx context.Context, tx *sql.Tx, seeds []string) ([][]st
 			}
 			if !ok {
 				continue
+			}
+			if !withArtist {
+				values = withoutArtistKeys(values)
 			}
 			// 目录索引按实际路径查找，跨根曲目仍须按首轨根核对连通性。
 			if !slices.Contains(seeds, id) && !slices.ContainsFunc(values, func(key string) bool { return visitedKeys[key] }) {
@@ -137,7 +146,11 @@ func indexedLocalGroups(ctx context.Context, tx *sql.Tx, seeds []string) ([][]st
 		}
 		frontier = append(next, matches...)
 	}
-	return connectedLocalGroups(members, seeds), nil
+	return members, nil
+}
+
+func withoutArtistKeys(keys []string) []string {
+	return slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return strings.HasPrefix(key, localArtistScopeKey) })
 }
 
 // EnsureLocalScopeKeyVersion 在工作循环启动时原子地作废旧规则的结果。
