@@ -46,7 +46,7 @@ type relaxedMatchFixture struct {
 
 func newRelaxedMatchFixture(t *testing.T) relaxedMatchFixture {
 	t.Helper()
-	f := newCurationFixture(t)
+	f := newCurationFixture(t, WithIndexRefreshGap(0))
 	f.enable(t)
 	return relaxedMatchFixture{f, time.Date(2026, 1, 4, 10, 0, 0, 0, time.UTC)}
 }
