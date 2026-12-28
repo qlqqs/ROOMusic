@@ -737,8 +737,12 @@ func TestPostgreSQLArtistLinkModelOccupiedAndSuppressed(t *testing.T) {
 	f.requireLinkRows(t, map[string][2]string{"wikidata": {"Q900005", manual}})
 	f.undo(t, manual)
 	request.Key, request.ExpectedRevision, request.ExternalID = uuid.New(), f.media(t).Revision, "Q900005"
-	applied, err := f.writer.ApplyArtistLink(t.Context(), f.gate, request)
-	requireCurationOK(t, err)
+	model := curation.WithModelRun(t.Context(), &curation.ModelRun{ActorID: f.admin.id, Model: "fixture-model", ConversationID: conversation})
+	var applied curation.ArtistLinkApplied
+	requireLocalModelWrite(t, f.application, f.writer, func() {
+		applied, err = f.writer.ApplyArtistLink(model, f.gate, request)
+		requireCurationOK(t, err)
+	}, f.a)
 	f.requireLinkRows(t, map[string][2]string{"wikidata": {"Q900005", applied.OperationID}})
 	f.assertCount(t, 1, `SELECT count(*) FROM operations WHERE id=$1 AND batch_id=$2 AND origin->>'conversation_id'=$3
 		AND origin->>'provider_kind'='model' AND origin->>'provider'='fixture-model'`, applied.OperationID, request.BatchID, conversation)

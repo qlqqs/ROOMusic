@@ -314,7 +314,7 @@ func TestPostgreSQLQueueProgressMixesReadyWaitingAndQueryError(t *testing.T) {
 				jsonb_build_object('retry',jsonb_build_object('source',$6::text,'reason',$7::text,'kind',$8::text)) END)`,
 			id, MatchRuleVersion, status, when, retries, source, reason, kind)
 	}
-	gate := curation.NewSources(f.db)
+	gate := curation.NewSources(f.db, curation.SourceRegistration{Declaration: musicbrainz.Declaration()})
 	w := NewWorker(f.db, f.writer, gate, func(context.Context) (bool, error) { return false, nil }, nil, Options{
 		Now: func() time.Time { return now },
 	})

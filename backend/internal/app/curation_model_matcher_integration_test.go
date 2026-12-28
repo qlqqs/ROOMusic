@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
+	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
 )
 
@@ -15,6 +18,56 @@ func requireCurationOK(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// requireLocalModelWrite 核对模型写入不改全库重算的标记，只登记受影响的发行留给下一轮更新。
+func requireLocalModelWrite(t *testing.T, app *integrationTestApplication, writer *curation.Writer, write func(), releases ...string) {
+	t.Helper()
+	before, err := curation.LoadProgramProjectionChanges(t.Context(), app.database)
+	requireCurationOK(t, err)
+	writer.TakeReleaseProjection()
+	write()
+	after, err := curation.LoadProgramProjectionChanges(t.Context(), app.database)
+	requireCurationOK(t, err)
+	if after != before {
+		t.Errorf("模型写入触发了全库重算：%+v → %+v", before, after)
+	}
+	slices.Sort(releases)
+	if got := writer.TakeReleaseProjection(); !slices.Equal(got, releases) {
+		t.Errorf("登记的发行为 %v，期望 %v", got, releases)
+	}
+}
+
+func modelWriteContext(t *testing.T, f *curationFixture) context.Context {
+	t.Helper()
+	return curation.WithModelRun(t.Context(), &curation.ModelRun{ActorID: f.admin.id, Model: "synthetic", ConversationID: modelConversation(t, f)})
+}
+
+func TestPostgreSQLModelWritesStayLocal(t *testing.T) {
+	f := newCurationFixture(t)
+	f.enable(t)
+	ctx := modelWriteContext(t, f)
+	linkDescriptionGroup(t, f, descriptionMBID)
+	t.Run("专辑介绍", func(t *testing.T) {
+		req := wikiDescriptionRequest(f.a)
+		req.BatchID = f.batch(t, "model")
+		requireLocalModelWrite(t, f.application, f.writer, func() {
+			got, err := f.writer.ApplyReleaseDescription(ctx, req)
+			requireExternalApply(t, got, err)
+		}, f.a)
+	})
+	t.Run("匹配对应", func(t *testing.T) {
+		track, _ := externalTrack(t, f.application, f.b)
+		req := curationCLinkRequest(f.b, f.batch(t, "model"), curationCLink("release", f.b, uuid.New()), curationCLink("track", track, uuid.New()))
+		req.ExternalSource, req.Source = "musicbrainz", curation.Source{Kind: "model", Provider: "synthetic", Basis: "合成核对结论"}
+		requireLocalModelWrite(t, f.application, f.writer, func() {
+			got, err := f.writer.ApplyLinks(ctx, req)
+			requireCurationOK(t, err)
+			if got.OperationID == "" {
+				t.Fatalf("没有写入对应：%+v", got)
+			}
+		}, f.b)
+	})
 }
 
 func modelConversation(t *testing.T, f *curationFixture) string {

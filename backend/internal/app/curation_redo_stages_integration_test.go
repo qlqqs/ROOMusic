@@ -33,6 +33,17 @@ type redoStageFixture struct {
 
 func newRedoStageFixture(t *testing.T, albums int, beforeMusicBrainz func(*http.Request), modelClock *programClock) *redoStageFixture {
 	t.Helper()
+	return newRedoStageFixtureWithSource(t, albums, func(_ http.ResponseWriter, r *http.Request) bool {
+		if beforeMusicBrainz != nil {
+			beforeMusicBrainz(r)
+		}
+		return false
+	}, modelClock)
+}
+
+// respond 先处理外部来源的请求，返回 false 时交给模拟的 MusicBrainz。
+func newRedoStageFixtureWithSource(t *testing.T, albums int, respond func(http.ResponseWriter, *http.Request) bool, modelClock *programClock) *redoStageFixture {
+	t.Helper()
 	clock := newProgramClock()
 	// 程序第一次整理必须早于后续真实扫描的数据库时间。
 	clock.now.Store(time.Now().Add(-time.Minute).UnixNano())
@@ -45,8 +56,8 @@ func newRedoStageFixture(t *testing.T, albums int, beforeMusicBrainz func(*http.
 	upstream, err := upstreammock.New(upstreammock.Options{Scenarios: map[string]string{"musicbrainz": "not_found"}})
 	requireCurationOK(t, err)
 	musicBrainz := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if beforeMusicBrainz != nil {
-			beforeMusicBrainz(r)
+		if respond(w, r) {
+			return
 		}
 		r.URL.Path = "/musicbrainz/ws/2" + strings.TrimPrefix(r.URL.Path, "/mb")
 		upstream.ServeHTTP(w, r)

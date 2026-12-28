@@ -127,10 +127,15 @@ func TestPostgreSQLArtistWebSearchSuppression(t *testing.T) {
 	imageURL := f.endpoint + "/searxng/artists/portrait.png"
 	imageReq := curation.ArtistImageRequest{ArtistID: artist, Key: uuid.New(), BatchID: batch, Citations: refs, Image: sources.ArtistImage{ID: sources.ImageURLID(imageURL), Data: data, Attribution: sources.Attribution{Source: "web_search", SourceURL: page}}}
 	bioReq := curation.ArtistBioRequest{ArtistID: artist, Key: uuid.New(), BatchID: batch, Citations: refs, Bio: sources.ArtistBio{ID: "artist", Lang: "zh", Text: webSearchBio, Attribution: sources.Attribution{Source: "web_search", SourceURL: page}}}
-	image, imageErr := f.writer.ApplyArtistImage(ctx, imageReq)
-	requireExternalApply(t, image, imageErr)
-	bio, bioErr := f.writer.ApplyArtistBio(ctx, bioReq)
-	requireExternalApply(t, bio, bioErr)
+	release := programString(t, f.application, `SELECT id FROM releases WHERE artist='合成资料抑制乐团'`)
+	requireLocalModelWrite(t, f.application, f.writer, func() {
+		image, err := f.writer.ApplyArtistImage(ctx, imageReq)
+		requireExternalApply(t, image, err)
+	}, release)
+	requireLocalModelWrite(t, f.application, f.writer, func() {
+		bio, err := f.writer.ApplyArtistBio(ctx, bioReq)
+		requireExternalApply(t, bio, err)
+	}, release)
 	f.rejectMedia(t, artist, "image", "")
 	f.rejectMedia(t, artist, "bio", "zh")
 	for _, marker := range []struct{ field, id string }{{"artist_image", imageReq.Image.ID}, {"artist_bio", "artist"}} {
@@ -139,9 +144,9 @@ func TestPostgreSQLArtistWebSearchSuppression(t *testing.T) {
 	imageReq.Key, bioReq.Key = uuid.New(), uuid.New()
 	bioReq.Bio.Text += "这次引用的网页和简介内容均已改变。"
 	refs[0].URL += "?new-citation=1"
-	image, imageErr = f.writer.ApplyArtistImage(ctx, imageReq)
+	image, imageErr := f.writer.ApplyArtistImage(ctx, imageReq)
 	requireExternalError(t, image, imageErr, 409, "nothing_to_apply", "suppressed")
-	bio, bioErr = f.writer.ApplyArtistBio(ctx, bioReq)
+	bio, bioErr := f.writer.ApplyArtistBio(ctx, bioReq)
 	requireExternalError(t, bio, bioErr, 409, "nothing_to_apply", "suppressed")
 	imageReq.Key, imageReq.Image.ID = uuid.New(), sources.ImageURLID(imageURL+"?new-image=1")
 	image, imageErr = f.writer.ApplyArtistImage(ctx, imageReq)

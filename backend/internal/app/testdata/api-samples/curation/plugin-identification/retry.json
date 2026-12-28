@@ -119,7 +119,7 @@
         "completed_items_per_second": 0.0033333333333333335,
         "eta_seconds": 305,
         "id": "plugin_release",
-        "pause_reason": "source_unavailable",
+        "pause_reason": "rate_limited",
         "ready": 0,
         "remaining": 1,
         "retry_at": "2026-01-01T00:00:01Z",
