@@ -170,7 +170,9 @@ func (f *mergedFixture) requireSettled(t *testing.T, want map[string]mergedAlbum
 
 func (f *mergedFixture) requireNotPaused(t *testing.T) {
 	t.Helper()
-	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_work_states WHERE status IN ('try_later','query_error')`)
+	// 假来源不提供封面和歌词，那两项会一直等来源恢复，与合并无关。
+	b3RequireCount(t, f.application, 0, `SELECT count(*) FROM curation_work_states WHERE status IN ('try_later','query_error')
+ AND (subject='release' OR result->'retry'->>'source'='musicbrainz')`)
 	var progress struct {
 		Queues []struct {
 			ID, State string
