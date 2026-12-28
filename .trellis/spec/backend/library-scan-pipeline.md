@@ -40,10 +40,11 @@
 | 文件夹封面源文件不安全、为空、超限、格式无效或读不了 | `artwork_unreadable` | 不计、不保住，保留旧封面关系 | 完整 |
 | 根不可用或根本身读不了 | `root_unavailable` | 不计 | 不完整 |
 | 空根保护触发 | `root_empty` | 不计 | 不完整 |
-| 暂存读写清理、规划、候选保存、受管封面存储/绑定/旧 key 清理、数据库或指纹失败 | 原分类 | 不计 | 不完整 |
+| 单条观察暂存被拒（类别同下文候选保存） | `staging_write_failure` | 1，file；CUE 为 cue_sheet 并撤回本轮已暂存的分轨 | 完整 |
+| 其余暂存读写、清理、规划、候选保存、受管封面存储/绑定/旧 key 清理、数据库或指纹失败 | 原分类 | 不计 | 不完整 |
 | 取消、进程重启 | 原合同 | 原合同 | 不做 missing |
 
-扫描不完整时仍不做缺失对账、不发布目录签名，首次监听基线仍须整次成功。仅在所有失败都能限定到以下范围时，允许其他发行按[稳定确认规则](./curation-contracts.md#42-队列取项稳定确认和中断恢复)使用本轮观察。
+扫描不完整时仍不做缺失对账、不发布目录签名，首次监听基线仍须整次成功。仅在所有失败都能限定到以下范围时（终态 `error_message` 记 `scan_partial`），允许其他发行按[稳定确认规则](./curation-contracts.md#42-队列取项稳定确认和中断恢复)使用本轮观察。
 
 - 单文件指纹读取失败，或整理范围超过 10,000 条、暂存载荷无法解码。后两种情况由 `ingest.ErrInvalidStagedScope` 标识，规划和保存阶段均与数据库查询失败分开。
 - 单候选保存或封面处理失败，且没有连接、取消或超时错误。带 SQLSTATE 的错误只允许 21、22、23、P0 类。复查大小时只比较已有观察记录的 CUE sheet。排除失败候选时按根和相对路径记录音频及 CUE sheet，即使 sheet 没有大小记录或封面失败时源数据已提交，也要排除这些文件。
@@ -136,7 +137,7 @@
 - `NewOrdered[T](ctx, workers, window, apply)` 要求正数并发与窗口；`Submit(func(context.Context) T)` / `Ready(T)` 排队并应用已就绪头部；`Flush()` 应用当前队列但保留 worker，`Drain()` 应用后关闭，`Close()` 取消并等待、不应用。调用端串行使用；apply 首错停止流水线，取消丢弃未应用结果，等待已启动解析返回，不捕获 panic、不重试。解析器不接收 context，关闭等待当前文件读取结束；单文件内存有界不等于读取耗时有界。
 - worker 不读共享的写回基线 map：`prepareAudio` 在缓存查询前把该文件的基线按值复制进 `scanAudio.writebackBase`，worker 的写入静默期判定只读这份副本；`recognizeWriteback` 删除基线仍只在 apply 中进行。
 - 缓存查询仍在持锁的遍历 goroutine；后续条目引用尚在途的同一规范父音频路径时，先 `Flush()` 应用早先的缓存写入再查缓存，不能以 worker 完成快慢决定命中。缓存成功、失败与 full 模式沿用④，不引入根级结果缓存。
-- `parser.ParseCueSheet(path, containmentRoot ...string) (CueDocument,error)` 只读 sheet、校验引用；每张 sheet 的唯一父音频先查缓存，未命中项在一个任务内读取。应用阶段调用 `ResolveCueDurations(document CueDocument, duration CueDurationReader) (CueDocument,error)` 一次，按原 FILE 标识完成区间、诊断和元数据；既有同步 `ParseCueDocument` 依次调用这两阶段，返回值不保留临时 FILE 标识。CUE 父事实仍受单 sheet 的 FILE 上限约束，不能把每槽位理解为固定只有一张封面。
+- `parser.ParseCueSheet(path, containmentRoot ...string) (CueDocument,error)` 只读 sheet、校验引用；每张 sheet 的唯一父音频先查缓存，未命中项在一个任务内读取。应用阶段调用 `ResolveCueDurations(document CueDocument, duration CueDurationReader) CueDocument` 一次，按原 FILE 标识完成区间、诊断和元数据；既有同步 `ParseCueDocument` 依次调用这两阶段，返回值不保留临时 FILE 标识。CUE 父事实仍受单 sheet 的 FILE 上限约束，不能把每槽位理解为固定只有一张封面。
 - `PlanOptions.Concurrency int` 小于等于零按 1；`resolveFingerprints` 每页最多 100 个路径，用 `workpool.Map(ctx, workers, items, fn)` 并行只读，再按输入路径顺序写回与记 `fingerprint_failure`。Fingerprinter（包括测试桩）必须允许并发调用。SQL 仍用同一 holder、原 `WithoutCancel` 合同；不增加写入者或并行根。
 - OGG/Opus 标签入口逐页逐段读取，只保留固定页头/段缓冲和当前最多 16 MiB 的包，音频包即时入哈希；独立 `oggFingerprint` 同样流式，不能按文件大小分配。标签、音频字节哈希、静态输入格式错误顺序保持；原 `DurationSeconds=0` 保持，不新增 granule 时长语义。流式读取不保证复现“前段格式错误与后段 I/O 错误并存”时整文件预读的底层错误优先级，读取失败仍失败。
 - 内存估算只针对普通音频和少量 FILE 的常见 CUE，不是全局硬上限。重复 OGG 注释包仍可累积元数据，极多 FILE 的 CUE 仍聚合父事实；2026-11-08 用户裁决为“已知局限，接受”，保留旧接受范围，不新增累计预算、不截断、不改变 CUE 聚合。

@@ -36,7 +36,7 @@ func assertRequeryFinished(t *testing.T, f *editionReviewFixture) {
 	}
 	f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
 		AND NOT needs_work AND NOT result ? 'full_requery'`, f.releaseID)
-	assertRequeryRemaining(t, f.pendingRefreshFixture, nil, 0)
+	assertNoRequeryMarks(t, f.pendingRefreshFixture)
 }
 
 func runLinkedRequery(t *testing.T, f *editionReviewFixture) {
@@ -161,7 +161,7 @@ func testRequeryFailure(t *testing.T) {
 	}
 	f.count(t, 1, `SELECT count(*) FROM curation_work_states WHERE subject='release' AND target_id=$1
 		AND result->'retry'->>'reason'='invalid_response' AND manual_requested_at=redo_requested_at`, f.releaseID)
-	assertRequeryRemaining(t, f.pendingRefreshFixture, &stamp, 1)
+	assertRequeryRemaining(t, f.pendingRefreshFixture, stamp, 1)
 	_, found, err := f.worker.nextQueueItem(t.Context(), "release")
 	requirePendingRefreshOK(t, err)
 	if found {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -114,18 +115,12 @@ func (w *Writer) RequeryAll(ctx context.Context, actor, key string) (int, error)
 	})
 }
 
-// RequeryRemaining 按重做请求时间统计尚未完成的可整理发行及插件工作。
+// RequeryRemaining 按重做请求时间统计尚未完成的可整理发行及插件工作。未确认、也不会自己确认的发行不计入，
+// 标记保留，之后由日常队列处理。
 func RequeryRemaining(ctx context.Context, q operations.Queryer, stamp *time.Time) (int, error) {
-	const countSQL = `SELECT count(*) FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
- WHERE s.subject IN ('release','plugin_release') AND `
-	var row *sql.Row
-	if stamp == nil {
-		row = q.QueryRowContext(ctx, countSQL+"s.redo_requested_at IS NOT NULL")
-	} else {
-		row = q.QueryRowContext(ctx, countSQL+"s.redo_requested_at=$1", stamp)
-	}
 	var count int
-	err := row.Scan(&count)
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM curation_work_states s JOIN curation_eligible_releases e ON e.id=s.target_id
+ WHERE s.subject IN ('release','plugin_release') AND s.redo_requested_at=$1 AND NOT `+ingest.ConfirmationStalledSQL("s.target_id", "$1"), stamp).Scan(&count)
 	return count, err
 }
 

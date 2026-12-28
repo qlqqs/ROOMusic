@@ -396,6 +396,77 @@ func queueSchedulerCreditVerification(t *testing.T, f *schedulerFixture) (id, ar
 	return id, local.ArtistID, externalArtist
 }
 
+// 管理员撤销过“同一艺人”后，这位艺人的下一张专辑不再按曲目建核对项，也不发模型请求。
+func TestPostgreSQLUndoneArtistMatchCreatesNoVerification(t *testing.T) {
+	const tracks = 10
+	for _, undone := range []bool{false, true} {
+		name := "没有撤销过时照常建项"
+		if undone {
+			name = "撤销过同一对应"
+		}
+		t.Run(name, func(t *testing.T) {
+			f := newSchedulerFixture(t)
+			ctx, app := t.Context(), f.application
+			f.configure(t, &f.admin)
+			artist := programString(t, app, `SELECT artist FROM releases WHERE id=$1`, f.a)
+			second, _ := insertGroupedRelease(t, app, f.rootID, groupedRelease{title: "第二张专辑", artist: artist, tracks: slices.Repeat([]string{"present"}, tracks)})
+			item, artistID, external := queueSchedulerCreditVerification(t, f)
+			f.next(t, false).answerItems(t, curation.VerificationInput{ItemID: item, Verdict: "same", Reason: "核对发行同位署名"})
+			modelWaitResolution(t, f, item, "model_verified")
+			f.pause(t)
+			if undone {
+				f.undo(t, programString(t, app, `SELECT decision_operation_id FROM curation_pending_items WHERE id=$1`, item))
+				b3RequireCount(t, app, 1, `SELECT count(*) FROM curation_suppressions WHERE target_type='artist' AND target_id=$1 AND subject='external_link'`, artistID)
+			} else {
+				mustExec(t, app, `DELETE FROM external_links WHERE object_type='artist' AND object_id=$1`, artistID)
+			}
+
+			// 第二张专辑已对应，每首曲目的同位署名都是同一个外部艺人。
+			externalRelease := uuid.New()
+			curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(second, "", curationCLink("release", second, externalRelease)))
+			evidence, err := catalog.LoadCurationEvidence(ctx, app.database, []string{second}, f.writer.ArtworkExists)
+			requireCurationOK(t, err)
+			digest := program.IdentityDigest(evidence[second])
+			requireCurationOK(t, curation.SaveWorkState(ctx, app.database, curation.WorkState{
+				Subject: "release", TargetID: second, Status: "matched", RuleVersion: program.StoredRuleVersion,
+				InputDigest: program.ReleaseDigest(evidence[second]), IdentityDigest: digest,
+			}))
+			var proposals []curation.ArtistCreditProposal
+			for _, track := range evidence[second].Tracks {
+				proposals = append(proposals, curation.ArtistCreditProposal{
+					Local:    curation.ProposalLocalCredit{ArtistID: artistID, Role: "track_artist", TrackID: track.ID, Position: 1, Name: artist},
+					External: curation.ProposalExternalCredit{Provider: "musicbrainz", ArtistID: external, CreditName: "曲库艺人的外部署名"},
+					Basis:    curation.ProposalCreditBasis{Level: "release", ExternalID: externalRelease, Rule: "合成发行结构"},
+				})
+			}
+			tx, err := app.database.BeginTx(ctx, nil)
+			requireCurationOK(t, err)
+			defer tx.Rollback()
+			requireCurationOK(t, curation.SaveArtistCreditProposals(ctx, tx, second, digest, proposals))
+			requireCurationOK(t, tx.Commit())
+			requireCurationOK(t, f.writer.MaterializeVerificationItems(ctx))
+			want := tracks
+			if undone {
+				want = 0
+			}
+			b3RequireCount(t, app, want, `SELECT count(*) FROM curation_pending_items WHERE target_id=$1 AND kind='verify_artist_credit'`, second)
+			if !undone {
+				return
+			}
+			_, err = f.writer.SetPaused(ctx, f.admin.id, false)
+			requireCurationOK(t, err)
+			select {
+			case q := <-f.requests:
+				t.Fatalf("撤销过的对应又送给模型：%s", q.wire)
+			case <-time.After(time.Second):
+			}
+			if p := f.progress(t); p.PauseKind != nil {
+				t.Fatalf("模型被暂停为 %q", *p.PauseKind)
+			}
+		})
+	}
+}
+
 func TestPostgreSQLArtistWebSearchNoResultDoesNotRestart(t *testing.T) {
 	f := newArtistWebSearchFixture(t, "", true, false, nil)
 	f.configureMock(t)

@@ -3,7 +3,7 @@
   "name": "review1228-finish",
   "title": "写入收尾与合同",
   "description": "旧曲目清掉后仍能撤销对应，改正艺人时撤下旧的 Wikidata，过时合同改正",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

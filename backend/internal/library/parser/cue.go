@@ -87,7 +87,7 @@ func ParseCueDocument(path string, duration CueDurationReader, containmentRoot .
 	if err != nil {
 		return CueDocument{}, err
 	}
-	return ResolveCueDurations(document, duration)
+	return ResolveCueDurations(document, duration), nil
 }
 
 // 当不同解码确实给出不同文件名时，才用根内可解析的整套引用裁决。
@@ -213,12 +213,13 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 		if len(tokens) == 0 {
 			continue
 		}
+		key := strings.ToUpper(tokens[0])
 		for _, token := range tokens {
-			if len(token) > maxCueTokenBytes {
+			// 过长的署名由 AppendArtistTagEvidence 截断，不让整张 sheet 读不了。
+			if len(token) > maxCueTokenBytes && key != "PERFORMER" {
 				return CueDocument{}, fmt.Errorf("CUE line %d contains an overlong value", lineNumber+1)
 			}
 		}
-		key := strings.ToUpper(tokens[0])
 		switch key {
 		case "FILE":
 			if len(tokens) < 3 || !supportedCueFileType(tokens[2]) {
@@ -280,15 +281,13 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 			// 在展示修剪之前保留解码原文；不能用 cueValue 静默截断。
 			value := strings.Join(tokens[1:], " ")
 			if currentTrack != nil {
-				if err := appendArtistEvidence(&currentTrack.ArtistTagEvidence, "track_artist", "PERFORMER", value, "cue_track"); err != nil {
-					return CueDocument{}, err
-				}
+				currentTrack.ArtistTagEvidence = metadata.AppendArtistTagEvidence(currentTrack.ArtistTagEvidence,
+					metadata.ArtistTagEvidence{Role: "track_artist", TagKey: "PERFORMER", RawValue: value, SourceKind: "cue_track"})
 				currentTrack.Artist = artistEvidenceDisplay(currentTrack.ArtistTagEvidence, "track_artist")
 				currentTrack.PerformerPresent = true
 			} else {
-				if err := appendArtistEvidence(&document.ArtistTagEvidence, "album_artist", "PERFORMER", value, "cue_sheet"); err != nil {
-					return CueDocument{}, err
-				}
+				document.ArtistTagEvidence = metadata.AppendArtistTagEvidence(document.ArtistTagEvidence,
+					metadata.ArtistTagEvidence{Role: "album_artist", TagKey: "PERFORMER", RawValue: value, SourceKind: "cue_sheet"})
 				document.Artist = strings.TrimSpace(value)
 			}
 		case "REM":
@@ -344,10 +343,7 @@ func ParseCueSheet(path string, containmentRoot ...string) (CueDocument, error) 
 }
 
 // ResolveCueDurations 用已取得的父音频时长完成区间、诊断与 sheet 元数据；只调用一次。
-func ResolveCueDurations(document CueDocument, duration CueDurationReader) (CueDocument, error) {
-	if duration == nil {
-		return CueDocument{}, errors.New("CUE duration reader is required")
-	}
+func ResolveCueDurations(document CueDocument, duration CueDurationReader) CueDocument {
 	for fileIndex := range document.Files {
 		fileRef := &document.Files[fileIndex]
 		if setCueTrackRanges(document.Tracks, document.trackFileIDs, fileIndex+1, cueDurationFrames(fileRef, duration)) {
@@ -360,9 +356,6 @@ func ResolveCueDurations(document CueDocument, duration CueDurationReader) (CueD
 		document.Tracks[index].Genre = document.Genre
 		document.Tracks[index].Date = document.Date
 		document.Tracks[index].Catalog = document.Catalog
-		if len(document.ArtistTagEvidence)+len(document.Tracks[index].ArtistTagEvidence) > metadata.MaxArtistTagEvidenceItems {
-			return CueDocument{}, errors.New("artist tag evidence exceeds item limit")
-		}
 		if document.Tracks[index].Artist == "" {
 			document.Tracks[index].Artist = artistEvidenceDisplay(document.ArtistTagEvidence, "album_artist")
 		}
@@ -372,7 +365,7 @@ func ResolveCueDurations(document CueDocument, duration CueDurationReader) (CueD
 	}
 	document.Diagnostics = document.referenceIssues.summary()
 	document.trackFileIDs = nil
-	return document, nil
+	return document
 }
 
 func cueTokens(line string) ([]string, error) {

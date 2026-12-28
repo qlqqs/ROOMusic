@@ -8,11 +8,25 @@ import (
 
 const confirmationWindow = `interval '60 seconds'`
 
-const confirmationDue = `NOT r.curation_confirmed AND r.curation_changed_at<=now()-` + confirmationWindow + `
-	AND (r.curation_attempted_change_at IS DISTINCT FROM r.curation_changed_at OR r.curation_retry_at<=now())
-	AND EXISTS (SELECT FROM curation_scan_files f WHERE f.release_id=r.id)
+// 确认扫描能读到成员：有扫描文件，所在根目录都启用。
+const confirmationScannable = `EXISTS (SELECT FROM curation_scan_files f WHERE f.release_id=r.id)
 	AND NOT EXISTS (SELECT FROM curation_scan_files f JOIN library_roots l ON l.id=f.root_id
 	   WHERE f.release_id=r.id AND l.status<>'active')`
+
+// 当前变化窗口还没有领取过确认扫描。
+const confirmationUntried = `r.curation_attempted_change_at IS DISTINCT FROM r.curation_changed_at`
+
+const confirmationDue = `NOT r.curation_confirmed AND r.curation_changed_at<=now()-` + confirmationWindow + `
+	AND (` + confirmationUntried + ` OR r.curation_retry_at<=now()) AND ` + confirmationScannable
+
+// ConfirmationStalledSQL 返回“发行 releaseID 未确认，而且不会自己得到确认”的 SQL 条件，since 为调用方步骤开始的时间。
+// 还会自己确认的：确认扫描能读到成员；当前窗口还没试过，或只试过一次、已约好重试；最后变化不晚于 since。
+// 其余在等外部变化：内容全零的文件、根目录停用、反复保存失败、步骤开始之后又有文件变动。
+func ConfirmationStalledSQL(releaseID, since string) string {
+	return `EXISTS (SELECT FROM releases r WHERE r.id=` + releaseID + ` AND NOT r.curation_confirmed AND NOT (` + confirmationScannable + `
+	AND (` + confirmationUntried + ` OR r.curation_confirm_failures<=1 AND r.curation_retry_at IS NOT NULL)
+	AND coalesce(r.curation_changed_at<=` + since + `,false)))`
+}
 
 // 扫描中发现成员变化时立即撤销展示发行的确认；已有的等待窗口由终态成员签名维护。
 func invalidateMemberConfirmation(ctx context.Context, tx *sql.Tx, releaseID string) error {

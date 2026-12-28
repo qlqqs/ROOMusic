@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io/fs"
+	"math"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -170,6 +171,51 @@ func TestScanReadTagForms(t *testing.T) {
 					t.Errorf("%v 的总数 = %+v，期望 %d/%d", attached, tags, wantTrack, wantDisc)
 				}
 				slices.Reverse(attached)
+			}
+		}
+	})
+	t.Run("numbers_out_of_int32", func(t *testing.T) {
+		for _, tc := range []struct {
+			name                               string
+			tags                               []string
+			track, disc, trackTotal, discTotal int
+			trackInferred, discInferred        bool
+		}{
+			{name: "上限内照常", tags: []string{"TRACKNUMBER=2147483647/2147483647", "DISCNUMBER=2147483647/2147483647"},
+				track: math.MaxInt32, disc: math.MaxInt32, trackTotal: math.MaxInt32, discTotal: math.MaxInt32},
+			{name: "曲号碟号超出一", tags: []string{"TRACKNUMBER=2147483648", "DISCNUMBER=2147483648"},
+				track: 1, disc: 1, trackInferred: true, discInferred: true},
+			{name: "超出六十四位", tags: []string{"TRACKNUMBER=99999999999999999999", "DISCNUMBER=99999999999999999999"},
+				track: 1, disc: 1, trackInferred: true, discInferred: true},
+			{name: "斜线后的总数", tags: []string{"TRACKNUMBER=1/99999999999", "DISCNUMBER=2/99999999999"}, track: 1, disc: 2},
+			{name: "单独的总数", tags: []string{"TRACKNUMBER=3", "DISCNUMBER=2", "TRACKTOTAL=99999999999", "DISCTOTAL=99999999999"}, track: 3, disc: 2},
+			{name: "规范键超限时取分母", tags: []string{"TRACKNUMBER=3/12", "TRACKTOTAL=99999999999", "DISCNUMBER=1/2", "DISCTOTAL=99999999999"},
+				track: 3, disc: 1, trackTotal: 12, discTotal: 2},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got := scanReadVorbis(t, tc.tags...)
+				var tags metadata.ScanTags
+				if got.ScanTags != nil {
+					tags = *got.ScanTags
+				}
+				if got.TrackNumber != tc.track || got.DiscNumber != tc.disc || tags.TrackTotal != tc.trackTotal || tags.DiscTotal != tc.discTotal {
+					t.Errorf("曲号/总曲数 %d/%d、碟号/总碟数 %d/%d，期望 %d/%d、%d/%d", got.TrackNumber, tags.TrackTotal, got.DiscNumber, tags.DiscTotal,
+						tc.track, tc.trackTotal, tc.disc, tc.discTotal)
+				}
+				if got.InferredFields["track_number"] != tc.trackInferred || got.InferredFields["disc_number"] != tc.discInferred {
+					t.Errorf("推断字段 %v，期望曲号 %t、碟号 %t", got.InferredFields, tc.trackInferred, tc.discInferred)
+				}
+				if got.NumbersOutOfRange() {
+					t.Error("新解析的观察仍有超范围数字")
+				}
+			})
+		}
+		for _, stored := range []AudioObservation{
+			{TrackNumber: math.MaxInt32 + 1}, {DiscNumber: 99999999999}, {TrackNumber: -99999999999},
+			{ScanTags: &metadata.ScanTags{TrackTotal: 99999999999}}, {ScanTags: &metadata.ScanTags{DiscTotal: math.MaxInt32 + 1}},
+		} {
+			if !stored.NumbersOutOfRange() {
+				t.Errorf("旧缓存 %d/%d、%+v 应算超范围", stored.TrackNumber, stored.DiscNumber, stored.ScanTags)
 			}
 		}
 	})

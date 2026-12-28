@@ -65,6 +65,13 @@ func HoldIncompleteDirectories(ctx context.Context, db Execer, scanID, rootID st
 	return err
 }
 
+// DiscardStagedSheet 撤回这张 sheet 本轮已暂存的虚拟轨；sheet 由调用方另行保住。
+func DiscardStagedSheet(ctx context.Context, db Execer, scanID, rootID, sheet string) error {
+	_, err := db.ExecContext(ctx, `DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2
+ AND observation->>'cue_sheet_path'=$3`, scanID, rootID, sheet)
+	return err
+}
+
 // RootHasPresentTracks 为扫描空根保护查询既有来源。
 func RootHasPresentTracks(ctx context.Context, db queryer, rootID string) (bool, error) {
 	var present bool

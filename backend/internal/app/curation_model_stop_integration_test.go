@@ -202,6 +202,41 @@ func TestPostgreSQLCurationModelProviderCooldownResetsAfterSuccess(t *testing.T)
 	resumed.complete(t)
 }
 
+// 名字核对要查 MusicBrainz。来源停用期间积压再多也不发请求、不暂停模型，重新启用后接着处理。
+func TestPostgreSQLCurationModelNamesWaitForDisabledSource(t *testing.T) {
+	f := newSchedulerFixture(t)
+	f.configure(t, &f.admin)
+	f.enable(t)
+	f.pause(t)
+	for i := range 10 {
+		release, _ := insertGroupedRelease(t, f.application, f.rootID, groupedRelease{title: fmt.Sprintf("合成专辑 %d", i), artist: "合成艺人", tracks: []string{"present"}})
+		curationCApplyLinks(t, f.curationFixture, curationCLinkRequest(release, "", curationCLink("release", release, f.remote.ID)))
+		f.verification(t, release)
+	}
+	f.update(t, http.MethodPut, curationBase+"/sources/musicbrainz", map[string]any{"enabled": false})
+	_, err := f.writer.SetPaused(t.Context(), f.admin.id, false)
+	requireCurationOK(t, err)
+	select {
+	case q := <-f.requests:
+		t.Fatalf("来源停用期间送出名字核对：%s", q.wire)
+	case <-time.After(time.Second):
+	}
+	if p := f.progress(t); p.PauseKind != nil || p.Running != 0 {
+		t.Fatalf("来源停用期间模型应空闲且没有暂停，实际 %+v", p)
+	}
+	b3RequireCount(t, f.application, 10, `SELECT count(*) FROM curation_pending_items WHERE kind='verify_name' AND status='waiting_model' AND attempts=0`)
+
+	f.update(t, http.MethodPut, curationBase+"/sources/musicbrainz", map[string]any{"enabled": true})
+	q := f.next(t, false)
+	items, _, err := metricsPendingItems(curationRulePrompt(t, q))
+	requireCurationOK(t, err)
+	if len(items) == 0 || items[0].Kind != "verify_name" {
+		t.Fatalf("重新启用后应送出名字核对，实际 %+v", items)
+	}
+	f.pause(t)
+	q.complete(t)
+}
+
 func TestPostgreSQLCurationModelProviderRetryAfterBeyondBudget(t *testing.T) {
 	f := newSchedulerFixture(t)
 	f.configure(t, &f.admin)

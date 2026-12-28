@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -99,12 +100,14 @@ func TestPostgreSQLVerificationSupersededAlreadyLinked(t *testing.T) {
 }
 
 func TestPostgreSQLVerificationSupersededStale(t *testing.T) {
-	for _, reason := range []string{"其他对应", "艺人重定向", "提案失效", "历史未定"} {
+	for _, reason := range []string{"其他对应", "艺人重定向", "提案失效", "历史未定", "撤销过同一对应"} {
 		t.Run(reason, func(t *testing.T) {
 			f := newArtistProgram(t)
-			item, artist, _ := claimedArtistCredit(t, f)
+			item, artist, mbid := claimedArtistCredit(t, f)
 			shelveArtistCredit(t, f, item.ID)
 			switch reason {
+			case "撤销过同一对应":
+				modelSuppressLink(t, f, "artist", artist, mbid)
 			case "艺人重定向":
 				mustExec(t, f.application, `INSERT INTO artist_overrides(artist_id,redirect_artist_id) VALUES($1,$2)`, artist, otherCreditArtist(t, f))
 			case "提案失效":
@@ -179,48 +182,60 @@ func TestPostgreSQLVerificationSupersededHTTP(t *testing.T) {
 }
 
 func TestPostgreSQLVerificationSupersededModel(t *testing.T) {
-	for _, stage := range []string{"预检前", "预检后写入前", "其他对应"} {
+	for _, stage := range []string{"预检前", "预检后写入前", "其他对应", "写入前撤销过"} {
 		t.Run(stage, func(t *testing.T) {
 			f := newArtistProgram(t)
 			item, artist, mbid := claimedArtistCredit(t, f)
 			other := otherCreditArtist(t, f)
 			linkCreditArtist(t, f, other, mbid)
 			want, attempts := "already_linked", item.Attempts+1
+			beforeWrite := func() { linkCreditArtist(t, f, artist, mbid) }
 			switch stage {
 			case "预检前":
 				linkCreditArtist(t, f, artist, mbid)
 			case "其他对应":
 				linkCreditArtist(t, f, artist, uuid.New())
 				want, attempts = "stale", item.Attempts
+			case "写入前撤销过":
+				want, attempts = "stale", item.Attempts
+				beforeWrite = func() { modelSuppressLink(t, f, "artist", artist, mbid) }
 			}
-			ctx := curation.WithModelConfig(t.Context(), "synthetic")
-			ctx = curation.WithModelRun(ctx, &curation.ModelRun{
-				ConversationID: item.ConversationID, Model: "synthetic", ActorID: f.admin.id, PendingItemID: item.ID,
-				Batch: func(context.Context) (string, error) {
-					// 预检通过后才申请批次，在此模拟其他操作抢先建立对应。
-					linkCreditArtist(t, f, artist, mbid)
-					return f.batch(t, "model"), nil
-				},
-			})
-			caller := tool.Caller{Source: tool.SourceCuration, ConversationID: item.ConversationID,
-				User: identity.User{ID: f.admin.id, Role: "admin"}, IdempotencyKey: uuid.New()}
-			input := modelToolInput(t, map[string]any{"item_id": item.ID, "verdict": "same", "reason": "合成异名"})
-			matcher := program.NewModelMatcher(f.application.database, f.writer, f.gate)
-			for _, def := range stewardtools.StewardTools(f.writer, matcher) {
-				if def.Name != "submit_verification" {
-					continue
-				}
-				result, err := def.Handler(ctx, caller, input)
-				requireCurationOK(t, err)
-				requireExternalJSON(t, result, map[string]string{"status": want})
-				requireCreditClosed(t, f, item.ID, want)
-				f.assertCount(t, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND attempts=$2`, item.ID, attempts)
-				if want == "already_linked" {
-					requireCreditMerge(t, f, artist, other)
-				}
-				return
+			// 预检通过后才申请批次，在此模拟其他操作抢先建立或撤销对应。
+			result := submitModelVerification(t, f, item, "same", beforeWrite)
+			requireExternalJSON(t, result, map[string]string{"status": want})
+			requireCreditClosed(t, f, item.ID, want)
+			f.assertCount(t, 1, `SELECT count(*) FROM curation_pending_items WHERE id=$1 AND attempts=$2`, item.ID, attempts)
+			if want == "already_linked" {
+				requireCreditMerge(t, f, artist, other)
 			}
-			t.Fatal("未注册 submit_verification 工具")
 		})
 	}
+}
+
+// submitModelVerification 以后台模型的身份提交一项已领取的核对；beforeWrite 在预检之后、写入之前执行。
+func submitModelVerification(t *testing.T, f *programFixture, item curation.PendingItem, verdict string, beforeWrite func()) json.RawMessage {
+	t.Helper()
+	ctx := curation.WithModelConfig(t.Context(), "synthetic")
+	ctx = curation.WithModelRun(ctx, &curation.ModelRun{
+		ConversationID: item.ConversationID, Model: "synthetic", ActorID: f.admin.id, PendingItemID: item.ID,
+		Batch: func(context.Context) (string, error) {
+			if beforeWrite != nil {
+				beforeWrite()
+			}
+			return f.batch(t, "model"), nil
+		},
+	})
+	caller := tool.Caller{Source: tool.SourceCuration, ConversationID: item.ConversationID,
+		User: identity.User{ID: f.admin.id, Role: "admin"}, IdempotencyKey: uuid.New()}
+	input := modelToolInput(t, map[string]any{"item_id": item.ID, "verdict": verdict, "reason": "合成异名"})
+	matcher := program.NewModelMatcher(f.application.database, f.writer, f.gate)
+	for _, def := range stewardtools.StewardTools(f.writer, matcher) {
+		if def.Name == "submit_verification" {
+			result, err := def.Handler(ctx, caller, input)
+			requireCurationOK(t, err)
+			return result
+		}
+	}
+	t.Fatal("未注册 submit_verification 工具")
+	return nil
 }

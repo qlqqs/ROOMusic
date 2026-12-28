@@ -3,7 +3,7 @@
   "name": "review1228-queue",
   "title": "调度：出错只影响它自己",
   "description": "一张专辑、一个来源或一项插件数据出错时，其余项照常往下走，来源恢复前不空转",
-  "status": "planning",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,

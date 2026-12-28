@@ -117,7 +117,7 @@ func fillSeeds(ctx context.Context, tx *sql.Tx, ids []string) ([]fillSample, err
  LEFT JOIN release_grouping_evidence g ON g.release_id=r.id
  JOIN LATERAL (SELECT count(*) n,count(DISTINCT m.position)>1 multidisc,
  bool_or(lower(t.relative_path) LIKE '%.m4a') m4a,bool_or(nullif(t.cue_sheet_path,'') IS NOT NULL) cue,
- coalesce(max((t.scan_tags->>'track_total')::int)>count(*),false) partial,
+ coalesce(max((t.scan_tags->>'track_total')::numeric)>count(*),false) partial,
  count(DISTINCT t.artist)>1 AND EXISTS(SELECT FROM release_field_decisions d WHERE d.release_id=r.id AND d.selected_source='compilation') compilation
  FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=r.id AND t.source_status='present') a ON true
  WHERE ($1::uuid[] IS NULL OR r.id=ANY($1)) ORDER BY r.id`, ids)

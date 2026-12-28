@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
@@ -37,6 +38,72 @@ func priorArtistLink(links []artistLinkRow, source string) *artistLinkRow {
 		}
 	}
 	return nil
+}
+
+// withdrawnArtistLinks 返回本次更正撤下而没有换上新编号的对应。
+func withdrawnArtistLinks(before, after artistLinkState) []artistLinkRow {
+	var withdrawn []artistLinkRow
+	for _, l := range before.Links {
+		if priorArtistLink(after.Links, l.Source) == nil {
+			withdrawn = append(withdrawn, l)
+		}
+	}
+	return withdrawn
+}
+
+// 撤下的对应若已有后来填写的编号，保留后填的：从前态去掉这条对应和以它为依据的图片、简介，不再恢复。
+func dropRefilledLinks(ctx context.Context, q operations.Queryer, checks []artistLinkRevertCheck) error {
+	var artists []string
+	for _, c := range checks {
+		if len(withdrawnArtistLinks(c.Before, c.After)) > 0 {
+			artists = append(artists, c.TargetID)
+		}
+	}
+	if len(artists) == 0 {
+		return nil
+	}
+	links, err := LinksOf(ctx, q, "artist", artists)
+	if err != nil {
+		return err
+	}
+	type slot struct{ artist, source string }
+	filled := make(map[slot]bool, len(links))
+	for _, l := range links {
+		filled[slot{l.ObjectID, l.Source}] = true
+	}
+	for i := range checks {
+		c := &checks[i]
+		for _, old := range withdrawnArtistLinks(c.Before, c.After) {
+			if !filled[slot{c.TargetID, old.Source}] {
+				continue
+			}
+			c.Before.Links = slices.DeleteFunc(c.Before.Links, func(l artistLinkRow) bool { return l.Source == old.Source })
+			if c.Before.Images, err = dropMediaBasedOn(c.Before.Images, old); err != nil {
+				return err
+			}
+			if c.Before.Bios, err = dropMediaBasedOn(c.Before.Bios, old); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func dropMediaBasedOn(rows []json.RawMessage, link artistLinkRow) ([]json.RawMessage, error) {
+	var kept []json.RawMessage
+	for _, row := range rows {
+		var basis struct {
+			Source string `json:"basis_source"`
+			ID     string `json:"basis_id"`
+		}
+		if err := json.Unmarshal(row, &basis); err != nil {
+			return nil, err
+		}
+		if basis.Source != link.Source || basis.ID != link.ExternalID {
+			kept = append(kept, row)
+		}
+	}
+	return kept, nil
 }
 
 func restoreArtistMedia(ctx context.Context, tx *sql.Tx, id, table string, rows []json.RawMessage) error {
@@ -156,6 +223,17 @@ func lockArtistLinkRestoreOperations(ctx context.Context, tx *sql.Tx, before jso
 
 const artistLinkWriterActive = `NOT EXISTS (SELECT FROM operations WHERE reverts_operation_id=l.operation_id)`
 
+// 整行写回，编号和写入操作不变，原来那次对应仍可继续撤销。
+func restoreArtistLink(ctx context.Context, tx *sql.Tx, old artistLinkRow) error {
+	raw, err := json.Marshal(old)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO external_links SELECT l.* FROM jsonb_populate_record(NULL::external_links,$1::jsonb) l
+		WHERE `+artistLinkWriterActive, raw)
+	return err
+}
+
 func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r operations.Record) (operations.Outcome, error) {
 	before, after, err := artistLinkStates(r)
 	if err != nil {
@@ -168,7 +246,12 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 	if err != nil {
 		return operations.Outcome{}, err
 	}
-	conflicts, err := artistLinkRevertConflicts(ctx, tx, []artistLinkRevertCheck{{r.ID, r.TargetID, id, before, after}})
+	checks := []artistLinkRevertCheck{{r.ID, r.TargetID, id, before, after}}
+	if err := dropRefilledLinks(ctx, tx, checks); err != nil {
+		return operations.Outcome{}, err
+	}
+	before = checks[0].Before
+	conflicts, err := artistLinkRevertConflicts(ctx, tx, checks)
 	if err != nil {
 		return operations.Outcome{}, err
 	}
@@ -203,12 +286,7 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 			return operations.Outcome{}, err
 		}
 		if old := priorArtistLink(before.Links, next.Source); removed && old != nil {
-			raw, err := json.Marshal(old)
-			if err != nil {
-				return operations.Outcome{}, err
-			}
-			if _, err = tx.ExecContext(ctx, `INSERT INTO external_links SELECT l.* FROM jsonb_populate_record(NULL::external_links,$1::jsonb) l
-				WHERE `+artistLinkWriterActive, raw); err != nil {
+			if err := restoreArtistLink(ctx, tx, *old); err != nil {
 				return operations.Outcome{}, err
 			}
 		}
@@ -216,6 +294,11 @@ func (artistLinkKind) Revert(ctx context.Context, tx *sql.Tx, op string, r opera
 			if err := SuppressExternalLink(ctx, tx, "artist", r.TargetID, next.Source, next.ExternalID, op, operations.ActorID(ctx)); err != nil {
 				return operations.Outcome{}, err
 			}
+		}
+	}
+	for _, old := range withdrawnArtistLinks(before, after) {
+		if err := restoreArtistLink(ctx, tx, old); err != nil {
+			return operations.Outcome{}, err
 		}
 	}
 	// 人工对应占用期间，原来的自动署名或发行对应可能已经撤销。
@@ -253,6 +336,19 @@ func (artistLinkKind) PreviewRevert(ctx context.Context, q operations.Queryer, r
 	if err != nil {
 		return nil, err
 	}
+	checks := []artistLinkRevertCheck{{OperationID: r.ID, TargetID: r.TargetID, Before: before, After: after}}
+	if err := dropRefilledLinks(ctx, q, checks); err != nil {
+		return nil, err
+	}
+	before = checks[0].Before
+	restored := func(old artistLinkRow) (any, error) {
+		var active bool
+		err := q.QueryRowContext(ctx, `SELECT `+artistLinkWriterActive+` FROM (SELECT $1::uuid AS operation_id) l`, old.OperationID).Scan(&active)
+		if err != nil || !active {
+			return nil, err
+		}
+		return old.ExternalID, nil
+	}
 	var changes []operations.PreviewChange
 	for _, l := range after.Links {
 		if l.OperationID == nil || *l.OperationID != r.ID {
@@ -260,15 +356,20 @@ func (artistLinkKind) PreviewRevert(ctx context.Context, q operations.Queryer, r
 		}
 		change := operations.PreviewChange{Field: l.Source, Before: l.ExternalID}
 		if old := priorArtistLink(before.Links, l.Source); old != nil {
-			var active bool
-			if err := q.QueryRowContext(ctx, `SELECT `+artistLinkWriterActive+` FROM (SELECT $1::uuid AS operation_id) l`, old.OperationID).Scan(&active); err != nil {
+			if change.After, err = restored(*old); err != nil {
 				return nil, err
-			}
-			if active {
-				change.After = old.ExternalID
 			}
 		}
 		changes = append(changes, change)
+	}
+	for _, old := range withdrawnArtistLinks(before, after) {
+		externalID, err := restored(old)
+		if err != nil {
+			return nil, err
+		}
+		if externalID != nil {
+			changes = append(changes, operations.PreviewChange{Field: old.Source, After: externalID})
+		}
 	}
 	for _, group := range []struct {
 		field string
@@ -329,6 +430,9 @@ func (artistLinkKind) Describe(ctx context.Context, q operations.Queryer, record
 			d.Changes = map[string]any{"kind": operations.TypeArtistLink, "links": changes, "removed_images": len(before.Images), "removed_bios": len(before.Bios)}
 		}
 		out[r.ID] = d
+	}
+	if err := dropRefilledLinks(ctx, q, checks); err != nil {
+		return nil, err
 	}
 	conflicts, err := artistLinkRevertConflicts(ctx, q, checks)
 	if err != nil {
