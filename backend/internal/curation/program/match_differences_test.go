@@ -1,6 +1,7 @@
 package program
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"slices"
 	"testing"
@@ -514,5 +515,127 @@ func TestAlbumSameGroupEditionsUseModelVersionClues(t *testing.T) {
 				assertMatch(t, got)
 			})
 		})
+	}
+}
+
+// 发行已经确定时，文件里其余编号不同只是 MusicBrainz 合并或换号留下的旧编号，照常匹配并记为差异。
+func TestSettledReleaseAcceptsOldIdentifiers(t *testing.T) {
+	setTag := func(e *catalog.CurationEvidence, kind, value string) {
+		for i := range e.Tracks {
+			id := value
+			if kind == "mb_recording" || kind == "mb_track" {
+				id = fmt.Sprintf("%s-%d", value, i+1)
+			}
+			e.Tracks[i].Identifiers[kind] = []string{id}
+		}
+	}
+	codes := map[string]string{"mb_release_group": "group_tag_mismatch", "mb_album_artist": "artist_tag_mismatch",
+		"mb_disc": "disc_tag_mismatch", "mb_recording": "recording_tag_mismatch", "mb_track": "track_tag_mismatch"}
+	settle := map[string]func(*catalog.CurationEvidence, sources.Release){
+		"文件里的发行编号": func(e *catalog.CurationEvidence, r sources.Release) { setTag(e, "mb_release", r.ID) },
+		"已有对应":     func(e *catalog.CurationEvidence, r sources.Release) { e.ExternalID = r.ID },
+	}
+	for name, apply := range settle {
+		for kind, code := range codes {
+			for _, count := range []int{2, 8} {
+				t.Run(fmt.Sprintf("%s/%s/%d首", name, code, count), func(t *testing.T) {
+					e, r := pairedAlbum(count)
+					apply(&e, r)
+					setTag(&e, kind, "old")
+					wantSoftAlbumMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "release", r.ID, code)
+				})
+			}
+			t.Run(fmt.Sprintf("%s/%s/只有部分曲目", name, code), func(t *testing.T) {
+				e, r := pairedAlbum(12)
+				e.Tracks = e.Tracks[2:10]
+				apply(&e, r)
+				setTag(&e, kind, "old")
+				wantSoftAlbumMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "release", r.ID, code)
+				// 部分曲目只放宽编号，条码等其他反证照旧拦住。
+				r.Barcode = "4006381333931"
+				requireAlbumBlockedBy(t, DecideAlbum(e, "tag_id", []sources.Release{r}), code, "barcode_mismatch")
+			})
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*catalog.CurationEvidence, *sources.Release)
+		codes  []string
+	}{
+		{"发行没有确定", func(e *catalog.CurationEvidence, _ *sources.Release) {
+			for i := range e.Tracks {
+				delete(e.Tracks[i].Identifiers, "mb_release")
+			}
+			setTag(e, "mb_recording", "old")
+		}, []string{"recording_tag_mismatch"}},
+		{"录音编号指向另一首", func(e *catalog.CurationEvidence, _ *sources.Release) {
+			e.Tracks[0].Identifiers["mb_recording"] = []string{"rec2"}
+		}, []string{"position_conflict"}},
+		{"曲目编号指向另一首", func(e *catalog.CurationEvidence, _ *sources.Release) {
+			e.Tracks[0].Identifiers["mb_track"] = []string{"track2"}
+		}, []string{"position_conflict"}},
+		{"部分曲目里录音编号指向另一首", func(e *catalog.CurationEvidence, _ *sources.Release) {
+			e.Tracks = e.Tracks[:5]
+			setTag(e, "mb_recording", "old")
+			e.Tracks[0].Identifiers["mb_recording"] = []string{"rec2"}
+		}, []string{"position_conflict", "recording_tag_mismatch"}},
+		{"时长也对不上", func(e *catalog.CurationEvidence, _ *sources.Release) {
+			setTag(e, "mb_recording", "old")
+			e.Tracks[0].DurationSeconds, e.Tracks[1].DurationSeconds = 200, 200
+		}, []string{"recording_tag_mismatch", "duration_mismatch"}},
+		{"名字都对不上", func(e *catalog.CurationEvidence, r *sources.Release) {
+			setTag(e, "mb_recording", "old")
+			r.Title, r.Artists[0].Name = "另一张", "另一人"
+		}, []string{"recording_tag_mismatch"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, r := pairedAlbum(8)
+			setTag(&e, "mb_release", r.ID)
+			tc.change(&e, &r)
+			requireAlbumBlockedBy(t, DecideAlbum(e, "tag_id", []sources.Release{r}), tc.codes...)
+		})
+	}
+}
+
+// 已对应的发行在 MusicBrainz 换了组或换了录音，不是本地的冲突；曲目换了位置、撤销过的组仍然拦住。
+func TestExistingLinkAfterUpstreamChange(t *testing.T) {
+	linked := func() (catalog.CurationEvidence, sources.Release) {
+		e, r := pairedAlbum(5)
+		e.ExternalID, e.ExternalGroupID, e.ReleaseGroupMatchID = r.ID, r.Group.ID, r.Group.ID
+		for i := range e.Tracks {
+			e.Tracks[i].ExternalID = r.Media[0].Tracks[i].RecordingID
+		}
+		return e, r
+	}
+	t.Run("换组和换录音", func(t *testing.T) {
+		e, r := linked()
+		r.Group.ID, r.Media[0].Tracks[0].RecordingID = "merged-group", "merged-recording"
+		wantSoftAlbumMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "release", r.ID)
+	})
+	t.Run("曲目换了位置", func(t *testing.T) {
+		e, r := linked()
+		e.Tracks[0].ExternalID, e.Tracks[1].ExternalID = e.Tracks[1].ExternalID, e.Tracks[0].ExternalID
+		wantMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "no_usable_candidates", "existing_link")
+	})
+	t.Run("另一张发行", func(t *testing.T) {
+		e, r := linked()
+		r.ID = "other"
+		wantMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "no_usable_candidates", "existing_link")
+	})
+	t.Run("新组撤销过", func(t *testing.T) {
+		e, r := linked()
+		r.Group.ID = "merged-group"
+		e.Suppressions = []catalog.CurationSuppression{{TargetType: "release_group_match", TargetID: e.ID, Subject: "external_link",
+			ValueHash: fmt.Sprintf("%x", sha256.Sum256([]byte("musicbrainz\x00"+r.Group.ID)))}}
+		wantMatch(t, DecideAlbum(e, "tag_id", []sources.Release{r}), "no_usable_candidates", "suppressed")
+	})
+}
+
+// MusicBrainz 用 [none]、none 等写法表示没有目录号，不构成反证；真实目录号照常比较。
+func TestPlaceholderCatalogNumberIsNotEvidence(t *testing.T) {
+	for _, number := range []string{"[none]", "none", "N/A", "[no label]"} {
+		e, r := pairedAlbum(5)
+		r.Labels[0].CatalogNumber = number
+		wantSoftAlbumMatch(t, DecideAlbum(e, "search", []sources.Release{r}), "release", r.ID)
 	}
 }

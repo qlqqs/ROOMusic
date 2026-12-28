@@ -329,7 +329,8 @@ func confirmsLink(e catalog.CurationEvidence, m MatchResult) bool {
 	return m.Recording != nil && len(e.Tracks) == 1 && m.Recording.ID == e.Tracks[0].ExternalID
 }
 
-// 只登记新的文件与输入状态。以前核对不过留下的结论一并恢复为已匹配，已匹配的结论保留人工选择等标记。
+// 只登记新的文件与输入状态。以前核对不过留下的结论恢复为已匹配，已匹配的结论不动。
+// 这里没有查询来源，checked_at（最近一次成功查询的时刻）保持原值。
 func (w *Worker) keepSelectedLink(ctx context.Context, u *unit, e catalog.CurationEvidence) error {
 	tx, err := w.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -339,21 +340,16 @@ func (w *Worker) keepSelectedLink(ctx context.Context, u *unit, e catalog.Curati
 	if err := lockEditionEvidence(ctx, tx, w.writer, u.releaseState, e, "", false); err != nil {
 		return err
 	}
-	now := w.opts.Now().UTC()
-	res, err := tx.ExecContext(ctx, `UPDATE curation_release_match_results SET checked_at=$2 WHERE release_id=$1 AND source='musicbrainz' AND status='matched'`, e.ID, now)
-	if err != nil {
+	var matched bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_release_match_results WHERE release_id=$1 AND source='musicbrainz' AND status='matched')`, e.ID).Scan(&matched); err != nil {
 		return err
 	}
-	matched, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if matched == 0 {
-		if err := curation.SaveReleaseMatchResult(ctx, tx, e.ID, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched", CheckedAt: &now}); err != nil {
+	if !matched {
+		if err := curation.SaveReleaseMatchResult(ctx, tx, e.ID, curation.ReleaseMatchResult{Source: "musicbrainz", Status: "matched"}); err != nil {
 			return err
 		}
 	}
-	if err := registerLinkedState(ctx, tx, e, now); err != nil {
+	if err := registerLinkedState(ctx, tx, e, w.opts.Now().UTC()); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

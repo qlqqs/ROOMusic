@@ -66,6 +66,35 @@ func TestBarcodeComparison(t *testing.T) {
 	}
 }
 
+// 名字只由符号组成时按原文比较，写法完全相同才算相同。
+func TestSymbolOnlyNames(t *testing.T) {
+	for _, tc := range []struct {
+		local, remote string
+		same          bool
+	}{
+		{"★", "★", true}, {"!!!", "!!!", true}, {"†††", "†††", true}, {"( )", "( )", true},
+		{"★", "☆", false}, {"!!!", "†††", false}, {"★", "", false}, {"", "", false},
+		{"合成专辑!!!", "合成专辑", true},
+	} {
+		if got := sameText(tc.local, tc.remote); got != tc.same {
+			t.Errorf("标题 %q 与 %q 相同=%t，期望 %t", tc.local, tc.remote, got, tc.same)
+		}
+		if got := sameArtist(tc.local, tc.remote); got != tc.same {
+			t.Errorf("艺人 %q 与 %q 相同=%t，期望 %t", tc.local, tc.remote, got, tc.same)
+		}
+	}
+	// 四首及以下要求名字都对得上，符号名取不到键就永远认不上。
+	for _, method := range []string{"tag_id", "search"} {
+		e, r := b3Album(2)
+		e.Title, e.Artist, r.Title, r.Artists[0].Name = "★", "!!!", "★", "!!!"
+		wantMatch(t, DecideAlbum(e, method, []sources.Release{r}), "matched")
+		r.Title = "☆"
+		wantMatch(t, DecideAlbum(e, method, []sources.Release{r}), "uncertain", "title_mismatch")
+		r.Title, r.Artists[0].Name = "★", "†††"
+		wantMatch(t, DecideAlbum(e, method, []sources.Release{r}), "uncertain", "artist_mismatch")
+	}
+}
+
 func TestAlbumPaddedBarcodeSelectsDigitalEdition(t *testing.T) {
 	e, digital := b3Album(3)
 	e.MediaType = "web"
@@ -184,13 +213,14 @@ func TestAlbumCorroboration(t *testing.T) {
 		}
 	})
 	t.Run("barcode_second", func(t *testing.T) {
+		// 只有符号的名字也能比较，标题和艺人都不同是一条整体反证。
 		e, r := pairedAlbum(1)
 		e.Tracks[0].DurationSeconds = 0
 		e.Title = "?"
 		e.Artist = "!"
 		r.Title = "!"
 		r.Artists[0].Name = "?"
-		wantMatch(t, DecideAlbum(e, "barcode", []sources.Release{r}), "uncertain", "artist_mismatch", "duration_missing", "title_mismatch")
+		wantMatch(t, DecideAlbum(e, "barcode", []sources.Release{r}), "uncertain", "duration_missing", "title_artist_mismatch")
 	})
 	t.Run("positions", func(t *testing.T) {
 		e, r := pairedAlbum(3)

@@ -1,10 +1,13 @@
 package program
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
+	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/sources"
 )
 
@@ -199,4 +202,77 @@ func TestMediaFamilyFormatMismatch(t *testing.T) {
 			wantSoftAlbumMatch(t, DecideAlbum(e, "search", []sources.Release{r}), tc.level, tc.id, tc.differences...)
 		})
 	}
+}
+
+// 下载卡等空介质声明 0 首，不参与碟数核对；版本在摘要里带着它时，要读详情后才能判断，不能按碟数排除。
+func TestEmptyMediumDoesNotBlockEdition(t *testing.T) {
+	for _, discs := range []int{1, 2} {
+		for _, format := range []string{"DVD-Video", "Digital Media"} {
+			for _, method := range []string{"tag_id", "barcode", "search", "search_group"} {
+				t.Run(fmt.Sprintf("%d碟/%s/%s", discs, format, method), func(t *testing.T) {
+					e, r := b3Album(8)
+					r.Complete = true
+					if discs == 2 {
+						e.Media = []int{1, 2}
+						second := sources.Medium{Position: 2, Format: "CD", Tracks: slices.Clone(r.Media[0].Tracks[4:])}
+						r.Media[0].Tracks = r.Media[0].Tracks[:4]
+						for i := range second.Tracks {
+							second.Tracks[i].Position = i + 1
+							e.Tracks[i+4].Disc, e.Tracks[i+4].Position = 2, i+1
+						}
+						r.Media = append(r.Media, second)
+					}
+					for i := range r.Media {
+						r.Media[i].TrackCount = len(r.Media[i].Tracks)
+					}
+					r.Media = append(r.Media, sources.Medium{Position: discs + 1, Format: format})
+					summary := r
+					summary.Complete, summary.Media = false, slices.Clone(r.Media)
+					counts := curation.ReleaseCounts{Total: new(int)}
+					*counts.Total = 8
+					for i := range summary.Media {
+						summary.Media[i].Tracks = nil
+						n := summary.Media[i].TrackCount
+						counts.Media = append(counts.Media, &n)
+					}
+					f := newGroupSearchProbe()
+					f.releases[r.ID] = r
+					switch method {
+					case "tag_id":
+						for i := range e.Tracks {
+							e.Tracks[i].Identifiers["mb_release"] = []string{r.ID}
+						}
+					case "barcode":
+						// 古典专辑没有名字上的部分匹配兜底，按碟数排除后就再也不读详情。
+						e.Classical = true
+						e.Barcodes, e.BarcodeAuthenticity = []string{r.Barcode}, []metadata.Authenticity{metadata.Real}
+					case "search_group":
+						f.groups = []sources.ReleaseGroupSummary{{ID: r.Group.ID, Title: e.Title, Artists: r.Artists}}
+						f.editions[r.Group.ID] = curation.ReleaseGroupDetails{ID: r.Group.ID, Complete: true, Editions: []sources.Release{summary}}
+					}
+					if method != "search_group" {
+						f.page = func(curation.ReleaseSearch) curation.ReleasePage {
+							return curation.ReleasePage{Items: []sources.Release{summary}, PageInfo: curation.PageInfo{Complete: true},
+								Counts: map[string]curation.ReleaseCounts{r.ID: counts}}
+						}
+					}
+					got, err := Match(t.Context(), e, f, f)
+					if err != nil {
+						t.Fatal(err)
+					}
+					wantSoftAlbumMatch(t, got, "release", r.ID, "video_media_absent")
+					if len(got.Pairs) != len(e.Tracks) {
+						t.Fatalf("只对应了 %d 首，期望 %d 首", len(got.Pairs), len(e.Tracks))
+					}
+				})
+			}
+		}
+	}
+	t.Run("摘要缺曲数的碟不当成空介质", func(t *testing.T) {
+		e, r := b3Album(8)
+		r.Complete, r.Media = false, []sources.Medium{{Position: 1, TrackCount: 8}, {Position: 2}}
+		if media, dropped := matchMedia(r, len(e.DiscPositions())); dropped || len(media) != 2 {
+			t.Fatalf("没有读到详情前不应丢掉第二张碟：%+v", media)
+		}
+	})
 }
