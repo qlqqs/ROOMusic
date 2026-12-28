@@ -13,8 +13,9 @@ type revisionCache[T] struct {
 get(ctx, rev, build):
   命中 rev → 返回
   没有值 → 单飞同步构建（共用 building），返回
-  落后 → 若无重建在跑且 now-lastFinish ≥ max(1s, 2×lastCost)：启动后台重建
-         等 building 最多 1s 或 ctx 结束 → 完成就返回新值，否则返回旧值
+  落后 → 截止 = 进入时刻 + 1s；无重建在跑或排队时排一次，开始时间不早于 lastFinish + max(250ms, 2×lastCost)
+         排定开始 + lastCost 晚于截止 → 立即返回旧值
+         否则等 building 结束（截止或 ctx 结束时返回旧值）→ 回到开头再判断（完成的快照早于写入时会再等一轮）
 ```
 
 - 后台重建用根 `Store`（连接池）自开只读快照，不用请求所在快照的事务；缓存结构挂在根 `Store` 上，快照 `Store` 只持有指针（现 `browseRead` 已经这样传 `browseCache`）。

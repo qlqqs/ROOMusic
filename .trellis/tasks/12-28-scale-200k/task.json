@@ -29,7 +29,8 @@
     "12-28-scale-curation-queue",
     "12-28-scale-catalog-queries",
     "12-28-scale-search-counts",
-    "12-28-scale-platform-runtime"
+    "12-28-scale-platform-runtime",
+    "12-28-scale-analysis-queue"
   ],
   "parent": null,
   "relatedFiles": [],
