@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/maintenance"
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
@@ -959,6 +960,10 @@ func embeddedMigrationSQL(t *testing.T, version int) string {
 }
 
 func scannerTestApplication(fixture *libraryFixture) *Service {
-	return NewService(context.Background(), fixture.database, filepath.Join(fixture.allowedRoot, "data"), slog.New(slog.NewTextHandler(io.Discard, nil))).
+	service := NewService(context.Background(), fixture.database, filepath.Join(fixture.allowedRoot, "data"), slog.New(slog.NewTextHandler(io.Discard, nil))).
 		WithWriteQuietPeriod(0)
+	if fixture.lifecycle != nil {
+		service.WithGovernance(governance.NewStore(fixture.database).WithLifecycle(fixture.lifecycle))
+	}
+	return service
 }

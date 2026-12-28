@@ -134,7 +134,7 @@ func (s *Store) syncSongIDs(ctx context.Context, page BrowsePage) ([]string, err
 		return nil, err
 	}
 	s.browse.syncUsed.Store(true)
-	order, _, err := library.syncOrder.get(ctx, s.browse.lifecycle, 0, func(ctx context.Context) ([]int32, int64, error) {
+	order, _, err := library.syncOrder.Get(ctx, s.browse.lifecycle, 0, func(ctx context.Context) ([]int32, int64, error) {
 		order, err := browseRead(ctx, s, func(snapshot *Store) ([]int32, error) { return snapshot.readSyncOrder(ctx, library) })
 		return order, 0, err
 	})

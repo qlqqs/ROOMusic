@@ -358,9 +358,7 @@ func TestPostgreSQLBrowseCacheSlowRebuildServesStale(t *testing.T) {
 	f.exec(`UPDATE tracks SET source_status='missing' WHERE medium_id=$1`, second.mediumID)
 
 	// 艺人索引落后时给出的是它自己的修订号，getIndexes 才知道下次还要重新比对。
-	s.browse.artists.mu.Lock()
-	s.browse.artists.cost, s.browse.artists.finished = 10*time.Second, time.Now().Add(-time.Hour)
-	s.browse.artists.mu.Unlock()
+	s.browse.artists.Wait = time.Nanosecond
 	if latest, err := s.ArtistIndexRevision(ctx); err != nil || latest <= artists.Revision {
 		t.Fatalf("写入后艺人修订号 %d，之前 %d，错误 %v", latest, artists.Revision, err)
 	}
@@ -368,10 +366,7 @@ func TestPostgreSQLBrowseCacheSlowRebuildServesStale(t *testing.T) {
 		t.Errorf("来不及重建时艺人索引 %+v，期望旧索引 %+v，错误 %v", stale, artists, err)
 	}
 
-	cache := &s.browse.library
-	cache.mu.Lock()
-	cache.cost, cache.finished = 10*time.Second, time.Now().Add(-time.Hour)
-	cache.mu.Unlock()
+	s.browse.library.Wait = time.Nanosecond
 	start := time.Now()
 	// 顺序和总数来自旧缓存，已不可见的专辑在补摘要时略去。
 	if got := newest(); !slices.Equal(got, []string{"2", first.groupID}) {
@@ -380,16 +375,7 @@ func TestPostgreSQLBrowseCacheSlowRebuildServesStale(t *testing.T) {
 	if waited := time.Since(start); waited >= browseRefreshWait {
 		t.Errorf("估计赶不上仍等了 %v", waited)
 	}
-	cache.mu.Lock()
-	flight := cache.flight
-	cache.mu.Unlock()
-	if flight != nil {
-		select {
-		case <-flight.done:
-		case <-time.After(30 * time.Second):
-			t.Fatal("后台重建没有完成")
-		}
-	}
+	s.browse.library.Wait = 30 * time.Second
 	if got := newest(); !slices.Equal(got, []string{"2", third.groupID, first.groupID}) {
 		t.Fatalf("后台重建后得到 %v", got)
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	pathpkg "path"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,11 +17,8 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
-// 待认领的读取（阶段 M4 第三项，只有管理员）：列表、一个旧版本的详情（留着的修改明细与推荐），以及专辑详情用的“可能接替了……”提示。
+// 待认领的读取（阶段 M4 第三项，只有管理员）：列表与一个旧版本的详情（留着的修改明细与推荐）。集合在 claim_set.go，专辑详情用的“可能接替了……”提示在 claim_hints.go。
 // 判定与推荐的规则在 claims.go；这里只做投影。路径一律经过 releasesql.SafeRelativeSourceRef，不返回绝对路径。
-
-// maxClaimHints 是专辑详情里“可能接替了已不可见的《…》”的旧版本上限。
-const maxClaimHints = 3
 
 // claimRootName 是 library_roots 的显示名：路径末段，与扫描目录列表（filepath.Base）一致，不暴露绝对路径。
 const claimRootName = `NULLIF(regexp_replace(claim_root.path, '^.*/', ''), '')`
@@ -171,54 +169,68 @@ func claimLocation(ctx context.Context, rootName, directory sql.NullString) (str
 // ListClaims 返回待认领的旧版本的一页，按最后一次被看到的时间倒序（没有接替者的会沉到后面），再按 ID。查询执行失败时错误包含 ErrQuery。
 func (s *Store) ListClaims(ctx context.Context, params ClaimListParams) (ClaimPage, error) {
 	page := ClaimPage{Items: []ClaimEntry{}}
-	if err := s.database.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+releasesql.ReleaseSource+` WHERE `+releaseClaimablePredicate).Scan(&page.Total); err != nil {
-		return ClaimPage{}, fmt.Errorf("%w: count claims: %w", catalog.ErrQuery, err)
+	set, err := s.ClaimSet(ctx)
+	if err != nil || len(set) == 0 {
+		return page, err
 	}
-	return s.readClaimEntries(ctx, page, releaseClaimablePredicate+` ORDER BY `+claimLastSeen+` DESC,releases.id LIMIT $1 OFFSET $2`, params.PageSize, (params.Page-1)*params.PageSize)
+	ids := claimPlaceIDs(set)
+	current, err := s.confirmClaims(ctx, ids)
+	if err != nil {
+		return ClaimPage{}, err
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool { _, ok := current[id]; return !ok })
+	page.Total = int64(len(ids))
+	ids = ids[min(len(ids), (params.Page-1)*params.PageSize):]
+	page.Items, err = s.readClaimEntries(ctx, ids[:min(len(ids), params.PageSize)])
+	return page, err
 }
 
 func (s *Store) InboxClaims(ctx context.Context, ids []string) (ClaimPage, error) {
-	return s.readClaimEntries(ctx, ClaimPage{Items: []ClaimEntry{}}, `releases.id=ANY($1::uuid[])`, ids)
+	items, err := s.readClaimEntries(ctx, ids)
+	return ClaimPage{Items: items}, err
 }
 
-func (s *Store) readClaimEntries(ctx context.Context, page ClaimPage, where string, args ...any) (ClaimPage, error) {
-	rows, err := s.database.QueryContext(ctx, `SELECT `+claimEntryProjection+claimEntrySource+` WHERE `+where, args...)
+// readClaimEntries 按 ids 的次序读取列表项。
+func (s *Store) readClaimEntries(ctx context.Context, ids []string) ([]ClaimEntry, error) {
+	entries := []ClaimEntry{}
+	rows, err := s.database.QueryContext(ctx, `SELECT `+claimEntryProjection+claimEntrySource+`
+		WHERE releases.id=ANY($1::uuid[]) ORDER BY array_position($1::uuid[],releases.id)`, ids)
 	if err != nil {
-		return ClaimPage{}, fmt.Errorf("%w: list claims: %w", catalog.ErrQuery, err)
+		return nil, fmt.Errorf("%w: list claims: %w", catalog.ErrQuery, err)
 	}
 	defer rows.Close()
 	var all []claimEntryColumns
 	for rows.Next() {
 		var columns claimEntryColumns
 		if err := rows.Scan(columns.targets()...); err != nil {
-			return ClaimPage{}, err
+			return nil, err
 		}
 		all = append(all, columns)
 	}
 	if err := rows.Err(); err != nil {
-		return ClaimPage{}, err
+		return nil, err
 	}
 	rows.Close()
 	if len(all) == 0 {
-		return page, nil
+		return entries, nil
 	}
-	ids := make([]string, 0, len(all))
+	found := make([]string, 0, len(all))
 	for _, c := range all {
-		ids = append(ids, c.entry.Release.ID)
+		found = append(found, c.entry.Release.ID)
 	}
-	suggestions, err := s.claimSuggestions(ctx, ids)
+	suggestions, err := s.claimSuggestions(ctx, found)
 	if err != nil {
-		return ClaimPage{}, err
+		return nil, err
 	}
 	for index := range all {
 		entry, err := all[index].finish(ctx, s.database)
 		if err != nil {
-			return ClaimPage{}, err
+			return nil, err
 		}
 		entry.Suggestions = suggestions[entry.Release.ID]
-		page.Items = append(page.Items, entry)
+		entries = append(entries, entry)
 	}
-	return page, nil
+	return entries, nil
 }
 
 // ClaimCorrection 是旧版本上的一个字段修正：字段、修正意图与扫描值。
@@ -388,53 +400,4 @@ func (s *Store) loadClaimReviews(ctx context.Context, releaseID string) ([]Claim
 		}
 	}
 	return result, nil
-}
-
-// ClaimHint 是专辑详情里“可能接替了已不可见的《…》”的一个旧版本。
-type ClaimHint struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-}
-
-// LoadClaimHints 返回把可见版本 releaseID 列为推荐的待认领旧版本，最多 maxClaimHints 个，最近看到的在前；没有时是空切片。
-// 先按“待认领”过滤（这样的旧版本很少），再逐个检查 releaseID 是否命中它的路径集合或同一目录；不从 releaseID 出发反查整个库。
-// 命中条件与推荐一致，但不受推荐 5 个的上限限制：排在后面的版本也算“可能接替”。releaseID 不存在或不可见时返回 ErrReleaseNotFound。
-func (s *Store) LoadClaimHints(ctx context.Context, releaseID string) ([]ClaimHint, error) {
-	var visible bool
-	err := s.database.QueryRowContext(ctx, `SELECT `+releasesql.ReleaseVisiblePredicate+` FROM releases WHERE releases.id = $1::uuid`, releaseID).Scan(&visible)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !visible) {
-		return nil, catalog.ErrReleaseNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%w: claim hints: %w", catalog.ErrQuery, err)
-	}
-	rows, err := s.database.QueryContext(ctx, `
-		WITH target AS (
-			SELECT releases.id, releases.source_root_id, releases.relative_directory FROM `+releasesql.ReleaseSource+` WHERE releases.id = $1::uuid AND `+releasesql.ReleaseVisiblePredicate+`
-		)
-		SELECT releases.id::text, releases.title FROM `+releasesql.ReleaseSource+`, target
-		WHERE `+releaseClaimablePredicate+`
-		  AND (
-			(releases.source_root_id = target.source_root_id AND releases.relative_directory = target.relative_directory)
-			OR EXISTS (
-				SELECT 1 FROM `+claimPathSetFor("releases.id")+` path_set
-				JOIN tracks claim_track ON claim_track.source_root_id = path_set.root_id AND claim_track.relative_path = path_set.relative_path AND claim_track.source_identity IS NOT NULL
-				JOIN media claim_medium ON claim_medium.id = claim_track.medium_id
-				WHERE path_set.relative_path <> '' AND claim_medium.release_id = target.id AND claim_track.source_status = 'present'
-			)
-		  )
-		ORDER BY `+claimLastSeen+` DESC, releases.id LIMIT $2`, releaseID, maxClaimHints)
-	if err != nil {
-		return nil, fmt.Errorf("%w: claim hints: %w", catalog.ErrQuery, err)
-	}
-	defer rows.Close()
-	hints := []ClaimHint{}
-	for rows.Next() {
-		var hint ClaimHint
-		if err := rows.Scan(&hint.ID, &hint.Title); err != nil {
-			return nil, err
-		}
-		hints = append(hints, hint)
-	}
-	return hints, rows.Err()
 }

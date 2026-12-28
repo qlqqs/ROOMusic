@@ -56,13 +56,19 @@ const releaseOf = async (request: APIRequestContext, releaseId: string) => decod
 const groupOf = async (request: APIRequestContext, groupId: string) => decodeReleaseGroupDetail(await body(await request.get(`/api/v1/release-groups/${groupId}`)));
 const issuesOf = async (request: APIRequestContext, releaseId: string) => decodeReleaseIssues(await body(await request.get(`/api/v1/releases/${releaseId}/issues`)));
 const claimsOf = async (request: APIRequestContext) => decodeClaimPage(await body(await request.get("/api/v1/release-claims?page_size=100")));
+const claimIdsOf = async (request: APIRequestContext) => (await claimsOf(request)).items.map((item) => item.release.id);
+/** 新出现的待认领项最多晚一个重建间隔（30 秒）进列表，恢复或新增之后要等；已处理的立即消失，不用等。 */
+const untilListed = { timeout: 35_000, intervals: [1_000] };
 const operationTotal = async (request: APIRequestContext) => decodeOperationPage(await body(await request.get("/api/v1/operations?page_size=1"))).pagination.total;
 /** 版本现在所在的组（发行详情不含组，从目录里找）。 */
 const groupIdOf = async (request: APIRequestContext, releaseId: string) => (await catalog(request)).find((item) => item.release.id === releaseId)?.groupId;
 
 test.describe.configure({ mode: "serial" });
+// 等待认领列表重建最多 35 秒，加上页面操作会超过默认的 45 秒。
+test.setTimeout(90_000);
 
 test.beforeAll(async ({ request }) => {
+  test.setTimeout(90_000);
   // 文件写操作只允许脚本本轮生成的临时根，绝不接受真实音乐目录。
   expect(basename(fixtureRoot)).toBe("library");
   expect(basename(dirname(fixtureRoot))).toMatch(/^roomusic-playback-e2e\.[A-Za-z0-9]+$/);
@@ -101,7 +107,8 @@ test.beforeAll(async ({ request }) => {
   expect(newArtwork).toMatch(/^[0-9a-f]{64}$/);
   await body(await post(request, `/api/v1/releases/${newOneId}/issue-review`, { expected_revision: (await releaseOf(request, newOneId)).revision, issue: "artwork_missing", action: "review", basis: newArtwork, reason: "合成目录没有图片" }));
   expect(newOneId).not.toBe(oldOne.releaseId);
-  expect((await claimsOf(request)).items.map((item) => item.release.id)).toEqual([oldOne.releaseId]);
+  // 同一个服务先跑过别的用例，待认领集合可能已经缓存。
+  await expect.poll(() => claimIdsOf(request), untilListed).toEqual([oldOne.releaseId]);
 });
 
 test.afterAll(async ({ request }) => {
@@ -215,8 +222,8 @@ test("撤销认领：新版本回到认领之前，旧版本又在待认领里�
   const album = await groupOf(page.request, albumTwo.groupId);
   expect(album.releases.map((release) => release.id)).not.toContain(newOneId);
   expect(album.default_release_id).toBeNull();
+  await expect.poll(() => claimIdsOf(page.request), untilListed).toEqual([oldOne.releaseId]);
   const claims = await claimsOf(page.request);
-  expect(claims.items.map((item) => item.release.id)).toEqual([oldOne.releaseId]);
   expect(claims.items[0]?.holds).toEqual({ corrections: ["title"], album: true, default: true, reviews: ["grouping"], track_corrections: 0, links: 0, suppressions: 0, field_reviews: 0 });
 
   // 撤销之后又能认领，回到同一个结果。
@@ -252,7 +259,7 @@ test("清理：删除合成素材并重新扫描后，目录里不再有这些�
   const titles = (await catalog(request)).map((item) => item.release.title);
   for (const title of [one.album, one.corrected, splitX, splitY, two]) expect(titles).not.toContain(title);
   // 新版本现在带着改过的标题、Two 的专辑与默认版本，文件都没了：它自己成了待认领，没有新版本可以接替它，所以留在列表里（本项不做“放弃”）。
+  await expect.poll(() => claimIdsOf(request), untilListed).toContain(newOneId);
   const claims = await claimsOf(request);
-  expect(claims.items.map((item) => item.release.id)).toContain(newOneId);
   expect(claims.items.find((item) => item.release.id === newOneId)?.holds).toMatchObject({ corrections: ["title"], default: true });
 });

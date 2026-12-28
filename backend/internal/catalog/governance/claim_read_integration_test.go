@@ -23,6 +23,12 @@ func (fixture *correctionFixture) listClaims(page, pageSize int) ClaimPage {
 	return result
 }
 
+// rebuildClaimsPromptly 让待认领集合落后时立即重建，读取等到重建完成；生产的间隔至少 30 秒、最多等 1 秒。
+// 用于先读过一次、再造出新的待认领项的用例，在造新项之前调用。
+func (fixture *placementFixture) rebuildClaimsPromptly() {
+	fixture.governance.claims.set.Wait, fixture.governance.claims.set.Gap = 30*time.Second, time.Millisecond
+}
+
 func claimIDs(page ClaimPage) []string {
 	ids := make([]string, len(page.Items))
 	for index, item := range page.Items {
@@ -102,6 +108,7 @@ func TestPostgreSQLListClaimsAlbumAndDefault(t *testing.T) {
 		!item.Holds.Album || !item.Holds.Default {
 		t.Fatalf("the album of the old release = %+v, holds %+v; want the visible sibling's title and the default flag", item.Album, item.Holds)
 	}
+	fixture.rebuildClaimsPromptly()
 	// 组里没有可见成员时，取最早创建的别的成员的标题。同专辑的另一个版本也不可见了，它因此同样是待认领的（组里有别的发行）：
 	// 同组的多个旧版本可以逐个认领回同一张专辑，所以列表里现在有两项，按版本找。
 	fixture.exec(`UPDATE tracks SET source_status='missing' WHERE medium_id=$1::uuid`, scenario.sibling.mediumID)
@@ -162,6 +169,7 @@ func TestPostgreSQLListClaimsAlbumAndDefault(t *testing.T) {
 // 位置只给扫描目录的名称（路径末段）与相对目录，不含绝对路径；不安全的目录不返回。
 func TestPostgreSQLListClaimsLocationNeverLeaksAbsolutePaths(t *testing.T) {
 	fixture := newCorrectionFixture(t)
+	fixture.rebuildClaimsPromptly()
 	for _, testCase := range []struct {
 		directory string
 		want      string

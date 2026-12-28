@@ -30,6 +30,8 @@ clearly named application service, not a circular callback chain.
 
 `platform/workpool` 是只依赖标准库的机制包；`library` 与 `catalog/ingest` 可导入，不能把解析、诊断或 SQL 放入池实现。
 
+`platform/revisioncache` 是只依赖标准库的机制包：按修订号缓存一份只读结果，后台单飞重建。`catalog`（浏览缓存）与 `catalog/governance`（待认领集合）可导入；等待上限、重建间隔下限与失败日志由使用方给出，不把 SQL 或业务判断放进来。
+
 `platform/weborigin` 是只依赖标准库的平台叶子包；`identity` 与 `platform/config` 允许导入它，共用来源解析与规范化。
 
 C2 的 B3 拆包后，核心 `catalog` 只允许导入内部包 `catalog/internal/releasesql` 与 `platform/uuid`，

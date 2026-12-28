@@ -87,6 +87,7 @@ func requireClaimError(t *testing.T, err error, wantCode string) {
 
 func TestPostgreSQLClaimCoverageIndependentHolds(t *testing.T) {
 	f := newCorrectionFixture(t)
+	f.rebuildClaimsPromptly()
 	target := f.release("新版本")
 	f.trackAt(target, "replacement/01.flac", "present")
 	type testCase struct {

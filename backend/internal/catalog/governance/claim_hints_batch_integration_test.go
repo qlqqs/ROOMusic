@@ -12,6 +12,15 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
+func (f *correctionFixture) claimHintsBatch(ids []string) (map[string][]ClaimHint, error) {
+	f.t.Helper()
+	set, err := f.governance.ClaimSet(f.t.Context())
+	if err != nil {
+		return nil, err
+	}
+	return f.governance.LoadClaimHintsBatch(f.t.Context(), set, ids)
+}
+
 func TestPostgreSQLScanFeedbackClaimHintsBatch(t *testing.T) {
 	f := newCorrectionFixture(t)
 	ctx := context.Background()
@@ -37,7 +46,7 @@ func TestPostgreSQLScanFeedbackClaimHintsBatch(t *testing.T) {
 	unknown := uuid.New()
 	ids := []string{newer.releaseID, other.releaseID, olds[0].releaseID, unknown, newer.releaseID}
 	testsupport.RefreshFieldLayers(t, f.database)
-	batch, err := f.governance.LoadClaimHintsBatch(ctx, ids)
+	batch, err := f.claimHintsBatch(ids)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,6 +64,10 @@ func TestPostgreSQLScanFeedbackClaimHintsBatch(t *testing.T) {
 	f.exec(`INSERT INTO scan_runs(id,status,started_at) VALUES($1::uuid,'succeeded',NOW())`, scanID)
 	f.exec(`INSERT INTO scan_added_releases(scan_run_id,release_id,group_id_at_creation,added_at,title_at_creation,artist_at_creation)
   VALUES($1::uuid,$2::uuid,$3::uuid,NOW(),'扫描标题','扫描艺人')`, scanID, newer.releaseID, newer.groupID)
+	set, err := f.governance.ClaimSet(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tx, err := f.database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +79,7 @@ func TestPostgreSQLScanFeedbackClaimHintsBatch(t *testing.T) {
 	}
 	scenario := &claimScenario{fixture: f, source: olds[4], target: newer}
 	_, claim := scenario.mustClaim(t)
-	snapshotHints, err := NewStore(tx).LoadClaimHintsBatch(ctx, ids)
+	snapshotHints, err := NewStore(tx).LoadClaimHintsBatch(ctx, set, ids)
 	if err != nil || !reflect.DeepEqual(snapshotHints, batch) {
 		t.Fatalf("torn snapshot hints: %+v, %v", snapshotHints, err)
 	}
@@ -74,18 +87,18 @@ func TestPostgreSQLScanFeedbackClaimHintsBatch(t *testing.T) {
 	if err != nil || afterPage.Items[0].GroupIDAtScan != newer.groupID || *afterPage.Items[0].CurrentGroupID == *snapshotPage.Items[0].CurrentGroupID {
 		t.Fatalf("claim dynamic page = %+v, %v", afterPage, err)
 	}
-	after, err := f.governance.LoadClaimHintsBatch(ctx, ids)
+	after, err := f.claimHintsBatch(ids)
 	if err != nil || len(after[newer.releaseID]) != 3 || after[newer.releaseID][0].ID != olds[3].releaseID {
 		t.Fatalf("claimed hints = %+v, %v", after, err)
 	}
 	scenario.mustRevertClaim(t, claim.OperationID)
-	restored, err := f.governance.LoadClaimHintsBatch(ctx, ids)
+	restored, err := f.claimHintsBatch(ids)
 	if err != nil || !reflect.DeepEqual(restored, batch) {
 		t.Fatalf("reverted hints = %+v, %v", restored, err)
 	}
 	// 旧版文件恢复之后不再待认领；历史新增项不受影响。
 	f.exec(`UPDATE tracks SET source_status='present' WHERE medium_id=$1::uuid`, olds[4].mediumID)
-	visibleAgain, err := f.governance.LoadClaimHintsBatch(ctx, ids)
+	visibleAgain, err := f.claimHintsBatch(ids)
 	if err != nil || len(visibleAgain[newer.releaseID]) != 3 || visibleAgain[newer.releaseID][0].ID != olds[3].releaseID {
 		t.Fatalf("restored source hints = %+v, %v", visibleAgain, err)
 	}
@@ -102,7 +115,7 @@ func TestPostgreSQLScanFeedbackClaimHintsBeyondForwardLimit(t *testing.T) {
 		f.exec(`UPDATE releases SET relative_directory='dir' WHERE id=$1::uuid`, r.releaseID)
 		ids = append(ids, r.releaseID)
 	}
-	batch, err := f.governance.LoadClaimHintsBatch(context.Background(), ids)
+	batch, err := f.claimHintsBatch(ids)
 	if err != nil {
 		t.Fatal(err)
 	}

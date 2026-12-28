@@ -16,6 +16,8 @@ type libraryFixture struct {
 	database    *sql.DB
 	databaseURL string
 	allowedRoot string
+	// lifecycle 在用例结束时取消，待认领集合已排定的重建随之停止。
+	lifecycle context.Context
 }
 
 func confirmationScan(t *testing.T, s *Service) {
@@ -43,5 +45,5 @@ func newLibraryFixture(t *testing.T) *libraryFixture {
 			t.Errorf("close isolated library database: %v", err)
 		}
 	})
-	return &libraryFixture{database: database, databaseURL: scopedURL, allowedRoot: t.TempDir()}
+	return &libraryFixture{database: database, databaseURL: scopedURL, allowedRoot: t.TempDir(), lifecycle: t.Context()}
 }
