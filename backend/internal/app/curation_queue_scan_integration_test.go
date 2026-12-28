@@ -127,15 +127,30 @@ func TestPostgreSQL整理安静窗口只发一次确认扫描(t *testing.T) {
 	requireCurationOK(t, os.WriteFile(partial, []byte("fLaC"), 0o644))
 	requireCurationOK(t, os.Chtimes(partial, mark, mark))
 	runScan(t, app, &admin)
-	requirePending := func() {
+	sent := func() int {
+		total := 0
+		for _, n := range metricCounters(t, mock) {
+			total += n
+		}
+		return total
+	}
+	requirePending := func(requests int) {
 		t.Helper()
 		var p curation.Progress
 		getJSON(t, app, &admin, curationBase+"/progress", &p)
 		q := p.Queues[0]
 		if q.ID != "release" || q.Remaining != 1 || q.Ready != 0 ||
 			q.PauseReason == nil || *q.PauseReason != "waiting_for_stability" || q.ETASeconds != nil ||
-			p.Releases.Total != 1 || p.Releases.Processed != 0 || len(metricCounters(t, mock)) != 0 {
-			t.Fatalf("尚在拷贝时的识别队列 %+v，发行进度 %+v，出站 %v", q, p.Releases, metricCounters(t, mock))
+			p.Releases.Total != 1 || p.Releases.Processed != 0 || sent() != requests {
+			t.Fatalf("等文件稳定时的识别队列 %+v，发行进度 %+v，出站 %v，应为 %d 次", q, p.Releases, metricCounters(t, mock), requests)
+		}
+	}
+	requireIdentified := func(track string) {
+		t.Helper()
+		id := programString(t, app, `SELECT m.release_id FROM media m JOIN tracks t ON t.medium_id=m.id
+			WHERE t.relative_path=$1 AND t.source_status='present'`, album+"/"+track)
+		if s := b3WorkState(t, app, "release", id); s.Status != "unmatched" || s.Attempts != 1 {
+			t.Fatalf("稳定确认后应进入识别：%+v", s)
 		}
 	}
 	requireClaims := func(want int) {
@@ -162,12 +177,17 @@ func TestPostgreSQL整理安静窗口只发一次确认扫描(t *testing.T) {
 
 	clock.advance(t, time.Minute)
 	requireClaims(0)
-	requirePending()
+	requirePending(0)
 	scanDue()
 	requireClaims(1)
-	requirePending()
+	// 第二首读不了，内容也不再变化，先按能读的第一首识别。
+	requireIdentified("01.flac")
 	clock.advance(t, time.Minute)
 	requireClaims(1)
+	requests := sent()
+	if requests == 0 {
+		t.Fatal("稳定确认后未查询受控来源")
+	}
 
 	// 完成第二首的拷贝，沿用同一份旧 mtime。成员变化需要新的静默窗口。
 	// 原子换入已写好的文件，只产生一次可见变更。由监听扫描建立新成员基线。
@@ -200,17 +220,13 @@ func TestPostgreSQL整理安静窗口只发一次确认扫描(t *testing.T) {
 	}
 	clock.advance(t, time.Minute)
 	requireClaims(1)
-	requirePending()
+	requirePending(requests)
 	scanDue()
 	requireClaims(2)
 	clock.advance(t, time.Minute)
 	requireClaims(2)
-	id := programString(t, app, `SELECT r.id FROM releases r JOIN media m ON m.release_id=r.id
-		JOIN tracks t ON t.medium_id=m.id WHERE t.relative_path=$1 AND t.source_status='present'`, album+"/02.flac")
-	if s := b3WorkState(t, app, "release", id); s.Status != "unmatched" || s.Attempts != 1 {
-		t.Fatalf("稳定确认后应进入识别：%+v", s)
-	}
-	if len(metricCounters(t, mock)) == 0 {
-		t.Fatal("稳定确认后未查询受控来源")
+	requireIdentified("02.flac")
+	if sent() == requests {
+		t.Fatal("第二首补齐并稳定后没有重新识别")
 	}
 }
