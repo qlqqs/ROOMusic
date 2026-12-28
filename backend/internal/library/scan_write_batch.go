@@ -10,12 +10,11 @@ const (
 	scanWriteBatchBytes = 4 << 20
 )
 
-// scanWriteBatch 攒下遍历中逐文件产生的写入，攒够条数或字节后用一个短事务成批写入。
+// scanWriteBatch 攒下扫描中逐文件或逐候选产生的写入，攒够条数或字节后用一个短事务成批写入。
 // 整批失败时按原次序逐条重写，只让写不进去的那条失败，结果与逐条写入相同。
 type scanWriteBatch[T any] struct {
-	executor scanExecutor
-	// write 在事务里按次序写入；rollback 在该事务没有提交时撤回 write 的内存登记，可以为空。
-	write    func(context.Context, *sql.Tx, []T) error
+	// write 用一个短事务按次序写入；rollback 在该事务没有提交时撤回 write 的内存登记，可以为空。
+	write    func(context.Context, []T) error
 	rollback func()
 	// settle 按次序收到每条的结果；返回错误时丢弃这批中尚未重写的条目。
 	settle func(T, error) error
@@ -54,11 +53,18 @@ func (batch *scanWriteBatch[T]) flush(ctx context.Context) error {
 }
 
 func (batch *scanWriteBatch[T]) commit(ctx context.Context, items []T) error {
-	err := withAsyncCommit(ctx, batch.executor, func(txCtx context.Context, tx *sql.Tx) error {
-		return batch.write(txCtx, tx, items)
-	})
+	err := batch.write(ctx, items)
 	if err != nil && batch.rollback != nil {
 		batch.rollback()
 	}
 	return err
+}
+
+// asyncBatchWrite 让批次在异步提交的短事务里写入，用于丢失后可以重新得到的暂存和缓存。
+func asyncBatchWrite[T any](executor scanExecutor, write func(context.Context, *sql.Tx, []T) error) func(context.Context, []T) error {
+	return func(ctx context.Context, items []T) error {
+		return withAsyncCommit(ctx, executor, func(txCtx context.Context, tx *sql.Tx) error {
+			return write(txCtx, tx, items)
+		})
+	}
 }

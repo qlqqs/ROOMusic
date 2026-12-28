@@ -11,6 +11,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
@@ -687,7 +688,7 @@ func (s *Store) loadMissingTracksIssue(ctx context.Context, result *ReleaseIssue
 		return fmt.Errorf("%w: count open missing tracks: %w", catalog.ErrQuery, err)
 	}
 	issue.Status = issueStatus(open > 0)
-	rows, err := s.database.QueryContext(ctx, `SELECT t.id::text,t.title,m.position,t.position,t.relative_path,t.observed_at,a.reviewed,count(*) OVER ()
+	rows, err := s.database.QueryContext(ctx, `SELECT t.id::text,t.title,m.position,t.position,t.relative_path,`+ingest.TrackObservedAtSQL+`,a.reviewed,count(*) OVER ()
      FROM catalog_attention_reviews a JOIN tracks t ON t.id=a.track_id JOIN media m ON m.id=t.medium_id
      WHERE a.release_id=$1 AND a.kind='missing'
      ORDER BY m.position,coalesce(t.sort_position,t.position),t.id

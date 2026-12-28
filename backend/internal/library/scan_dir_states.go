@@ -20,8 +20,10 @@ import (
 
 const changedDirectoryPercent = 50
 
+// directoryListing 列举期间累积两个摘要，离开目录时由 leave 定稿并释放哈希状态。
 type directoryListing struct {
 	fileHash, childHash hash.Hash
+	fileSum, childSum   [sha256.Size]byte
 	cueSizes            map[string]int64
 	files               int64
 	unread              bool
@@ -32,6 +34,14 @@ type directoryInventory map[string]*directoryListing
 func (dirs directoryInventory) enter(dir string) {
 	if dirs != nil {
 		dirs[dir] = &directoryListing{fileHash: sha256.New(), childHash: sha256.New()}
+	}
+}
+
+func (dirs directoryInventory) leave(dir string) {
+	if list := dirs[dir]; list != nil {
+		list.fileHash.Sum(list.fileSum[:0])
+		list.childHash.Sum(list.childSum[:0])
+		list.fileHash, list.childHash = nil, nil
 	}
 }
 
@@ -87,7 +97,7 @@ func (list *directoryListing) signature() string {
 	if list == nil || list.unread {
 		return ""
 	}
-	return fmt.Sprintf("%x:%x", list.childHash.Sum(nil), list.fileHash.Sum(nil))
+	return fmt.Sprintf("%x:%x", list.childSum, list.fileSum)
 }
 
 type rootDirectoryScan struct {
@@ -97,7 +107,22 @@ type rootDirectoryScan struct {
 	files               int64
 	excluded, walkError bool
 	cueParents          map[string]bool
-	matched             directoryInventory
+	// matched 是按签名跳过的目录；整树遍历时为空，签名命中的目录改记在 unchanged。
+	matched, unchanged directoryInventory
+}
+
+// unchangedFiles 返回预遍历签名命中、正式遍历时文件仍未变化的目录。
+func (state *rootDirectoryScan) unchangedFiles() []string {
+	if state == nil {
+		return nil
+	}
+	var dirs []string
+	for dir, before := range state.unchanged {
+		if now := state.listed[dir]; now != nil && now.fileSum == before.fileSum {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
 }
 
 func directoryVersions(root registeredRoot, options StartOptions) string {
@@ -210,7 +235,7 @@ func (root *registeredRoot) selectDirectories(ctx context.Context, db scanExecut
 	}
 	full := !reusable || mode == ScanModeFull || state.walkError
 	target := scanTarget{directories: []string{}}
-	var childrenChanged bool
+	var childrenChanged, listedRemoved bool
 	state.matched = make(directoryInventory)
 	for dir, list := range state.preview {
 		signature := list.signature()
@@ -218,7 +243,7 @@ func (root *registeredRoot) selectDirectories(ctx context.Context, db scanExecut
 			target.directories = append(target.directories, dir)
 			// 单改文件时子目录摘要仍相同，可以省掉从曲库反查未留签名的消失目录。
 			oldChildren, _, _ := strings.Cut(previous[dir], ":")
-			childrenChanged = childrenChanged || oldChildren != fmt.Sprintf("%x", list.childHash.Sum(nil))
+			childrenChanged = childrenChanged || oldChildren != fmt.Sprintf("%x", list.childSum)
 		} else {
 			state.matched[dir] = list
 		}
@@ -229,25 +254,25 @@ func (root *registeredRoot) selectDirectories(ctx context.Context, db scanExecut
 		}
 	}
 	if !full && childrenChanged && !state.aboveThreshold(target) {
-		// 静默期或归组失效会删掉目录行。如果此后整棵子树消失，还须从已入库来源取回其目录。
-		rows, err := db.QueryContext(ctx, `SELECT DISTINCT regexp_replace(path,'(^|/)[^/]*$','') FROM curation_scan_files
-			WHERE root_id=$1 EXCEPT SELECT unnest($2::text[])`, root.ID, slices.Collect(maps.Keys(state.preview)))
+		// 静默期内的目录没有目录行，只经监听扫描过的新目录也没有。如果此后整棵子树消失，还须从已入库来源取回其目录。
+		sources, err := root.sourceDirectories(ctx, db)
 		if err != nil {
 			return err
 		}
-		missing, err := readScanDirectories(rows)
-		if err != nil {
-			return err
-		}
-		for _, dir := range missing {
-			if _, known := previous[dir]; !known {
+		for _, dir := range sources {
+			if _, known := previous[dir]; !known && state.preview[dir] == nil {
 				target.removedTrees = append(target.removedTrees, dir)
 			}
 		}
+		// 不在磁盘上的来源目录至此已全部列入，展开范围时不必再按子树查一遍。
+		listedRemoved = true
 	}
 	full = full || state.aboveThreshold(target)
 	dirs := append(slices.Clone(target.directories), target.removedTrees...)
 	if full {
+		if reusable && mode == ScanModeIncremental {
+			state.unchanged = state.matched
+		}
 		state.matched = nil
 		dirs = append(slices.Collect(maps.Keys(state.preview)), target.removedTrees...)
 	}
@@ -257,7 +282,7 @@ func (root *registeredRoot) selectDirectories(ctx context.Context, db scanExecut
 		state.preview = nil
 		return nil
 	}
-	// 先登记无有效签名的本轮占位。并发归组、合并等删除此行后，终态 UPDATE 无法重新发布旧结论。
+	// 先登记无有效签名的本轮占位。并发归组、合并等让出占位后，终态 UPDATE 无法重新发布旧结论。
 	if err := reserveDirectoryStates(ctx, db, root.ID, scanID, state.versions, dirs); err != nil {
 		return err
 	}
@@ -265,6 +290,9 @@ func (root *registeredRoot) selectDirectories(ctx context.Context, db scanExecut
 		return nil
 	}
 	target.directories = dirs
+	if listedRemoved {
+		target.removedTrees = nil
+	}
 	for _, dir := range dirs {
 		if parent := dependentAlbumDirectory(dir); parent != dir {
 			target.directories = append(target.directories, parent)
@@ -304,7 +332,8 @@ func (root registeredRoot) previousSignatures(ctx context.Context, db scanExecut
 }
 
 func (root registeredRoot) reserveDependencies(ctx context.Context, db scanExecutor, scanID string, dirs []string) error {
-	_, err := db.ExecContext(ctx, `UPDATE library_directory_states SET signature=NULL,scan_run_id=$3 WHERE root_id=$1 AND directory=ANY($2::text[]) AND scan_run_id<>$3`, root.ID, dirs, scanID)
+	_, err := db.ExecContext(ctx, `UPDATE library_directory_states SET signature=NULL,scan_run_id=$3
+		WHERE root_id=$1 AND directory=ANY($2::text[]) AND scan_run_id<>$3 AND signature IS NOT NULL`, root.ID, dirs, scanID)
 	return err
 }
 
@@ -449,8 +478,9 @@ func (root registeredRoot) excludeUnstableDirectories(p *scanPipeline, f *scanFe
 	}
 }
 
-// 预遍历签名命中的目录也提供了本轮观察。缺失对账已完成，这里只把成员确认扩大到整根。
-func (f *scanFeedback) observeSkippedDirectories(ctx context.Context, tx *sql.Tx, scan *ingest.ConfirmationScan) error {
+// 预遍历签名命中的目录也提供了本轮观察，在目录状态上各记一次。缺失对账已完成，这里只把成员确认扩大到整根。
+// read 是本轮读过的目录；扫描期间被撤下签名的目录补进去，其中发行的成员可能已经变化。
+func (f *scanFeedback) observeSkippedDirectories(ctx context.Context, tx *sql.Tx, scan *ingest.ConfirmationScan, read scanCoverage) error {
 	coverage := maps.Clone(f.coverage)
 	for _, root := range f.completedWholeRoots {
 		if root.state == nil || len(root.state.matched) == 0 {
@@ -465,14 +495,21 @@ func (f *scanFeedback) observeSkippedDirectories(ctx context.Context, tx *sql.Tx
 			continue
 		}
 		dirs := slices.Collect(maps.Keys(skipped))
-		_, err := tx.ExecContext(ctx, `UPDATE tracks t SET observed_at=now()
-			FROM unnest($3::text[]) AS skipped(directory)
-			WHERE t.source_root_id=$1 AND t.source_status='present'
-			AND t.observed_at<(SELECT started_at FROM scan_runs WHERE id=$2)
-			AND `+ingest.TrackDirectorySQL+`=skipped.directory`, root.ID, scan.ID, dirs)
+		rows, err := tx.QueryContext(ctx, `WITH observed AS (
+			UPDATE library_directory_states s SET observed_at=now()
+			FROM unnest($2::text[]) AS skipped(directory)
+			WHERE s.root_id=$1 AND s.directory=skipped.directory
+			RETURNING s.directory,s.signature
+		) SELECT directory FROM observed WHERE signature IS NULL`, root.ID, dirs)
 		if err != nil {
 			return err
 		}
+		invalidated, err := readScanDirectories(rows)
+		if err != nil {
+			return err
+		}
+		read[root.ID] = append(slices.Clone(read[root.ID]), invalidated...)
+		scan.Skipped = true
 		for _, list := range skipped {
 			for path, size := range list.cueSizes {
 				f.observeFile(root.ID, path, size, false, false)

@@ -21,7 +21,14 @@ func GroupingScanDirectoriesSQL(array string) string {
 
 const manualGroupingDecisionSQL = `((o.origin->>'source') IS DISTINCT FROM 'curation' OR o.origin->>'review_decision'='human')`
 
-// InvalidateDirectoryStates 与原写入共用事务，删除正式签名及正在扫描的占位。
+// 清掉签名并让出占位：正在进行的扫描按自己的编号发布签名，匹配不到让出的行，下次扫描重新读取这些目录。
+// 行本身保留，目录的观察时间不随归组变化丢失。
+const (
+	releaseDirectoryStateSQL    = `UPDATE library_directory_states s SET signature=NULL,scan_run_id='00000000-0000-0000-0000-000000000000'`
+	unreleasedDirectoryStateSQL = `(s.signature IS NOT NULL OR s.scan_run_id<>'00000000-0000-0000-0000-000000000000')`
+)
+
+// InvalidateDirectoryStates 与原写入共用事务，撤下正式签名及正在扫描的占位。
 func InvalidateDirectoryStates(ctx context.Context, db Execer, scope DirectoryStateScope) error {
 	var err error
 	switch {
@@ -40,15 +47,15 @@ func InvalidateDirectoryStates(ctx context.Context, db Execer, scope DirectorySt
 			WHERE EXISTS (SELECT FROM jsonb_to_recordset(g.assignments) a(path text,file text)
 				JOIN members m ON m.relative_path IN (a.path,a.file) WHERE m.root_id=g.root_id)
 		)
-		DELETE FROM library_directory_states s USING affected a WHERE s.root_id=a.root_id AND s.directory=a.directory`, scope.ReleaseIDs, scope.GroupChangeOperationID)
+		`+releaseDirectoryStateSQL+` FROM affected a WHERE s.root_id=a.root_id AND s.directory=a.directory AND `+unreleasedDirectoryStateSQL, scope.ReleaseIDs, scope.GroupChangeOperationID)
 	case scope.RootID != "":
 		_, err = db.ExecContext(ctx, `WITH dirs AS (SELECT unnest(`+GroupingScanDirectoriesSQL("$2::text[]")+`) AS dir)
-			DELETE FROM library_directory_states s WHERE s.root_id=$1 AND (
+			`+releaseDirectoryStateSQL+` WHERE s.root_id=$1 AND `+unreleasedDirectoryStateSQL+` AND (
 				s.directory IN (SELECT dir FROM dirs) OR ($3 AND s.directory='' AND EXISTS (
 					SELECT FROM dirs d WHERE NOT EXISTS (
 						SELECT FROM library_directory_states old WHERE old.root_id=$1 AND old.directory=d.dir))))`, scope.RootID, scope.Directories, scope.CheckUntracked)
 	case len(scope.WholeRoots) > 0:
-		_, err = db.ExecContext(ctx, `DELETE FROM library_directory_states WHERE root_id=ANY($1::uuid[])`, scope.WholeRoots)
+		_, err = db.ExecContext(ctx, releaseDirectoryStateSQL+` WHERE s.root_id=ANY($1::uuid[]) AND `+unreleasedDirectoryStateSQL, scope.WholeRoots)
 	}
 	return err
 }

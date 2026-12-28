@@ -98,7 +98,7 @@ func TestPostgreSQLDirectoryStatesFreshRedoSweep(t *testing.T) {
 		t.Fatal(err)
 	}
 	count(0, `SELECT count(*) FROM local_model_groupings WHERE root_id=$1`, affected)
-	count(0, `SELECT count(*) FROM library_directory_states WHERE root_id=$1`, affected)
+	count(0, `SELECT count(*) FROM library_directory_states WHERE root_id=$1 AND signature IS NOT NULL`, affected)
 	count(2, signatures, unrelated, initial)
 
 	// 全库重做接下来通常发起全量。这里单独启动增量来验证清扫本身使签名失效。

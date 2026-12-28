@@ -205,7 +205,7 @@ func TestPostgreSQLTouchHeldSourcesSkipsUpdateForUnheldRoot(t *testing.T) {
 		BEGIN RAISE EXCEPTION 'unexpected observed_at update'; END $$;
 		CREATE TRIGGER reject_observed_at_update BEFORE UPDATE OF observed_at ON tracks
 		FOR EACH STATEMENT EXECUTE FUNCTION reject_observed_at_update()`)
-	if count, err := TouchHeldSources(t.Context(), db, scan, root); err != nil || count != 0 {
-		t.Fatalf("本轮该根无保留来源，期望 0 且不执行 UPDATE，实际 %d，错误 %v", count, err)
+	if media, err := TouchHeldSources(t.Context(), db, scan, root); err != nil || len(media) != 0 {
+		t.Fatalf("本轮该根无保留来源，期望 0 且不执行 UPDATE，实际 %d，错误 %v", len(media), err)
 	}
 }

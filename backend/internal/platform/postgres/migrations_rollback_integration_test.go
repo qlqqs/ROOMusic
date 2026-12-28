@@ -63,6 +63,8 @@ FROM artist_external_bios WHERE artist_id::text LIKE 'a1910000-%' AND right(arti
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	// 0197 给目录状态加可空的观察时间，并给曲目的两个更新触发器加条件；写入观察时间，回退时随列丢弃，目录状态行保留。
+	197: `UPDATE library_directory_states SET observed_at=now();`,
 	// 0193 新增全库入队进度两列、删除 playback_zones.imported_at；写入入队进度，回退时随列丢弃，被删列后的各列按原顺序恢复。
 	193: `UPDATE curation_artist_web_queue SET fill_actor=(SELECT id FROM users ORDER BY id LIMIT 1),fill_after=gen_random_uuid() WHERE id;`,
 	// 0192 只改关注项刷新函数；在旧数据上整库刷新一次，确认新函数体可以执行。
@@ -606,8 +608,12 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			if m.Version == 188 {
 				rollbackExec(t, db, `UPDATE audio_analysis_settings SET sonic_enabled=true,sonic_paused=true,workers=3 WHERE id=1`)
 			}
-			if m.Version == 171 || m.Version == 173 || m.Version == 187 {
+			if m.Version == 171 || m.Version == 173 || m.Version == 187 || m.Version == 197 {
 				rollbackExec(t, db, scanGroupingLegacyRows)
+			}
+			if m.Version == 197 {
+				rollbackExec(t, db, `INSERT INTO library_directory_states(root_id,directory,signature,versions_digest,scan_run_id)
+ SELECT id,'',repeat('a',64)||':'||repeat('b',64),'synthetic',gen_random_uuid() FROM library_roots`)
 			}
 			if m.Version == 173 {
 				rollbackExec(t, db, rollbackFixtures[171])

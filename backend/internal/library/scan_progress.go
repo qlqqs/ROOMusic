@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"math/big"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +53,8 @@ type scanFeedback struct {
 	writebackRoots            []string
 	completedWholeRoots       []registeredRoot
 	coverage                  scanCoverage
+	looseRoots                []string
+	heldMedia                 []string
 	affectedReleases          []string
 	observedFiles             map[scanFileKey]ingest.ConfirmationFile
 	failedFiles               map[ingest.ConfirmationSource]struct{}
@@ -90,12 +94,15 @@ func (c scanCoverage) json() []byte {
 }
 
 func (f *scanFeedback) setCoverage(roots []registeredRoot) {
-	f.writebackRoots = nil
+	f.writebackRoots, f.looseRoots = nil, nil
 	dirs := scanCoverage{}
 	var partial bool
 	for _, root := range roots {
 		if root.writebacks != nil && root.hasReconciliationScope() {
 			f.writebackRoots = append(f.writebackRoots, root.ID)
+		}
+		if root.published != nil && len(root.published.loose) > 0 {
+			f.looseRoots = append(f.looseRoots, root.ID)
 		}
 		dirs[root.ID] = root.directories
 		partial = partial || root.scope != scanWholeTree
@@ -105,6 +112,15 @@ func (f *scanFeedback) setCoverage(roots []registeredRoot) {
 	} else {
 		f.coverage = nil
 	}
+}
+
+// readDirectories 是本轮读过的目录。零散上传的文件在登记根下，不参与缺失对账，因而不在 coverage 里。
+func (f *scanFeedback) readDirectories() scanCoverage {
+	read := maps.Clone(f.coverage)
+	for _, root := range f.looseRoots {
+		read[root] = append(slices.Clone(read[root]), "")
+	}
+	return read
 }
 
 func feedbackArg(values []*scanFeedback) *scanFeedback {
