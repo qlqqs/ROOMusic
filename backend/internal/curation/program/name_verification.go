@@ -433,6 +433,7 @@ func (w *Worker) backfillMatchNames(ctx context.Context, after string) (string, 
  AND EXISTS (SELECT FROM (VALUES ('title'),('artist')) expected(field) WHERE NOT EXISTS (
  SELECT FROM curation_match_names n WHERE n.basis_link_id=l.id AND n.basis_operation_id=l.operation_id AND n.field=expected.field))
  ) missing WHERE release_id>coalesce(nullif($1,'')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
+ AND EXISTS (SELECT FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=missing.release_id AND t.source_status='present')
  ORDER BY release_id LIMIT 8`, after)
 	if err != nil {
 		return after, err

@@ -12,7 +12,7 @@
 
 `external_snapshots` 以 `(source, entity_type, entity_id, request)` 唯一标记一次请求形状，保存原始 JSON 对象及对应的 `fetched_at`。命中有效的 HTTP 缓存沿用条目的存储时间，后一次取回同一请求时更新原行。结论写入事务按当前发行对应登记快照编号。冲突结论的 `snapshot_id` 仍是候选集校验键，管理员确认后由 `selection.snapshot_id` 保留原校验键供重放；若该次选择缺少发行原文，匹配结论的 `snapshot_id` 也沿用候选校验键。仅认到发行组或录音的结论没有具体发行快照。降级 0121 会移除原文并恢复人工选择的候选编号。
 
-`curation_match_names` 保存通过外部对应核实的 MusicBrainz 名称。字段为 `release_id`、`target_type`（`release` 或 `track`）、`target_id`、`field`、`mb_value`、`external_id`、`basis_link_id` 和 `basis_operation_id`。`curation_artist_negative_pairs` 以无序规范化名字对为主键，保存 `reason`、`model`、`legacy` 和 `decided_at`。名字否定对永久阻止重复询问。
+`curation_match_names` 保存通过外部对应核实的 MusicBrainz 名称。字段为 `release_id`、`target_type`（`release` 或 `track`）、`target_id`、`field`、`mb_value`、`external_id`、`basis_link_id` 和 `basis_operation_id`。匹配名巡检只选至少有一首在场曲目的发行。`curation_artist_negative_pairs` 以无序规范化名字对为主键，保存 `reason`、`model`、`legacy` 和 `decided_at`。名字否定对永久阻止重复询问。
 
 规则 111 起，识别结论由程序给出，不再登记识别项，模型队列也跳过库里留下的识别项。升级投影将这张发行两种未结清的识别项置为 `resolved/superseded`，包括在途和搁置项；之后落下新结论时，仍未结清的识别项按结论结清（`resolveLegacyMatchItems`）。
 
