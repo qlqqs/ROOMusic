@@ -88,23 +88,22 @@ function ReleaseBody({ data, view, item, commands, refresh }: { data: ReleaseIss
   const fieldActions = useFieldIssueActions({ release, commands, refresh });
   const refreshVoid = () => void refresh();
   const wanted = view === "open" ? "open" : "reviewed";
-  const unidentifiedOpen = data.unidentified?.status === "open";
   const fields = data.fields.filter((field) => field.kind !== "plugin_unverified" && (view === "open" || field.status === "reviewed"));
   // 插件资料保留之后就不再是待处理（与归组、缺失曲目一样离开详情）；已处理视图里列出保留过的。
   const pluginFields = data.fields.filter((field) => field.kind === "plugin_unverified" && field.status === wanted);
   const matchData = matches.data;
   const done = view === "done" ? (item?.done ?? []) : [];
   const ignored = done.some((mark) => mark.category === "ignored");
-  // 外部来源区块只在有要你决定的事时出现：列表里标了外部来源、线索不足，或者还没有任何来源认出；已处理里是忽略过的。
+  // 外部来源区块只在有要你决定的事时出现：列表里标了外部来源，或者还没有任何来源认出；已处理里是忽略过的。
   const showSources =
     matchData !== undefined &&
-    (view === "open" ? item?.open?.source != null || unidentifiedOpen || sourcesVerdict(matchData, unidentifiedOpen) !== "matched" : ignored);
+    (view === "open" ? item?.open?.source != null || sourcesVerdict(matchData) !== "matched" : ignored);
   const reviewAction = (subject: Parameters<typeof ReviewAction>[0]["subject"]) => <ReviewAction subject={subject} release={release} commands={commands} />;
   return (
     <article className={styles.pane} aria-label={data.release.title}>
       <ReleaseHeader
         data={data}
-        extra={matchData === undefined ? null : <SourcePills data={matchData} unidentified={unidentifiedOpen} />}
+        extra={matchData === undefined ? null : <SourcePills data={matchData} />}
         actions={
           <>
             <RecheckButton releaseId={data.release_id} />
@@ -119,7 +118,7 @@ function ReleaseBody({ data, view, item, commands, refresh }: { data: ReleaseIss
           ))}
         </div>
       )}
-      {showSources ? <SourceTable releaseId={data.release_id} data={matchData} unidentified={unidentifiedOpen} refresh={refreshVoid} /> : null}
+      {showSources ? <SourceTable releaseId={data.release_id} data={matchData} refresh={refreshVoid} /> : null}
       {fields.length === 0 ? null : <FieldsSection fields={fields} renderFieldAction={fieldActions.field} renderReviewAction={reviewAction} />}
       {(data.artwork_unselected ?? data.artwork_missing)?.status === wanted ? <ArtworkIssueSection data={data} renderReviewAction={reviewAction} /> : null}
       {pluginFields.length === 0 ? null : <PluginDataSection fields={pluginFields} release={data.release} revision={data.revision} commands={commands} refresh={refresh} />}

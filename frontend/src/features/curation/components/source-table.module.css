@@ -106,8 +106,15 @@
   color: var(--color-success);
 }
 
-.state[data-state="unmatched"] > svg {
+.state[data-state="unmatched"] > svg,
+.state[data-state="query_error"] > svg,
+.state[data-state="unidentified"] > svg {
   color: var(--color-warning);
+}
+
+.state[data-state="try_later"] > svg,
+.state[data-state="pending"] > svg {
+  color: var(--text-secondary);
 }
 
 .state[data-state="conflict"] > svg {
@@ -225,6 +232,7 @@
 }
 
 .pill[data-state="unmatched"] > svg,
+.pill[data-state="query_error"] > svg,
 .pill[data-state="unidentified"] > svg {
   color: var(--color-warning);
 }

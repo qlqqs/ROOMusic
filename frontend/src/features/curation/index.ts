@@ -16,7 +16,8 @@ export { useCurationSettings, useUpdateCurationSettings } from "./hooks/use-cura
 export { useRedoFlow } from "./hooks/use-redo";
 export { curationKeys } from "./query-keys";
 // 待处理页（features/inbox）组合专辑详情用的部件：外部来源对照、已处理里的模型修正与放宽匹配、批量撤销。
-export { SourcePills, SourceTable, sourcesVerdict } from "./components/source-table";
+export { SourcePills, SourceTable } from "./components/source-table";
+export { sourcesVerdict } from "./identification-state";
 export { CurationBulkMenu, ReleaseCorrections, ReleaseRelaxedMatch } from "./components/done-sections";
 export { RecheckButton } from "./components/release-match-results";
 export { useReleaseMatchResults } from "./hooks/use-curation";

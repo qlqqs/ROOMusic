@@ -71,6 +71,16 @@ export function formatDayLabel(value: string, now: number = Date.now(), timeZone
   return formatDate(value, timeZone);
 }
 
+/** 将来的时刻：当天只写 `HH:mm`，第二天写“明天 HH:mm”，再往后写日期和时间。天数按日历日计，规则与 formatRelativeTime 相同。 */
+export function formatUpcomingTime(value: string, now: number = Date.now(), timeZone?: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return UNKNOWN_TIME;
+  const days = Math.round((calendarDayOf(date, timeZone) - calendarDayOf(new Date(now), timeZone)) / (24 * HOUR_MS));
+  if (days <= 0) return formatTime(value, timeZone);
+  if (days === 1) return messagesFor(libMessages).tomorrowAt(formatTime(value, timeZone));
+  return formatDateTime(value, timeZone);
+}
+
 /**
  * 相对时间：不到 1 分钟写“刚刚”，不到 1 小时写“N 分钟前”，同一天写“N 小时前”，前一天写“昨天”，两到六天写“N 天前”，
  * 七天及更早写日期（`YYYY-MM-DD`）。天数按日历日（浏览器所在时区）而不是 24 小时计。比 now 晚的时间（时钟偏差）也写“刚刚”。

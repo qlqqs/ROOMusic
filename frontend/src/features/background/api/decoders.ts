@@ -35,6 +35,8 @@ const queueDecoder = d.object({
   id: d.oneOf(BACKGROUND_QUEUE_IDS),
   state: d.oneOf(BACKGROUND_QUEUE_STATES),
   reason: d.nullable(d.oneOfOrOther(BACKGROUND_QUEUE_REASONS)),
+  // 原因是限流或连不上时，出问题的来源名。
+  source_name: d.nullable(d.string({ min: 1, max: 200 })),
   remaining: count(),
   eta_seconds: d.nullable(count()),
   retry_at: d.nullable(d.timestamp()),

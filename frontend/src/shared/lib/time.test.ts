@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarDayKey, formatDateTime, formatDayLabel, formatRelativeTime, formatTime, UNKNOWN_TIME } from "./time";
+import { calendarDayKey, formatDateTime, formatDayLabel, formatRelativeTime, formatTime, formatUpcomingTime, UNKNOWN_TIME } from "./time";
 
 describe("formatDateTime", () => {
   it("按指定时区格式化为 YYYY-MM-DD HH:mm", () => {
@@ -62,6 +62,34 @@ describe("formatRelativeTime", () => {
 
   it("无法解析时显示未知占位", () => {
     expect(formatRelativeTime("不是时间", now)).toBe(UNKNOWN_TIME);
+  });
+});
+
+describe("formatUpcomingTime", () => {
+  // 固定的“现在”：上海时间 2026-11-14 10:00。
+  const now = Date.parse("2026-11-14T10:00:00+08:00");
+  const at = (value: string) => formatUpcomingTime(value, now, "Asia/Shanghai");
+
+  it("当天只写时分，刚过去的时刻也一样", () => {
+    expect(at("2026-11-14T10:50:00+08:00")).toBe("10:50");
+    expect(at("2026-11-14T23:59:00+08:00")).toBe("23:59");
+    expect(at("2026-11-14T09:59:00+08:00")).toBe("09:59");
+  });
+
+  it("天数按日历日：第二天写“明天”，哪怕只差几分钟；再往后写日期和时间", () => {
+    expect(at("2026-11-15T10:20:00+08:00")).toBe("明天 10:20");
+    expect(formatUpcomingTime("2026-11-15T00:05:00+08:00", Date.parse("2026-11-14T23:58:00+08:00"), "Asia/Shanghai")).toBe("明天 00:05");
+    expect(at("2026-11-16T00:00:00+08:00")).toBe("2026-11-16 00:00");
+  });
+
+  it("日历日按给定时区算", () => {
+    const value = "2026-11-14T17:00:00Z"; // 上海 11-15 01:00
+    expect(formatUpcomingTime(value, now, "Asia/Shanghai")).toBe("明天 01:00");
+    expect(formatUpcomingTime(value, now, "UTC")).toBe("17:00");
+  });
+
+  it("无法解析时显示未知占位", () => {
+    expect(at("不是时间")).toBe(UNKNOWN_TIME);
   });
 });
 
