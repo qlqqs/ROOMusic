@@ -57,10 +57,19 @@ type identityCandidateRow struct {
 
 const identityOrder = "occurred_at DESC,id DESC,kind"
 
-func readIdentityCandidates(ctx context.Context, tx *sql.Tx, page, size int, positions ...int) ([]identityCandidateRow, error) {
-	window, args := candidateWindow("candidates", identityOrder, page, size, positions)
+// identityKeySQL 是候选 c 在收件箱里的键。
+const identityKeySQL = `CASE WHEN c.kind='resolve_artist_identity' THEN 'exception:' ELSE 'pending:' END||c.id`
+
+func readIdentityCandidates(ctx context.Context, tx *sql.Tx, page, size int) ([]identityCandidateRow, error) {
+	window, args := candidateWindow("candidates", identityOrder, page, size)
+	items, _, err := loadIdentityCandidates(ctx, tx, window, args...)
+	return items, err
+}
+
+// loadIdentityCandidates 读取 window 从 candidates 中选出的候选。
+func loadIdentityCandidates(ctx context.Context, tx *sql.Tx, window string, args ...any) ([]identityCandidateRow, []candidatePlace, error) {
 	rows, err := tx.QueryContext(ctx, identityCandidatesSQL+`, picked AS MATERIALIZED (`+window+`)
- SELECT CASE WHEN c.kind='resolve_artist_identity' THEN jsonb_build_object(
+ SELECT `+identityKeySQL+`,to_jsonb(c.occurred_at),CASE WHEN c.kind='resolve_artist_identity' THEN jsonb_build_object(
  'kind',c.kind,'exception_id',c.id,'artist',jsonb_build_object('id',a.artist_id,'name',a.effective_display_name),
  'source',x.input->>'source','external_id',x.input->>'external_id','note',x.input#>>'{basis,note}',
  'evidence',x.evidence,'changes',x.preview->'changes','reason_code',x.reason_code,'reasons',x.reasons,
@@ -71,18 +80,19 @@ func readIdentityCandidates(ctx context.Context, tx *sql.Tx, page, size int, pos
  LEFT JOIN curation_pending_items p ON c.kind<>'resolve_artist_identity' AND p.id=c.id`+identityProfileJoinsSQL+`
  LEFT JOIN release_effective r ON r.id=c.release_id ORDER BY c.occurred_at DESC,c.id DESC,c.kind`, args...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	items := []identityCandidateRow{}
+	items, places := []identityCandidateRow{}, []candidatePlace{}
 	for rows.Next() {
+		var place candidatePlace
 		row := identityCandidateRow{Kind: "identity", KeyPairs: []ArtistKeyPair{}}
-		if err := rows.Scan(&row.Identity); err != nil {
-			return nil, err
+		if err := rows.Scan(&place.key, &place.at, &row.Identity); err != nil {
+			return nil, nil, err
 		}
-		items = append(items, row)
+		items, places = append(items, row), append(places, place)
 	}
-	return items, rows.Err()
+	return items, places, rows.Err()
 }
 
 // ReadVerificationIdentity 与候选列表共用可见性及证据投影，供独立审查按项读取。

@@ -33,6 +33,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/dspsettings/irload"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	identityapi "github.com/qlqq/roomusic/backend/internal/identity/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/inbox"
 	inboxapi "github.com/qlqq/roomusic/backend/internal/inbox/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/insights"
 	insightsapi "github.com/qlqq/roomusic/backend/internal/insights/httpapi"
@@ -140,6 +141,7 @@ type options struct {
 	scanSchedulerClock  library.ScanSchedulerClock
 	directoryWatchClock library.ScanSchedulerClock
 	writeQuietPeriod    *time.Duration
+	indexRefreshGap     *time.Duration
 	// 测试直接插入旧目录夹具时暂停后台，搜索测试再显式回填。
 	pauseCatalogMaintenance bool
 	disableProgram          bool
@@ -179,6 +181,11 @@ func WithScanSchedulerClock(clock library.ScanSchedulerClock) Option {
 // WithWriteQuietPeriod 为扫描测试配置等待文件写完的时长。
 func WithWriteQuietPeriod(period time.Duration) Option {
 	return func(o *options) { o.writeQuietPeriod = &period }
+}
+
+// WithIndexRefreshGap 为测试缩短待处理索引与待认领集合的重建间隔，写入后不必等 30 秒才读到新项。
+func WithIndexRefreshGap(gap time.Duration) Option {
+	return func(o *options) { o.indexRefreshGap = &gap }
 }
 
 // WithDirectoryWatchClock 为目录事件和单根轮询注入时钟。
@@ -266,6 +273,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	governanceStore := governance.NewStore(database)
 	if lifecycle != nil {
 		governanceStore.WithLifecycle(lifecycle)
+	}
+	if assembly.indexRefreshGap != nil {
+		governanceStore.WithClaimRefreshGap(*assembly.indexRefreshGap)
 	}
 	libraryService := library.NewService(lifecycle, database, settings.DataDirectory, logger).WithScanConcurrency(settings.ScanWorkers).WithGovernance(governanceStore)
 	tags := tagwriteback.New(database, settings.DataDirectory)
@@ -524,7 +534,14 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return database != nil }))
 	libraryapi.New(database, guard, libraryService, settings.ReservedLibraryPaths(), logger).Register(mux)
 	libraryapi.RegisterUploads(mux, uploadService, guard, tokens)
-	inboxapi.Register(mux, guard, database, program.MatchRuleVersion, logger)
+	inboxReader := inbox.NewReader(database, governanceStore, program.MatchRuleVersion)
+	if lifecycle != nil {
+		inboxReader.WithLifecycle(lifecycle)
+	}
+	if assembly.indexRefreshGap != nil {
+		inboxReader.WithRefreshGap(*assembly.indexRefreshGap)
+	}
+	inboxapi.Register(mux, guard, inboxReader, logger)
 	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance).Register(mux)
 	// 受治理操作的撤销与展示：每种操作类型的能力由拥有对应业务表的包提供，operations/httpapi 不导入业务包。
 	operationsapi.New(database, guard, logger, operationKinds...).Register(mux)

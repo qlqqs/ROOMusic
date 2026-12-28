@@ -3,6 +3,7 @@ package governance
 
 import (
 	"context"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 )
@@ -26,5 +27,11 @@ func NewStore(database catalog.Queryer) *Store {
 // WithLifecycle 让待认领集合的后台重建随应用停机取消，在开始读取之前调用；只用于读取连接池的 Store。
 func (s *Store) WithLifecycle(ctx context.Context) *Store {
 	s.claims.lifecycle = ctx
+	return s
+}
+
+// WithClaimRefreshGap 设置两次重建待认领集合的最小间隔，在开始读取之前调用；只用于读取连接池的 Store。
+func (s *Store) WithClaimRefreshGap(gap time.Duration) *Store {
+	s.claims.set.Gap = gap
 	return s
 }

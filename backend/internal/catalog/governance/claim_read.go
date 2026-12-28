@@ -185,11 +185,6 @@ func (s *Store) ListClaims(ctx context.Context, params ClaimListParams) (ClaimPa
 	return page, err
 }
 
-func (s *Store) InboxClaims(ctx context.Context, ids []string) (ClaimPage, error) {
-	items, err := s.readClaimEntries(ctx, ids)
-	return ClaimPage{Items: items}, err
-}
-
 // readClaimEntries 按 ids 的次序读取列表项。
 func (s *Store) readClaimEntries(ctx context.Context, ids []string) ([]ClaimEntry, error) {
 	entries := []ClaimEntry{}

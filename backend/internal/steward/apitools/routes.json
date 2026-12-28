@@ -377,7 +377,7 @@
   {
     "method": "GET",
     "pattern": "/api/v1/admin/inbox",
-    "handler": "github.com/qlqq/roomusic/backend/internal/inbox/httpapi.Register.func1"
+    "handler": "github.com/qlqq/roomusic/backend/internal/app.Open.Register.func35"
   },
   {
     "method": "GET",

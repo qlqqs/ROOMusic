@@ -147,6 +147,8 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 
 两个候选列表均UNION两张信号表。两端发行都须有present曲目，且两键在任一端存在发行级或present轨级人工覆盖时保守隐藏。按解析后的艺人排除任何present曲目上同身份共同署名；不同身份或仅发行级共同署名不排除。忽略执行器的`resolved`不加共同署名排除，仍可恢复已隐藏的忽略记录。
 
+候选有两种读取：候选列表与收件箱索引整库计算；收件箱一页按键读取（`ReadInboxArtists`），名字候选先由两位艺人反查名字键，再只解析两端都在其中的信号，同一外部艺人按外部编号，身份候选按编号。两种读取共用信号解析、分组与排除的 SQL 片段。人工覆盖的排除写成 `NOT EXISTS`，不写成左连接后取空：覆盖表为空时后者被估成一行，整库计算会退化成逐行全扫。
+
 一一对应信号按 UUID 排列名字键和写法，`role` 标明左侧是 `album_artist` 或 `track_artist`。候选读取按角色提供 `album_artist_name` 和 `track_artist_name`，与两位艺人的 ID 顺序无关。同一组先按理由去重，再取最多三个例子，证据总数保留所有出处。
 
 `ArtistCandidateReason`新增可选`bracket_side=left|right`、`alias_part=inner|outer`，仅`bracket_alias`出现，无`track_id/role`。左右名字跟候选艺人对齐；`release_id`指带括号写法所在发行，`evidence_count`按两端发行组合计数。

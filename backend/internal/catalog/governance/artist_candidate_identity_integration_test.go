@@ -124,8 +124,8 @@ func legacyVerificationIdentityJSON(ctx context.Context) string {
  'artist_a',c.input->'artist_a','artist_b',c.input->'artist_b','before',c.input->'before','after',c.input->'after'))`
 }
 
-func legacyReadIdentityCandidates(ctx context.Context, tx *sql.Tx, page, size int, positions ...int) ([]identityCandidateRow, error) {
-	window, args := candidateWindow("candidates", identityOrder, page, size, positions)
+func legacyReadIdentityCandidates(ctx context.Context, tx *sql.Tx, page, size int) ([]identityCandidateRow, error) {
+	window, args := candidateWindow("candidates", identityOrder, page, size)
 	rows, err := tx.QueryContext(ctx, legacyIdentityCandidatesSQL+`, paged AS MATERIALIZED (`+window+` )
  SELECT CASE WHEN c.kind='resolve_artist_identity' THEN jsonb_build_object(
  'kind',c.kind,'exception_id',c.id,'artist',jsonb_build_object('id',a.artist_id,'name',a.effective_display_name),
