@@ -80,7 +80,7 @@ HTTP 边界在请求完成后恰好写出一个 `http.request.completed` 事件�
 | `method` | HTTP 方法 |
 | `route_template` | ServeMux 注册的安全路由模板（嵌套 mux 在完成时读取最终 `Request.Pattern`，不只保留外层命名空间）；无法匹配或落入 `/api` 兜底时为 `<unmatched>` |
 | `status` | 最终 HTTP 状态码；未显式写入时为 200 |
-| `response_bytes` | 实际写入响应的字节数 |
+| `response_bytes` | 处理函数写出的字节数（gzip 压缩前的大小；直接返回预压缩的 `assets/` 文件时为压缩后的大小，见 core0-runtime-contracts.md） |
 | `duration_ms` | 从进入中间件到完成事件的非负毫秒数 |
 | `actor_id` | 可选的稳定用户 ID，仅在已有认证查询成功时出现 |
 

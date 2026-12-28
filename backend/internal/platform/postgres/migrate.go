@@ -109,15 +109,17 @@ func Connect(ctx context.Context, databaseURL string) (*sql.DB, error) {
 	}
 	settings.RuntimeParams["jit"] = "off"
 	connection := stdlib.OpenDB(*settings)
-	const maxOpen, maxIdle, lifetime = 32, 8, 30 * time.Minute
+	// 空闲上限与总上限相同：并发回落时不立即关连接，下一次突发不用重新建连；闲置一段时间后再释放。
+	const maxOpen, maxIdle, idleTime, lifetime = 32, 32, 5 * time.Minute, 30 * time.Minute
 	connection.SetMaxOpenConns(maxOpen)
 	connection.SetMaxIdleConns(maxIdle)
+	connection.SetConnMaxIdleTime(idleTime)
 	connection.SetConnMaxLifetime(lifetime)
 	if err := connection.PingContext(ctx); err != nil {
 		_ = connection.Close()
 		return nil, &safeError{message: "无法连接数据库", cause: err}
 	}
-	slog.Info("数据库连接池已就绪", "max_open", maxOpen, "max_idle", maxIdle, "lifetime", lifetime, "exec_mode", settings.DefaultQueryExecMode.String())
+	slog.Info("数据库连接池已就绪", "max_open", maxOpen, "max_idle", maxIdle, "idle_time", idleTime, "lifetime", lifetime, "exec_mode", settings.DefaultQueryExecMode.String())
 	return connection, nil
 }
 

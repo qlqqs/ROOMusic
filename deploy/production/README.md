@@ -88,6 +88,8 @@ Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`p
 | `ROOMUSIC_PG_MAX_WAL_SIZE` | `4GB` | 两次检查点之间允许的预写日志量，只占磁盘，大曲库扫描时减少整页写入 |
 | `COMPOSE_PROJECT_NAME` | `roomusic-server` | 项目名；同机多个实例分别设置 |
 
+应用自身的内存软上限默认取可用内存（容器设了内存上限时取较小者）的一半，最低 768 MiB。要自己指定时，在 Compose 的 `app` 服务 `environment` 里加一行 `GOMEMLIMIT: "4GiB"`，填 `"off"` 表示不设上限；只写在 `.env` 里不会生效。启动日志的“Go 内存软上限”一行是实际取值。
+
 指定其他备份目录时，在 `.env` 写 `ROOMUSIC_BACKUP_DIR=/srv/roomusic-backups`。
 
 使用已有备份目录时，确保应用用户可读写该目录与其中的备份文件。
@@ -292,7 +294,7 @@ Subsonic 客户端经 `/rest/` 访问，原样转发即可，不受 Host 与 Ori
 
 - 禁止响应缓冲。应用会发送 `X-Accel-Buffering: no`；代理不能忽略它，其他代理需要显式关闭缓冲。
 - 上游读超时至少 **60 秒**（事件流每 15 秒发送心跳）。
-- 不压缩 `text/event-stream`，避免压缩器积攒事件导致延迟。
+- 不压缩 `text/event-stream`，避免压缩器积攒事件导致延迟。应用自身已按 gzip 压缩其余响应（网页脚本、接口数据、Subsonic 列表），代理不需要再压缩。
 
 可在现有 nginx 播放区代理 location 中加入下列设置（沿用原有 `proxy_pass` 与 Host 转发）：
 
