@@ -99,20 +99,40 @@ func TestPostgreSQLArtistReleaseOnlyParticipationBudgetBoundary(t *testing.T) {
 	f.exec(`UPDATE tracks SET artist='' WHERE id=$1::uuid`, extra)
 	_, _, err = affectedArtistReleases(context.Background(), f.database, []string{f.alpha})
 	assertArtistFailure(t, err, "artist_scope_too_large")
+	// 明细按“署名行加一百万”限量读取；超限须在读明细前就拒绝。
+	const detailQuery = "LIMIT 1000001"
+	database, tracer := f.traced()
 	for _, scope := range []ArtistSplitScope{aliases, albums} {
-		_, err := PreviewArtistSplit(context.Background(), f.database, f.alpha, scope)
+		_, err := PreviewArtistSplit(context.Background(), database, f.alpha, scope)
 		assertArtistFailure(t, err, "artist_scope_too_large")
 	}
+	if counted, read := len(tracer.matching("bounded_participants")), len(tracer.matching(detailQuery)); counted != 2 || read != 0 {
+		t.Fatalf("两次超限预览计数 %d 次、读取明细 %d 次，期望 2、0", counted, read)
+	}
+	if _, err := PreviewArtistSplit(context.Background(), database, f.beta, ArtistSplitScope{Mode: "aliases", NameKeyIDs: []string{f.keyBeta}}); err != nil || len(tracer.matching(detailQuery)) != 1 {
+		t.Fatalf("没超限的预览应读取一次明细：%v", err)
+	}
 	before := f.intentSnapshot()
-	name := "不得写入的新名"
-	rename := ArtistRenameRequest{ArtistID: f.alpha, ExpectedRevision: 1, Mode: "set", Name: &name}
 	merge := ArtistMergeRequest{ArtistID: f.beta, ExpectedRevision: 1, SourceArtistID: f.alpha, SourceExpectedRevision: 1}
 	split := ArtistSplitRequest{ArtistID: f.alpha, ExpectedRevision: 1, ArtistSplitScope: aliases, Basis: preview.Basis, Target: ArtistSplitTarget{Kind: "new"}}
-	for kind, execute := range map[string]operations.Executor{operations.TypeArtistRename: f.governor.RenameExecutor(rename), operations.TypeArtistMerge: f.governor.MergeExecutor(merge), operations.TypeArtistSplit: f.governor.SplitExecutor(split)} {
+	for kind, execute := range map[string]operations.Executor{operations.TypeArtistMerge: f.governor.MergeExecutor(merge), operations.TypeArtistSplit: f.governor.SplitExecutor(split)} {
 		_, err := f.run(kind, uuid.New(), kind, execute)
 		assertArtistFailure(t, err, "artist_scope_too_large")
 	}
 	if f.count() != 0 || f.intentSnapshot() != before || len(f.port.calls) != 0 {
 		t.Fatal("over-budget participation produced partial writes")
+	}
+	// 改名只刷新艺人资料，不重建发行，不受这个上限约束。
+	name := "超限艺人的新名"
+	renamed := mustArtistRename(t, f, f.alpha, &name)
+	display := func() string {
+		return f.strings(`SELECT effective_display_name FROM artist_profiles WHERE artist_id=$1`, f.alpha)[0]
+	}
+	if display() != name || f.revision(f.alpha) != 2 {
+		t.Fatalf("超限艺人改名后主名为 %q、版本 %d", display(), f.revision(f.alpha))
+	}
+	mustArtistUndo(t, f, operations.TypeArtistRename, renamed)
+	if display() != "Alpha" || f.revision(f.alpha) != 3 {
+		t.Fatalf("超限艺人撤销改名后主名为 %q、版本 %d", display(), f.revision(f.alpha))
 	}
 }

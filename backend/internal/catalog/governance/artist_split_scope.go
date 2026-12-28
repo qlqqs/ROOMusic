@@ -176,6 +176,10 @@ func buildArtistSplitPlan(ctx context.Context, q operations.Queryer, artist arti
 		}
 		sort.Strings(selectedReleases)
 	}
+	// 明细最多百万行，先确认参与曲目没有超过上限再读。
+	if _, err := countArtistParticipants(ctx, q, []string{artist.ID}, scope.NameKeyIDs, selectedReleases); err != nil {
+		return plan, err
+	}
 	// 不使用短命 credit_id；完全相同的重扫不会仅因生成新 UUID 或时间而让预览过期。
 	rows, err = q.QueryContext(ctx, `SELECT COALESCE(e.release_id,m.release_id)::text,COALESCE(e.track_id::text,''),n.key_id::text,n.id::text,e.role,e.artist_id::text,COALESCE(t.source_status,'release')
  FROM artist_effective_credits e JOIN artist_names n ON n.id=e.name_id LEFT JOIN tracks t ON t.id=e.track_id LEFT JOIN media m ON m.id=t.medium_id

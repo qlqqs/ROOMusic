@@ -11,6 +11,13 @@ import (
 
 var artistSeparatorRules = []string{";", "；", " / ", " feat. ", " ft. ", " with ", "、"}
 
+// RoleCreditJoinPattern 是 PostgreSQL 正则，用来在规范化后的艺人名里找可能拆开角色署名的连接符。
+// 它匹配 textnorm.SearchText 的结果：全角符号已折成半角，词间空格仍在。
+// textnorm.Text 会压掉标点旁的空格，feat. 等词前的空格可能丢失，不能用它的结果匹配。
+// 必须覆盖 RoleCreditJoins 与 artistSeparatorRules 的全部分隔符，只可多不可少；改分隔符时同步改这里。
+// 换行与 NUL 不在内，名字入库前已按它们切开。
+const RoleCreditJoinPattern = `[&,/;、]| (feat\.|ft\.|with )`
+
 // SplitExplicitArtistValues 只在半角或全角括号外按换行、NUL 与明确分隔符切段。
 // 括号深度仅决定切段位置，不解释括号语义，也不处理紧凑分隔符或姓名保护。
 func SplitExplicitArtistValues(raw string) []string {

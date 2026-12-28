@@ -18,9 +18,7 @@ const sameExternalPairsSQL = visibleCandidateArtistsSQL + `, links AS (
 ), separated(first_id,second_id) AS (
  SELECT least(coalesce(lo.redirect_artist_id,s.target_id),coalesce(ro.redirect_artist_id,b.id)),
  greatest(coalesce(lo.redirect_artist_id,s.target_id),coalesce(ro.redirect_artist_id,b.id))
- FROM curation_suppressions s JOIN artists b ON b.id=CASE
- WHEN s.value->>'artist_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
- THEN (s.value->>'artist_id')::uuid END
+ FROM curation_suppressions s JOIN artists b ON b.id=` + suppressedArtistSQL + `
  LEFT JOIN artist_overrides lo ON lo.artist_id=s.target_id LEFT JOIN artist_overrides ro ON ro.artist_id=b.id
  WHERE s.target_type='artist' AND s.subject='artist_merge'
  UNION ALL
@@ -76,9 +74,10 @@ func readSameExternal(ctx context.Context, tx *sql.Tx, page, size int, positions
 	if err != nil {
 		return nil, err
 	}
+	pairs := make([][2]string, len(items))
 	for i := range items {
 		item := &items[i].SameExternal
-		a, b := item.Artists[0].ID, item.Artists[1].ID
+		pairs[i] = [2]string{item.Artists[0].ID, item.Artists[1].ID}
 		for j, artist := range item.Artists {
 			summary, ok := summaries[artist.ID]
 			if !ok {
@@ -86,27 +85,67 @@ func readSameExternal(ctx context.Context, tx *sql.Tx, page, size int, positions
 			}
 			item.Artists[j] = summary
 		}
-		if err := autoMergeCandidateCheck(ctx, tx, a, b, item.ExternalID); err != nil {
-			status, code, message := operations.Problem(err)
-			if status != 409 {
-				return nil, err
-			}
-			item.Blocked = &artistCandidateBlock{Code: code, Message: message.In(i18n.FromContext(ctx))}
+	}
+	conflicts, err := autoMergeCandidateConflicts(ctx, tx, items, pairs)
+	if err != nil {
+		return nil, err
+	}
+	for i, conflict := range conflicts {
+		if conflict != nil {
+			_, code, message := operations.Problem(conflict)
+			items[i].SameExternal.Blocked = &artistCandidateBlock{Code: code, Message: message.In(i18n.FromContext(ctx))}
 		}
 	}
 	return items, nil
 }
 
-func autoMergeCandidateCheck(ctx context.Context, tx *sql.Tx, a, b, externalID string) error {
+// autoMergeCandidateConflicts 按自动合并的核对次序给出每对艺人的首个冲突，没有冲突的为 nil。
+// 分开决定与并列署名整页一次核对，只包含外部对应成立的艺人对。
+func autoMergeCandidateConflicts(ctx context.Context, tx *sql.Tx, items []sameExternalCandidateRow, pairs [][2]string) ([]error, error) {
+	conflicts := make([]error, len(pairs))
+	var linked []int
+	var linkedPairs [][2]string
+	for i, pair := range pairs {
+		err := checkCandidateEvidence(ctx, tx, pair, items[i].SameExternal.ExternalID)
+		if err != nil && !isConflict(err) {
+			return nil, err
+		}
+		if conflicts[i] = err; err == nil {
+			linked, linkedPairs = append(linked, i), append(linkedPairs, pair)
+		}
+	}
+	separations, err := artistSeparationConflicts(ctx, tx, linkedPairs)
+	if err != nil {
+		return nil, err
+	}
+	for j, i := range linked {
+		if conflicts[i] = separations[j]; conflicts[i] != nil {
+			continue
+		}
+		if err := checkCandidateMergeScope(ctx, tx, pairs[i]); err != nil {
+			if !isConflict(err) {
+				return nil, err
+			}
+			conflicts[i] = err
+		}
+	}
+	return conflicts, nil
+}
+
+func isConflict(err error) bool {
+	status, _, _ := operations.Problem(err)
+	return status == 409
+}
+
+func checkCandidateEvidence(ctx context.Context, tx *sql.Tx, pair [2]string, externalID string) error {
 	if MusicBrainzSpecialArtist(externalID) {
 		return operations.Conflict("no_strong_evidence", i18n.T("特殊用途艺人不能作为合并依据。", "You can't use a special-purpose artist as evidence for a merge."))
 	}
-	if err := checkArtistEvidence(ctx, tx, a, b, externalID, ""); err != nil {
-		return err
-	}
-	if err := CheckArtistSeparation(ctx, tx, a, b); err != nil {
-		return err
-	}
+	return checkArtistEvidence(ctx, tx, pair[0], pair[1], externalID, "")
+}
+
+func checkCandidateMergeScope(ctx context.Context, tx *sql.Tx, pair [2]string) error {
+	a, b := pair[0], pair[1]
 	target, err := autoMergeTarget(ctx, tx, a, b)
 	if err != nil {
 		return err
