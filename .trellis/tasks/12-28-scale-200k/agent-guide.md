@@ -47,6 +47,7 @@
   - `go build ./...`；
   - `go vet` 加改动的包，带 `-tags integration` 再跑一次；
   - `go test <改动的包> -count=1`，只跑单元测试，不连库，不用 `./...` 整树；
+  - 给某个服务新增或改写了查询时，别的包里用假驱动、遇到“未期望的夹具查询”就报错的单测也会经过它。用 `grep -rln '未期望的夹具查询' internal --include=*_test.go` 找出这些包，再看它们是否用到改动的服务，用到的一并跑单测，并把新查询补进假驱动（这类改动不算越界）。
   - `go test ./internal/app -run '^(TestPackageDependencyDirections|TestAPIEnums.*|TestTableOwnership.*)$' -count=1`；
   - 改了规范时 `python3 ../scripts/check-specs.py`。
 - 改了前端时（在 frontend/ 下）：`npm run typecheck`、`npm run lint`，以及改动文件对应的 `npx vitest run <文件>`；不跑 `npm run test` 全套。前端没装依赖就先 `npm ci`。

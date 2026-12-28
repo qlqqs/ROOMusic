@@ -64,6 +64,9 @@ func (d *handoffStore) QueryContext(_ context.Context, q string, args []driver.N
 			d.track, "合成发行", "合成发行", nil, nil, "演奏者", nil, nil, nil, nil, "[]", 1, 1, 0, nil, nil, nil, nil, "[]", "[]",
 			d.track, "[]", nil,
 		}}, nil
+	// 播放区按目录读取修订号复用曲目摘要；夹具的目录不变，修订号固定。
+	case strings.Contains(q, "FROM catalog_read_versions"):
+		return &handoffRows{values: []driver.Value{int64(1)}}, nil
 	case strings.Contains(q, "SELECT id FROM playback_zones"):
 		return &handoffRows{values: []driver.Value{args[1].Value}}, nil
 	case strings.Contains(q, "FROM playback_"):
