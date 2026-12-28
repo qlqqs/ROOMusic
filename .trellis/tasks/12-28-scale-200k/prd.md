@@ -91,3 +91,4 @@
 | `12-28-scale-artwork-thumbs` | 网页封面按尺寸取缩略图并与 Subsonic 共用缓存；解码名额按像素加权；缓存目录分片并随原图清理 |
 | `12-28-scale-listening-stats` | 播放记录按用户与曲目汇总，历史页、最近播放、常听改读汇总表 |
 | `12-28-scale-artist-counts` | 全部艺人的计数与可见性按 `catalog` 修订号在后台算一份，艺人列表、摘要、建议框、search3 空查询艺人栏改用它（在 browse-cache 之后） |
+| `12-28-scale-field-layers-diff` | 字段层刷新按差异写入，没变的行不删不插 |
