@@ -80,6 +80,14 @@ func SaveArtistCreditProposals(ctx context.Context, tx *sql.Tx, releaseID, diges
 		if pos < 1 || pos > len(group) || group[pos-1].ArtistID != p.Local.ArtistID || group[pos-1].Name != p.Local.Name {
 			continue
 		}
+		// 撤销过的对应不再拿去问，像已判不同的名字对一样不建提案。
+		suppressed, err := LinkSuppressed(ctx, tx, "artist", p.Local.ArtistID, "musicbrainz", p.External.ArtistID)
+		if err != nil {
+			return err
+		}
+		if suppressed {
+			continue
+		}
 		subject, objectID := "release", releaseID
 		switch p.Basis.Level {
 		case "release_group":
@@ -87,7 +95,7 @@ func SaveArtistCreditProposals(ctx context.Context, tx *sql.Tx, releaseID, diges
 		case "recording":
 			subject, objectID = "track", p.Local.TrackID
 		}
-		err := tx.QueryRowContext(ctx, `SELECT l.operation_id::text FROM external_links l JOIN operations o ON o.id=l.operation_id AND o.operation_type='external_link'
+		err = tx.QueryRowContext(ctx, `SELECT l.operation_id::text FROM external_links l JOIN operations o ON o.id=l.operation_id AND o.operation_type='external_link'
    WHERE l.source='musicbrainz' AND l.object_type=$1 AND l.object_id=$2 AND l.external_id=$3 AND NOT EXISTS(SELECT FROM operations r WHERE r.reverts_operation_id=o.id)
    FOR SHARE OF l`, subject, objectID, p.Basis.ExternalID).Scan(&p.Basis.OperationID)
 		if err == sql.ErrNoRows {

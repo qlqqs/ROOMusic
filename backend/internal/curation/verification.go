@@ -234,7 +234,12 @@ func readCreditPremise(ctx context.Context, q operations.Queryer, item PendingIt
 	var externalID string
 	err = q.QueryRowContext(ctx, `SELECT external_id FROM external_links WHERE object_type='artist' AND object_id=$1 AND source='musicbrainz'`, v.ArtistA).Scan(&externalID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return v, "", nil
+		// 撤销过的对应留有忽略记录，再判“同一艺人”也写不进去，按依据失效处理。
+		suppressed, err := LinkSuppressed(ctx, q, "artist", v.ArtistA, "musicbrainz", v.ExternalID)
+		if err != nil || !suppressed {
+			return v, "", err
+		}
+		return v, creditStale, nil
 	}
 	if err != nil {
 		return v, "", err
