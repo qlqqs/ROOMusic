@@ -1,7 +1,7 @@
 /* 与专辑卡片同一种网格（每列至少 160px）；总览里由书架改成一行横排。 */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--cover-grid-min), 1fr));
   gap: var(--space-6) var(--space-4);
   margin: 0;
   padding: 0;

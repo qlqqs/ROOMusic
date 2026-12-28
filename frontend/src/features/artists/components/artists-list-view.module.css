@@ -244,3 +244,16 @@
     pointer-events: auto;
   }
 }
+
+/* 大屏：字母放到左侧一栏，与第一行并排，人少的字母不再单独占一整行标题。 */
+@media (min-width: 1600px) {
+  .group {
+    grid-template-columns: 72px minmax(0, 1fr);
+    border-block-start: 1px solid var(--color-divider);
+  }
+
+  .groupHeading {
+    padding-block: var(--space-4) 0;
+    border-block-end: 0;
+  }
+}

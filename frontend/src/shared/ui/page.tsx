@@ -17,14 +17,16 @@ type PageProps = {
   actions?: ReactNode;
   /** 自定义页头（如歌单的封面头部），替换默认的标题、说明与操作；由它渲染唯一的 h1，文字与 title 相同。 */
   header?: ReactNode;
+  /** 浏览类页面（封面网格、书架、艺人目录）用 browse，随窗口变宽；其余限宽居中。 */
+  width?: "browse";
   children: ReactNode;
 };
 
 /** 已登录页面的统一结构：一个 h1、可选说明与操作，然后是各区块。 */
-export function Page({ title, compactTitle = false, titleAside, back, description, actions, header, children }: PageProps) {
+export function Page({ title, compactTitle = false, titleAside, back, description, actions, header, width, children }: PageProps) {
   usePageTitle(title);
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-width={width}>
       {header ?? (
         <header className={styles.header}>
           <div className={styles.heading} data-compact={compactTitle ? "" : undefined}>

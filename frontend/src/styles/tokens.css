@@ -244,6 +244,11 @@
 
   --layout-sidebar-width: 216px;
   --layout-content-max: 1240px;
+  /* 浏览类页面（封面网格、书架、艺人目录）随窗口变宽，到这个宽度为止。 */
+  --layout-browse-max: 2400px;
+  /* 封面网格每列的最小宽度与书架卡片宽；大屏（≥1600px）加大，见下方媒体查询。 */
+  --cover-grid-min: 160px;
+  --cover-shelf-width: 150px;
   --layout-page-inset-x: 32px;
   --layout-page-inset-y: 24px;
   --layout-topbar-height: 52px;
@@ -262,6 +267,13 @@
 
   /* 控件最小高度：桌面 32px，触屏与窄屏 44px（见下方媒体查询）。 */
   --control-height: 32px;
+}
+
+@media (min-width: 1600px) {
+  :root {
+    --cover-grid-min: 184px;
+    --cover-shelf-width: 176px;
+  }
 }
 
 @media (max-width: 1199px) {

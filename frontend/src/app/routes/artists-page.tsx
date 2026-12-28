@@ -15,7 +15,7 @@ export function ArtistsPage({ search }: { search: ArtistsSearch }) {
   const m = useMessages(routeMessages);
   const { viewer } = useViewerScope();
   return (
-    <Page title={m.artists} {...(viewer.role === "admin" ? { actions: <ArtistWebQueueControl /> } : {})}>
+    <Page width="browse" title={m.artists} {...(viewer.role === "admin" ? { actions: <ArtistWebQueueControl /> } : {})}>
       <ArtistsListView search={search} renderArtistPlay={renderArtistPlay} />
     </Page>
   );

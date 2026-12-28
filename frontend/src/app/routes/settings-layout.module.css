@@ -93,6 +93,10 @@
 @media (min-width: 1024px) {
   .settings {
     display: grid;
+    /* 分栏与内容合起来居中；宽度按最宽的一页（820px）算，切换分区时分栏不左右移动。 */
+    width: 100%;
+    max-width: calc(var(--layout-settings-nav-width) + 820px + 3 * var(--layout-page-inset-x));
+    margin-inline: auto;
     /* 分栏本身 176px，左侧再加页面的左右内边距，与主内容区的边距一致。 */
     grid-template-columns: calc(var(--layout-settings-nav-width) + var(--layout-page-inset-x)) minmax(0, 1fr);
     align-items: start;

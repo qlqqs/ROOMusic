@@ -41,6 +41,7 @@ export function FavoritesPage({ tab, page }: { tab: FavoritesTab; page: number }
   const { viewer } = useViewerScope();
   return (
     <Page
+      width="browse"
       title={m.favorites}
       header={<CollectionHero title={m.favorites} cover={<IconCover artwork={null} icon={<Star strokeWidth={1.5} />} />} tint="var(--color-accent-100)" owner={viewer.username} actions={null} />}
     >

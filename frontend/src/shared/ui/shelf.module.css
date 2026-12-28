@@ -9,7 +9,7 @@
   display: grid;
   grid-template-columns: none;
   grid-auto-flow: column;
-  grid-auto-columns: 150px;
+  grid-auto-columns: var(--cover-shelf-width);
   gap: var(--space-4);
   margin: -4px;
   padding: 4px;
@@ -64,5 +64,14 @@
 @media (hover: none) {
   .controls {
     display: none;
+  }
+}
+
+/* 大屏：卡片放大到一行正好 8 张（概览每排最多 8 张），窄到不够时仍按最小宽度横向滚动。 */
+@media (min-width: 1600px) {
+  .shelf,
+  .host > ul,
+  .host > div > ul {
+    grid-auto-columns: max(var(--cover-shelf-width), calc((100% - 7 * var(--space-4)) / 8));
   }
 }

@@ -101,7 +101,7 @@ export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderAct
     if (isHttpFailure(failureOf(detail.error), 404)) return <ArtistNotFound />;
     if (isArtistCatalogPreparing(detail.error)) {
       return (
-        <Page title={m.artist}>
+        <Page width="browse" title={m.artist}>
           <ArtistPreparing />
         </Page>
       );
@@ -111,7 +111,7 @@ export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderAct
   // 结果是重定向（不管是正在跳走，还是缓存里的旧结果正在重新读取）时先显示加载中，不把被合并的旧身份当作艺人页显示。
   if (data === undefined || data.redirect_artist_id !== null) {
     return (
-      <Page title={data?.artist.name ?? m.artist}>
+      <Page width="browse" title={data?.artist.name ?? m.artist}>
         <QueryContent query={detail} loading={<Skeleton label={m.loadingArtist} lines={6} />}>
           {() => <Skeleton label={m.openingArtist} lines={6} />}
         </QueryContent>
@@ -122,6 +122,7 @@ export function ArtistDetailView({ artistId, search, onRedirect, renderHeaderAct
   const aliases = <ArtistAliases detail={data} renderName={renderName} renderAddName={renderAddName} />;
   return (
     <Page
+      width="browse"
       title={artist.name}
       header={
         onMediaChanged === undefined ? (

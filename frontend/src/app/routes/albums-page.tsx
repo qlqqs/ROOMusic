@@ -14,7 +14,7 @@ export function AlbumsPage({ search }: { search: AlbumSearch }) {
   const m = useMessages(routeMessages);
   const { viewer } = useViewerScope();
   return (
-    <Page title={m.albums} back={<LibrarySwitch current="albums" />}>
+    <Page width="browse" title={m.albums} back={<LibrarySwitch current="albums" />}>
       <AlbumListView
         search={search}
         isAdmin={viewer.role === "admin"}

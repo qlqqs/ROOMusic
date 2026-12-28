@@ -52,7 +52,7 @@ export function SearchResultsView(props: SearchResultsViewProps) {
   const q = props.search.q;
   const title = q === undefined ? m.searchTitle : m.searchFor(q);
   return (
-    <Page title={title} compactTitle={title.length > COMPACT_TITLE_LENGTH}>
+    <Page width="browse" title={title} compactTitle={title.length > COMPACT_TITLE_LENGTH}>
       <div className={styles.narrowBox}>
         <GlobalSearchBox currentQuery={q} onPlayTrack={props.onPlayTrack} />
       </div>

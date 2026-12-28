@@ -81,7 +81,8 @@
   gap: 22px;
   min-width: 0;
   min-height: 0;
-  overflow-y: auto;
+  /* 横向不滚动：暂停时唱臂抬起，旋转后的 svg 外框会超出这一栏（画出来的唱臂仍完整）。 */
+  overflow: hidden auto;
   padding-block: var(--space-2);
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
@@ -399,5 +400,21 @@
   .bottomActions button[aria-pressed="true"] {
     border-radius: var(--radius-pill);
     background: color-mix(in srgb, var(--color-accent-700) 12%, transparent);
+  }
+}
+
+/* 大屏：两栏、唱片与控制台随窗口放大。 */
+@media (min-width: 1600px) {
+  .stage {
+    max-width: 1760px;
+  }
+  .left .deck {
+    width: min(46vh, 30vw, 560px);
+  }
+  .console {
+    width: min(520px, 100%);
+  }
+  .right {
+    width: min(680px, 100%);
   }
 }

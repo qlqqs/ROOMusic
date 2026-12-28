@@ -8,7 +8,7 @@ import { routeMessages } from "./messages";
 export function PlaylistsPage({ page }: { page: number }) {
   const m = useMessages(routeMessages);
   return (
-    <Page title={m.playlists}>
+    <Page width="browse" title={m.playlists}>
       <PlaylistsView page={page} generate={<StewardPlaylistButton />} />
     </Page>
   );

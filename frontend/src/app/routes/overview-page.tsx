@@ -31,7 +31,7 @@ export function OverviewPage() {
   const { viewer } = useViewerScope();
   const isAdmin = viewer.role === "admin";
   return (
-    <Page title={m.overview}>
+    <Page width="browse" title={m.overview}>
       <div className={styles.layout}>
         <div className={styles.columns}>
           <div className={styles.main}>

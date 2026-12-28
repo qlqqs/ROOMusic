@@ -1,8 +1,15 @@
 .page {
   display: grid;
   gap: var(--space-6);
+  width: 100%;
   max-width: var(--layout-content-max);
+  margin-inline: auto;
   padding: var(--layout-page-inset-y) var(--layout-page-inset-x) calc(var(--layout-page-inset-y) + var(--space-6));
+}
+
+/* 浏览类页面：随窗口变宽。 */
+.page[data-width="browse"] {
+  max-width: var(--layout-browse-max);
 }
 
 .header {
