@@ -134,7 +134,7 @@ func (s *Service) commandLocked(ctx context.Context, userID string, z *zoneRunti
 				return e
 			}
 		}
-		return store.updateZone(ctx, userID, plan.persisted, z.persisted.QueueRevision)
+		return store.UpdateZone(ctx, userID, z.persisted, plan.persisted)
 	}); err != nil {
 		return CommandResult{}, err
 	}
@@ -325,16 +325,21 @@ func (s *Service) plan(ctx context.Context, userID string, z *zoneRuntime, c Com
 				p.close = true
 				p.pause = true
 			}
-			p.persisted.Queue = queue.ReplaceQueue(q, c.TrackIDs, c.StartIndex, env)
+			if c.clientQueue && sameTracks(q.Entries, c.TrackIDs) {
+				// 客户端换曲、暂停时会重发同一队列：条目与队列版本不变，只移动当前项和位置。
+				p.persisted.Queue.CurrentEntryID = q.Entries[c.StartIndex].EntryID
+			} else {
+				p.persisted.Queue = queue.ReplaceQueue(q, c.TrackIDs, c.StartIndex, env)
+				p.change = replaceChange(p.persisted.Queue.Entries, tracks)
+				p.writeEntries = func(store *Store) error {
+					return store.ReplaceEntries(ctx, userID, z.persisted.ZoneID, p.persisted.Queue.Entries)
+				}
+			}
 			position(0)
 			if c.clientQueue {
 				position(clampPosition(p.persisted.Queue.CurrentEntryID, c.PositionSeconds, p.persisted.Queue.Entries, tracks))
 			}
 			p.clearFailures = true
-			p.change = replaceChange(p.persisted.Queue.Entries, tracks)
-			p.writeEntries = func(store *Store) error {
-				return store.ReplaceEntries(ctx, userID, z.persisted.ZoneID, p.persisted.Queue.Entries)
-			}
 		} else {
 			var next queue.State
 			var err error

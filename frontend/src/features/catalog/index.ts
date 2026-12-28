@@ -18,7 +18,7 @@ export { RecentlyAddedPanel } from "./components/recently-added-panel";
 export { ALBUM_PRIMARY_TYPES, ALBUM_SECONDARY_TYPES, albumArtistOf, albumMeta, fieldValueText, formatAlbumTypes, formatGenres, regionName } from "./format";
 export { creditRoleKey, creditRoleLabel, evidenceFieldLabel, reasonCodeLabel } from "./labels";
 export { albumListSearchFromState, MAX_SEARCH_BYTES, parseAlbumDetailSearch, parseAlbumSearch, parseSearchText, type AlbumDetailSearch, type AlbumSearch } from "./album-search";
-export { artworkPath, fetchSimilarTracks, fetchTrackSummaries, type SimilarStart } from "./api/endpoints";
+export { type ArtworkSize, artworkPath, fetchSimilarTracks, fetchTrackSummaries, type SimilarStart } from "./api/endpoints";
 export { releaseSummaryDecoder } from "./api/decoders";
 export { albumArtistRefsOf, decodeSimilarTracks, MAX_SIMILAR_TRACKS, MAX_TRACK_SUMMARY_BATCH, trackArtistOf, trackArtistRefsOf, trackSummaryDecoder, trackTitleOf, type TrackSummaryDTO } from "./api/track-summary";
 export { artistFilterRoles, artistInitialGroups, artistMetaText, artistRoleLabel, artistRoles, artistRolesText, artistSummaryDecoder, initialGroupLabel, type ArtistInitialGroup, type ArtistRole, type ArtistSummaryDTO } from "./api/artist-summary";

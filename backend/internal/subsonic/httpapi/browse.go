@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/artwork"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/listening"
 	"github.com/qlqq/roomusic/backend/internal/personal"
@@ -36,7 +37,7 @@ type Browse struct {
 	Listening          *listening.Service
 	NowPlaying         zones.NowPlayingNotifier
 	ReadArtwork        func(ctx context.Context, id string, head bool) (string, []byte, error)
-	DataDirectory      string
+	Artwork            *artwork.Store
 	// Lifecycle 是应用生命周期，停机时直发的原文件不再交付字节。
 	Lifecycle context.Context
 }

@@ -32,8 +32,8 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 	}
 	if _, err := tx.ExecContext(ctx, `WITH candidates AS NOT MATERIALIZED (
 		SELECT t.id,t.source_root_id,`+TrackDirectorySQL+` AS directory FROM tracks t
-		WHERE t.source_status='present' AND t.observed_at<(SELECT started_at FROM scan_runs WHERE id=$4::uuid)
-	), covered AS (`+scopedTrackRowsSQL+`)
+		WHERE t.source_status='present' AND NOT `+trackObservedSinceSQL("(SELECT started_at FROM scan_runs WHERE id=$4::uuid)")+`
+	), covered AS (`+scopedTrackRowsSQL("$1", "$2", "$3")+`)
 	INSERT INTO scan_missing_ids SELECT id FROM covered`, scope.wholeRoots, scope.roots, scope.directories, scanID); err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		rows, err := tx.QueryContext(ctx, `WITH batch AS (
 `+batch+`
   ), changed AS (
-   UPDATE tracks SET source_status='missing' WHERE id IN (SELECT id FROM batch) RETURNING id,medium_id
+   UPDATE tracks t SET source_status='missing',observed_at=`+TrackObservedAtSQL+` WHERE t.id IN (SELECT id FROM batch) RETURNING t.id,t.medium_id
   ) SELECT c.id::text,m.release_id FROM changed c JOIN media m ON m.id=c.medium_id ORDER BY c.id`, args...)
 		if err != nil {
 			return err

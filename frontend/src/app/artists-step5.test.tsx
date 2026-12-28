@@ -278,14 +278,14 @@ it("艺人列表使用摘要图片，艺人页头使用详情图片并在弹层�
   renderApp({ path: "/artists" });
 
   const link = await screen.findByRole("link", { name: detail.artist.name });
-  expect(within(link).getByAltText("").getAttribute("src")).toBe("/api/v1/artworks/artist-list-portrait");
+  expect(within(link).getByAltText("").getAttribute("src")).toBe("/api/v1/artworks/artist-list-portrait?size=128");
   await userEvent.click(link);
 
   const title = await screen.findByRole("heading", { name: detail.artist.name, level: 1 });
   const header = title.closest("header");
   if (header === null) throw new Error("找不到艺人页头");
   const scope = within(header);
-  expect(scope.getByAltText("").getAttribute("src")).toBe("/api/v1/artworks/m8-artist-portrait");
+  expect(scope.getByAltText("").getAttribute("src")).toBe("/api/v1/artworks/m8-artist-portrait?size=512");
   expect(scope.getByText(artistBio.text)).toBeTruthy();
   expect(scope.queryByText("合成样本作者")).toBeNull();
   await userEvent.click(scope.getByRole("button", { name: "图片来源：Wikimedia Commons · CC BY 4.0" }));

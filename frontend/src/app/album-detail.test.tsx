@@ -538,7 +538,7 @@ describe("专辑详情：封面", () => {
     setup({ groups: [album] });
     renderApp({ path: `/albums/${album.id}` });
     const image = await screen.findByRole("img", { name: "《Sample Symphonies》封面" });
-    expect(image.getAttribute("src")).toBe("/api/v1/artworks/cover-001.png");
+    expect(image.getAttribute("src")).toBe("/api/v1/artworks/cover-001.png?size=512");
     expect(image.getAttribute("loading")).toBe("eager");
     fireEvent.load(image);
     expect(document.querySelector('[data-state="loaded"]')).not.toBeNull();
@@ -549,7 +549,7 @@ describe("专辑详情：封面", () => {
     await userEvent.click(screen.getByRole("button", { name: "重新加载封面" }));
     const retried = await screen.findByRole("img", { name: "《Sample Symphonies》封面" });
     expect(retried).not.toBe(image);
-    expect(retried.getAttribute("src")).toBe("/api/v1/artworks/cover-001.png");
+    expect(retried.getAttribute("src")).toBe("/api/v1/artworks/cover-001.png?size=512");
     expect(screen.queryByText("封面无法加载")).toBeNull();
   });
 

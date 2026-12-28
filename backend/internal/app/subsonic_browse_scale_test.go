@@ -15,7 +15,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
 )
 
-func TestSubsonicBrowseScale(t *testing.T) {
+func TestPostgreSQLSubsonicBrowseScale(t *testing.T) {
 	if os.Getenv("ROOMUSIC_SUBSONIC_BROWSE_SCALE") != "1" {
 		t.Skip("通过 ROOMUSIC_SUBSONIC_BROWSE_SCALE=1 单独启用规模验收")
 	}

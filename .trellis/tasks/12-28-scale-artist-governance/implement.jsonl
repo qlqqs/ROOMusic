@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/artist-contracts.md", "reason": "艺人合并、改名、拆分与刷新范围"}
+{"file": ".trellis/spec/backend/governance-contracts.md", "reason": "治理写入与目录写锁"}
+{"file": ".trellis/spec/backend/curation-artist-contracts.md", "reason": "自动合并与模型核对的调用方"}
+{"file": ".trellis/spec/backend/inbox-contracts.md", "reason": "同一外部艺人候选"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "查询写法与索引"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码要求"}

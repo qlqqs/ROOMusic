@@ -446,6 +446,9 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 	stats := &incrementalStats{}
 	defer service.logIncrementalSummary(scanID, root.ID, options.Mode, stats)
 	cache := newParseCache(service, executor, scanID, root.ID, options, stats)
+	if root.state != nil {
+		cache.unchanged = root.state.unchanged
+	}
 	feedback := feedbackArg(feedbacks)
 	// 遍历前必须清理同一扫描重试留下的旧行，否则旧 observation 会混入本次候选。
 	if err := ingest.ClearStagedObservations(ctx, executor, scanID, root.ID); err != nil {
@@ -615,7 +618,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 			return err
 		}
 		if root.scope.wholeRequest() && !pipeline.walkErrorSeen {
-			cache.cleanup(ctx, root.directories)
+			cache.cleanup(ctx, root.directories, root.state.unchangedFiles())
 		}
 		// 整理语句可被取消中断，中断不是数据库故障：不记诊断，也不再继续整理，由末尾的 ctx.Err() 分支收口。
 		organizingFailed := func(err error, message string) {
@@ -688,9 +691,13 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 				}
 			}
 			if ctx.Err() == nil {
-				if _, err := ingest.TouchHeldSources(ctx, executor, scanID, root.ID); err != nil {
+				media, err := ingest.TouchHeldSources(ctx, executor, scanID, root.ID)
+				if err != nil {
 					captureProcessingError(err)
 					captureProcessingError(service.recordDiagnosticWith(ctx, executor, scanID, "", "catalog_write_failure", "无法更新保住来源的观察时间"))
+				}
+				if feedback != nil {
+					feedback.heldMedia = append(feedback.heldMedia, media...)
 				}
 			}
 			if ctx.Err() == nil {

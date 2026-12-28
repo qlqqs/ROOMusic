@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 )
 
@@ -35,19 +36,40 @@ func HoldSourceOnce(ctx context.Context, db Execer, scanID, rootID, kind, relati
 	return n > 0, err
 }
 
+// HeldSourceDB 读取保住的来源，并为更新观察时间单独开启事务。
+type HeldSourceDB interface {
+	StagingDB
+	TxBeginner
+}
+
 // TouchHeldSources 只更新 present 曲目的观察时间，不改变元数据或恢复 missing 曲目。
-func TouchHeldSources(ctx context.Context, db StagingDB, scanID, rootID string) (int64, error) {
+// 返回这些曲目所在的碟：读不了的子目录会保住整棵子树，它们可能在本轮读过的目录之外。
+func TouchHeldSources(ctx context.Context, db HeldSourceDB, scanID, rootID string) ([]string, error) {
 	var held bool
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM scan_held_sources WHERE scan_run_id=$1 AND root_id=$2)`, scanID, rootID).Scan(&held)
 	if err != nil || !held {
-		return 0, err
+		return nil, err
 	}
-	result, err := db.ExecContext(ctx, `UPDATE tracks t SET observed_at=NOW()
- WHERE t.source_root_id=$2::uuid AND t.source_status='present' AND `+heldSourceMatches, scanID, rootID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var media []string
+	err = touchObservedAt(ctx, db, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `WITH touched AS (
+ UPDATE tracks t SET observed_at=NOW()
+ WHERE t.source_root_id=$2::uuid AND t.source_status='present' AND `+heldSourceMatches+` RETURNING t.medium_id
+ ) SELECT DISTINCT medium_id::text FROM touched`, scanID, rootID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var medium string
+			if err := rows.Scan(&medium); err != nil {
+				return err
+			}
+			media = append(media, medium)
+		}
+		return rows.Err()
+	})
+	return media, err
 }
 
 // HoldIncompleteDirectories 在范围对齐后撤回整个受影响的归组范围，保住已有物理及虚拟曲目。
@@ -62,8 +84,11 @@ func HoldIncompleteDirectories(ctx context.Context, db Execer, scanID, rootID st
  AND organization_scope IN (SELECT organization_scope FROM affected) RETURNING relative_path
  )
  INSERT INTO scan_held_sources(scan_run_id,root_id,kind,relative_path)
- SELECT $1,$2,'file',t.relative_path FROM tracks t WHERE t.source_root_id=$2 AND t.source_status='present'
- AND (`+TrackDirectorySQL+`=ANY($3) OR t.relative_path IN (SELECT relative_path FROM discarded))
+ SELECT $1::uuid,$2::uuid,'file',t.relative_path FROM tracks t WHERE t.source_root_id=$2 AND t.source_status='present'
+ AND `+trackInDirectoriesSQL("$3")+`
+ UNION
+ SELECT $1::uuid,$2::uuid,'file',t.relative_path FROM discarded d JOIN tracks t ON t.source_root_id=$2 AND t.source_status='present'
+ AND md5(t.relative_path)=md5(d.relative_path) AND t.relative_path=d.relative_path
  ON CONFLICT DO NOTHING`, scanID, rootID, directories)
 	return err
 }

@@ -437,7 +437,7 @@ func (s *Service) applyRenderEvent(userID string, z *zoneRuntime, h *renderHandl
 		return true, nil
 	}
 	// 异步事件也必须先提交；失败保留原状态，并由消费者重试该条事件。
-	if err := s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, p) }); err != nil {
+	if err := s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, z.persisted, p) }); err != nil {
 		s.reportAsync("render_"+e.Kind, userID, p.ZoneID, err)
 		return false, nil
 	}
@@ -582,7 +582,7 @@ func (s *Service) applyTime(userID string, z *zoneRuntime, h *renderHandle, e Ev
 	p.PositionSavedAt = at
 	p.Revision++
 	if now.Sub(z.positionWrittenAt) >= PositionSaveInterval {
-		if err := s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, p) }); err != nil {
+		if err := s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, z.persisted, p) }); err != nil {
 			s.reportAsync("position", userID, p.ZoneID, err)
 			return nil
 		}
@@ -703,7 +703,7 @@ func (s *Service) scheduleResume(userID string, z *zoneRuntime, nextEntryID stri
 		}
 		p := z.persisted
 		p.Revision++
-		if err := s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, p) }); err != nil {
+		if err := s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, z.persisted, p) }); err != nil {
 			s.reportAsync("resume", userID, p.ZoneID, err)
 			s.scheduleResume(userID, z, nextEntryID, seconds)
 			return

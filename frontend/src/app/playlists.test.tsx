@@ -161,10 +161,10 @@ describe("侧栏的歌单导航", () => {
     const images = (element: HTMLElement) => [...element.querySelectorAll("img")].map((image) => image.getAttribute("src")?.split("/").at(-1));
     // 4 张：方格里四格，没有封面的那一格是图标。
     const four = await link("四张封面");
-    expect(images(four)).toEqual(["cover-a.png", "cover-b.png", "cover-d.png"]);
+    expect(images(four)).toEqual(["cover-a.png?size=128", "cover-b.png?size=128", "cover-d.png?size=128"]);
     expect(four.querySelectorAll("svg")).toHaveLength(1);
     // 1–3 张：只用第一张。
-    expect(images(await link("两张封面"))).toEqual(["cover-e.png"]);
+    expect(images(await link("两张封面"))).toEqual(["cover-e.png?size=128"]);
     // 第一张没有封面：图标，不跳过它去用后面的。
     const noFirst = await link("第一张没有封面");
     expect(images(noFirst)).toEqual([]);

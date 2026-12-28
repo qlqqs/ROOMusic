@@ -86,7 +86,7 @@ func newScanPipeline(ctx context.Context, service *Service, executor scanExecuto
 	pipeline := &scanPipeline{ctx: ctx, service: service, executor: executor, scanID: scanID, root: root,
 		cache: cache, feedback: feedback, changed: make(map[string]error), pending: make(map[string]bool), stageFailed: stageFailed}
 	pipeline.stager = ingest.NewObservationStager(scanID, root.ID)
-	pipeline.staged = scanWriteBatch[stagedSource]{executor: executor, write: pipeline.writeStaged,
+	pipeline.staged = scanWriteBatch[stagedSource]{write: asyncBatchWrite(executor, pipeline.writeStaged),
 		rollback: pipeline.stager.Rollback, settle: pipeline.settleStaged}
 	workers := service.scanWorkerCount()
 	pipeline.pool = workpool.NewOrdered(ctx, workers, 2*workers, pipeline.apply)

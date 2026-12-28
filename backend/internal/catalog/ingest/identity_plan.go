@@ -253,7 +253,7 @@ func borrowFingerprints(ctx context.Context, database StagingDB, scanID, rootID 
         FROM tracks t
         WHERE t.source_root_id=$2::uuid AND t.source_status='present'
           AND t.content_fingerprint IS NOT NULL AND t.source_size IS NOT NULL AND t.source_modified_at IS NOT NULL
-          AND ($3::text[] IS NULL OR `+TrackDirectorySQL+`=ANY($3))
+          AND `+trackInScanScopeSQL("$3", directories)+`
           AND NOT `+heldSourceMatches+`
           AND NOT EXISTS (SELECT 1 FROM scan_observations used
               WHERE used.scan_run_id=$1::uuid AND used.root_id=$2::uuid AND used.matched_track_id=t.id)
@@ -446,18 +446,21 @@ func applyFingerprint(ctx context.Context, database StagingDB, scanID, rootID, p
 
 // 配对键：(指纹, CUE 起点, CUE 终点)，空值按相等处理。曲目侧只有 CUE 虚拟轨才带区间——物理轨的 cue_* 列可能保存着
 // 单轨 CUE 合并进来的证据，而暂存的物理观察没有这些值。
-const (
-	vanishedTracksCTE = `vanished AS (
+func vanishedTracksCTE(directories []string) string {
+	return `vanished AS (
 		SELECT t.id, t.content_fingerprint AS fingerprint,
 		       CASE WHEN t.source_kind='cue_virtual' THEN t.cue_index_frames END AS index_frames,
 		       CASE WHEN t.source_kind='cue_virtual' THEN t.cue_end_frames END AS end_frames
 		FROM tracks t
 		WHERE t.source_root_id=$2::uuid AND t.source_status='present' AND t.content_fingerprint IS NOT NULL
-		  AND ($3::text[] IS NULL OR ` + TrackDirectorySQL + `=ANY($3))
+		  AND ` + trackInScanScopeSQL("$3", directories) + `
           AND NOT ` + heldSourceMatches + `
 		  AND NOT EXISTS (SELECT 1 FROM scan_observations used
 		                  WHERE used.scan_run_id=$1::uuid AND used.root_id=$2::uuid AND used.planned_track_id=t.id)
 	)`
+}
+
+const (
 	newSourcesCTE = `new_sources AS (
 		SELECT o.id, o.organization_scope, COALESCE(o.fingerprint_path, o.relative_path) AS path,
 		       o.content_fingerprint AS fingerprint, o.cue_index_frames AS index_frames, o.cue_end_frames AS end_frames
@@ -472,7 +475,7 @@ const (
 // 本轮消失的曲目按指纹键配对；两侧都恰好一条才沿用原曲目。其余不重绑定，逐键记 identity_ambiguous；
 // 配对后仍为空的换内容观察写为新曲目，记 content_replaced。
 func pairVanishedTracks(ctx context.Context, database StagingDB, scanID, rootID string, directories []string, plan *RootPlan) error {
-	if _, err := database.ExecContext(ctx, `WITH `+vanishedTracksCTE+`, `+newSourcesCTE+`,
+	if _, err := database.ExecContext(ctx, `WITH `+vanishedTracksCTE(directories)+`, `+newSourcesCTE+`,
 		keyed_vanished AS (SELECT v.*, COUNT(*) OVER (PARTITION BY v.fingerprint, v.index_frames, v.end_frames) AS peers FROM vanished v),
 		keyed_new AS (SELECT n.*, COUNT(*) OVER (PARTITION BY n.fingerprint, n.index_frames, n.end_frames) AS peers FROM new_sources n)
 		UPDATE scan_observations o SET planned_track_id=pair.track_id
@@ -485,7 +488,7 @@ func pairVanishedTracks(ctx context.Context, database StagingDB, scanID, rootID 
 		return err
 	}
 	// 配对完成后，仍在两侧都非空的键就是歧义键。
-	rows, err := database.QueryContext(ctx, `WITH `+vanishedTracksCTE+`, `+newSourcesCTE+`
+	rows, err := database.QueryContext(ctx, `WITH `+vanishedTracksCTE(directories)+`, `+newSourcesCTE+`
 		SELECT first_path, COUNT(*) OVER () FROM (
 			SELECT MIN(n.path) AS first_path
 			FROM new_sources n
@@ -550,7 +553,7 @@ func withholdSuspiciousScopes(ctx context.Context, database StagingDB, scanID, r
 		         WHERE v.fingerprint=o.content_fingerprint AND v.index_frames IS NOT DISTINCT FROM o.cue_index_frames AND v.end_frames IS NOT DISTINCT FROM o.cue_end_frames)))
 		GROUP BY o.organization_scope
 	)`
-	rows, err := database.QueryContext(ctx, `WITH `+vanishedTracksCTE+`, `+suspiciousCTE+`
+	rows, err := database.QueryContext(ctx, `WITH `+vanishedTracksCTE(directories)+`, `+suspiciousCTE+`
 		SELECT first_path, COUNT(*) OVER () FROM suspicious
 		ORDER BY organization_scope LIMIT `+fmt.Sprint(maxPlanDiagnosticsPerKind), scanID, rootID, directories)
 	if err != nil {
@@ -568,7 +571,7 @@ func withholdSuspiciousScopes(ctx context.Context, database StagingDB, scanID, r
 		return err
 	}
 	rows.Close()
-	_, err = database.ExecContext(ctx, `WITH `+vanishedTracksCTE+`, `+suspiciousCTE+`
+	_, err = database.ExecContext(ctx, `WITH `+vanishedTracksCTE(directories)+`, `+suspiciousCTE+`
 		UPDATE scan_observations SET withheld=TRUE
 		WHERE scan_run_id=$1::uuid AND root_id=$2::uuid AND organization_scope IN (SELECT organization_scope FROM suspicious)`, scanID, rootID, directories)
 	return err

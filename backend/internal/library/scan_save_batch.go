@@ -20,6 +20,15 @@ var (
 	scanSaveBatchDuration = time.Second
 )
 
+// 一次最多为这么多首未变曲目写入观察时间。
+const scanTouchBatchTracks = 2000
+
+// unchangedCandidate 是等待写入观察时间的未变候选。候选留到写入有结果为止，失败时据此排除它的来源。
+type unchangedCandidate struct {
+	candidate ingest.OrganizedCandidate
+	tracks    []string
+}
+
 type preparedCandidate struct {
 	source          ingest.CandidateWrite
 	key, signature  string
@@ -40,6 +49,8 @@ type candidateSaver struct {
 	changes       *ingest.ScanFeedback
 	store         *artwork.Store
 	pending       []preparedCandidate
+	unchanged     scanWriteBatch[unchangedCandidate]
+	touching      int
 	firstErr      error
 	globalFailure bool
 }
@@ -51,15 +62,38 @@ func (service *Service) persistStagedCandidatesWithOptions(ctx context.Context, 
 			err = errors.Join(err, saver.store.CleanupBinding(context.WithoutCancel(ctx), executor, p.stored, artwork.Binding{}, false))
 		}
 	}()
+	saver.unchanged = scanWriteBatch[unchangedCandidate]{write: saver.touchUnchanged, settle: func(c unchangedCandidate, err error) error {
+		if err != nil {
+			saver.candidateFailed(context.WithoutCancel(ctx), c.candidate, err)
+		} else {
+			stats.candidatesSkipped++
+		}
+		return nil
+	}}
+	err = saver.saveScopes(ctx, options.Mode == ScanModeIncremental)
+	// 保存中断时也写入：已经判定未变的候选不因攒批而少记观察时间。
+	if flushErr := saver.unchanged.flush(ctx); flushErr != nil {
+		err = errors.Join(err, flushErr)
+	}
+	if err != nil {
+		return err
+	}
+	if saver.firstErr != nil && !saver.globalFailure {
+		return localScanFailure{saver.firstErr}
+	}
+	return saver.firstErr
+}
+
+func (s *candidateSaver) saveScopes(ctx context.Context, incremental bool) error {
 	scopePage := ingest.StagedScopes
-	if saver.feedback != nil {
-		saver.changes = saver.feedback.changes
+	if s.feedback != nil {
+		s.changes = s.feedback.changes
 		scopePage = ingest.PlannedStagedScopes
 	}
 	for lastScope := ""; ; {
-		scopes, err := scopePage(ctx, executor, scanID, root.ID, lastScope)
+		scopes, err := scopePage(ctx, s.executor, s.scanID, s.root.ID, lastScope)
 		if err != nil {
-			return saver.diagnose(ctx, "", err)
+			return s.diagnose(ctx, "", err)
 		}
 		if len(scopes) == 0 {
 			break
@@ -68,24 +102,48 @@ func (service *Service) persistStagedCandidatesWithOptions(ctx context.Context, 
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := saver.prepareScope(ctx, scope, options.Mode == ScanModeIncremental); err != nil {
+			if err := s.prepareScope(ctx, scope, incremental); err != nil {
 				return err
 			}
-			if len(saver.pending) > 0 {
-				saver.pending[len(saver.pending)-1].completedScopes++
+			if len(s.pending) > 0 {
+				s.pending[len(s.pending)-1].completedScopes++
 			} else {
-				saver.feedback.scopeDone(ctx)
+				s.feedback.scopeDone(ctx)
 			}
 		}
 		lastScope = scopes[len(scopes)-1]
 	}
-	if err := saver.flush(ctx); err != nil {
+	return s.flush(ctx)
+}
+
+// skipUnchanged 攒下未变候选，凑够曲目数就写入观察时间。
+func (s *candidateSaver) skipUnchanged(ctx context.Context, c ingest.OrganizedCandidate, tracks []string) error {
+	dropCandidateArtwork(c)
+	s.touching += len(tracks)
+	if err := s.unchanged.add(ctx, unchangedCandidate{candidate: c, tracks: tracks}, 0); err != nil {
 		return err
 	}
-	if saver.firstErr != nil && !saver.globalFailure {
-		return localScanFailure{saver.firstErr}
+	if s.touching >= scanTouchBatchTracks {
+		return s.unchanged.flush(ctx)
 	}
-	return saver.firstErr
+	return nil
+}
+
+func (s *candidateSaver) touchUnchanged(ctx context.Context, candidates []unchangedCandidate) error {
+	s.touching = 0
+	var tracks []string
+	for _, c := range candidates {
+		tracks = append(tracks, c.tracks...)
+	}
+	return ingest.TouchTracks(ctx, s.executor, tracks)
+}
+
+func dropCandidateArtwork(c ingest.OrganizedCandidate) {
+	for _, tracks := range c.Mediums {
+		for i := range tracks {
+			tracks[i].Observation.Artwork = nil
+		}
+	}
 }
 
 func (s *candidateSaver) remember(err error, local bool) {
@@ -202,11 +260,7 @@ func (s *candidateSaver) prepare(ctx context.Context, c ingest.OrganizedCandidat
 			if err != nil {
 				s.service.warnCandidateState(s.scanID, s.root.ID, "read")
 			} else if unchanged {
-				if err := ingest.TouchTracks(ctx, s.executor, tracks); err != nil {
-					return nil, err
-				}
-				s.stats.candidatesSkipped++
-				return nil, nil
+				return nil, s.skipUnchanged(ctx, c, tracks)
 			}
 		}
 	}
@@ -251,11 +305,7 @@ func (s *candidateSaver) prepare(ctx context.Context, c ingest.OrganizedCandidat
 	if p.signature == "" {
 		s.root.markUnstableCandidate(c)
 	}
-	for _, tracks := range c.Mediums {
-		for i := range tracks {
-			tracks[i].Observation.Artwork = nil
-		}
-	}
+	dropCandidateArtwork(c)
 	p.source = ingest.PrepareCandidate(c, attachments)
 	return &p, nil
 }

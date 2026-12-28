@@ -91,7 +91,11 @@ resource authority. Components must handle 401 by returning to session recovery,
 
 The browser never constructs a host file URL. Cover components consume an
 authorized resource ID/URL returned by the API and show deterministic fallback,
-loading, and broken-image states. Ordinary screens do not display raw NAS paths
+loading, and broken-image states.
+封面与艺人图的地址只经 `artworkPath(resourceId, size)` 生成，`size` 必填，按显示尺寸的 2 倍选档：不超过 64px 的小图、
+模糊背景与取色用 128，卡片、页头与详情页封面用 512，全屏唱片用 1024；Media Session 同时给 512 与 1024 并写 `sizes`。
+只用这三档（`ArtworkSize`），不用 `srcset`，同一张封面在各处共用缓存；界面上不请求原图。
+Ordinary screens do not display raw NAS paths
 or sensitive scan diagnostics.
 
 ## Accessibility

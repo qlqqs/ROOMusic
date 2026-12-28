@@ -39,7 +39,7 @@ export function PlayerProvider({ userId, children, controller: supplied }: { use
       locks: browserLocks(),
       createAudio: () => new Audio(),
       mediaSession: browserMediaSession(),
-      artworkUrl: (id) => new URL(artworkPath(id), window.location.origin).href,
+      artworkUrl: (id, size) => new URL(artworkPath(id, size), window.location.origin).href,
       userAgent: navigator.userAgent,
       maxTouchPoints: navigator.maxTouchPoints,
       visibility: documentVisibility(),

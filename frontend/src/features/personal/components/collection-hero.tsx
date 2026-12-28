@@ -82,7 +82,7 @@ function IconCoverImage({ artwork, icon }: { artwork: ArtworkDTO | null; icon: R
   const photo = artwork !== null && !failed;
   return (
     <div className={styles.iconCover} data-photo={photo ? "" : undefined} aria-hidden="true">
-      {photo ? <img className={styles.iconCoverImage} src={artworkPath(artwork.resource_id)} alt="" onError={() => setFailed(true)} /> : null}
+      {photo ? <img className={styles.iconCoverImage} src={artworkPath(artwork.resource_id, 512)} alt="" onError={() => setFailed(true)} /> : null}
       <span className={styles.iconCoverGlyph}>{icon}</span>
     </div>
   );

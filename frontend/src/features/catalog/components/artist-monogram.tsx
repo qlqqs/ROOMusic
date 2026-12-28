@@ -40,7 +40,7 @@ export function ArtistMonogram({ id, name, image = null, size = "small" }: { id:
   if (image !== null && failed !== image) {
     return (
       <span className={styles.monogram} data-size={size} data-image="" style={style} aria-hidden="true">
-        <img className={styles.image} src={artworkPath(image)} alt="" loading="lazy" decoding="async" onError={() => setFailed(image)} />
+        <img className={styles.image} src={artworkPath(image, size === "small" || size === "medium" ? 128 : 512)} alt="" loading="lazy" decoding="async" onError={() => setFailed(image)} />
       </span>
     );
   }

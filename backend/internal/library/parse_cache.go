@@ -54,8 +54,10 @@ type parseCache struct {
 	loaded, overflow     bool
 	entries              map[string]parseCacheEntry
 	fileIDKeys           map[string][]string
-	seen                 []string
-	writes               scanWriteBatch[parseCacheWrite]
+	// unchanged 是签名命中的目录：上次发布签名时已清掉其中不存在的文件，命中项不必逐行标记，清理时整个目录放过。
+	unchanged directoryInventory
+	seen      []string
+	writes    scanWriteBatch[parseCacheWrite]
 }
 
 // parseCacheWrite 是一条等待写入的解析缓存。
@@ -66,7 +68,7 @@ type parseCacheWrite struct {
 
 func newParseCache(service *Service, executor scanExecutor, scanID, rootID string, options StartOptions, stats *incrementalStats) *parseCache {
 	cache := &parseCache{service: service, executor: executor, scanID: scanID, rootID: rootID, mode: options.Mode, stats: stats, fileIDKeys: options.fileIDKeys}
-	cache.writes = scanWriteBatch[parseCacheWrite]{executor: executor, write: cache.writeEntries, settle: cache.written}
+	cache.writes = scanWriteBatch[parseCacheWrite]{write: asyncBatchWrite(executor, cache.writeEntries), settle: cache.written}
 	return cache
 }
 
@@ -170,6 +172,9 @@ func (cache *parseCache) applyAudio(ctx context.Context, audio scanAudio) {
 	}
 	if audio.cached {
 		cache.stats.parseCacheHits++
+		if cache.unchanged[ingest.DirectoryOf(audio.relative)] != nil {
+			return
+		}
 		cache.seen = append(cache.seen, audio.relative)
 		if len(cache.seen) == parseCacheDirectoryLimit {
 			cache.flushSeen(ctx)
@@ -270,9 +275,14 @@ func (cache *parseCache) flushSeen(ctx context.Context) {
 	cache.seen = cache.seen[:0]
 }
 
-func (cache *parseCache) cleanup(ctx context.Context, directories []string) {
-	if _, err := cache.executor.ExecContext(ctx, `DELETE FROM library_parse_cache WHERE root_id=$1::uuid
-        AND seen_scan_id IS DISTINCT FROM $2::uuid AND ($3::text[] IS NULL OR directory=ANY($3))`, cache.rootID, cache.scanID, directories); err != nil {
+// cleanup 删掉本轮没有看到的缓存。directories 是局部范围；为 nil 时清理整根，放过 unchanged 中的目录。
+func (cache *parseCache) cleanup(ctx context.Context, directories, unchanged []string) {
+	scope, dirs := `EXISTS (SELECT FROM unnest($3::text[]) d(directory) WHERE d.directory=c.directory)`, directories
+	if directories == nil {
+		scope, dirs = `NOT `+scope, unchanged
+	}
+	if _, err := cache.executor.ExecContext(ctx, `DELETE FROM library_parse_cache c WHERE c.root_id=$1::uuid
+        AND c.seen_scan_id IS DISTINCT FROM $2::uuid AND `+scope, cache.rootID, cache.scanID, dirs); err != nil {
 		cache.warn("cleanup")
 	}
 }

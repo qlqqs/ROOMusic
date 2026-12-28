@@ -246,7 +246,7 @@ func TestPostgreSQLZonesStoreRoundTrip(t *testing.T) {
 		requireZonesOK(t, err)
 		zone.Settings = PlaybackSettings{Leveling: "album", Crossfade: true, CrossfadeSeconds: 8, Gapless: false, Quality: "lossy", SampleRate: sampleRate, Downmix: DefaultDownmixDocument(), PEQ: DefaultPEQDocument(), Convolution: DefaultConvolutionDocument()}
 		zone.Revision, zone.QueueRevision = 7, 4
-		requireZonesOK(t, store.UpdateZone(ctx, user, zone))
+		requireZonesOK(t, store.UpdateZone(ctx, user, initial.Zones[0], zone))
 	})
 	loaded := f.load(t, user).Zones[0]
 	requireZoneEntries(t, loaded, b, a, y, c)
@@ -261,7 +261,7 @@ func TestPostgreSQLZonesStoreRoundTrip(t *testing.T) {
 		requireZonesOK(t, store.ReplaceEntries(ctx, user, zoneID, replacement))
 		zone.Queue.CurrentEntryID, zone.Queue.History, zone.Queue.Bag = "", nil, nil
 		zone.QueueRevision++
-		requireZonesOK(t, store.UpdateZone(ctx, user, zone))
+		requireZonesOK(t, store.UpdateZone(ctx, user, loaded, zone))
 	})
 	loaded = f.load(t, user).Zones[0]
 	requireZoneEntries(t, loaded, replacement...)
@@ -307,7 +307,7 @@ func TestPostgreSQLZonesUserIsolation(t *testing.T) {
 			for _, err := range []error{
 				store.InsertEntries(ctx, tc.actor, tc.target.ZoneID, "", []queue.Entry{f.entry(2)}),
 				store.ReplaceEntries(ctx, tc.actor, tc.target.ZoneID, []queue.Entry{f.entry(3)}),
-				store.UpdateZone(ctx, tc.actor, tc.target),
+				store.UpdateZone(ctx, tc.actor, tc.target, tc.target),
 			} {
 				if !errors.Is(err, ErrNotFound) {
 					t.Fatalf("越权写入错误 = %v，期望 ErrNotFound", err)
@@ -364,10 +364,10 @@ func TestPostgreSQLZonesTransactionRollback(t *testing.T) {
 	zone := before.Zones[0]
 	zone.Queue.CurrentEntryID, zone.Queue.History = added.EntryID, []string{a.EntryID}
 	zone.PositionSeconds, zone.Revision, zone.QueueRevision = 23, 1, 1
-	requireZonesOK(t, store.UpdateZone(ctx, user, zone))
+	requireZonesOK(t, store.UpdateZone(ctx, user, before.Zones[0], zone))
 	// 先成功写入条目与区行，再让同事务后续写入失败；调用方必须整体回滚。
 	zone.PositionSeconds = -1
-	if err := store.UpdateZone(ctx, user, zone); err == nil {
+	if err := store.UpdateZone(ctx, user, zone, zone); err == nil {
 		t.Fatal("非法位置应写入失败")
 	}
 	requireZonesOK(t, tx.Rollback())
@@ -376,5 +376,28 @@ func TestPostgreSQLZonesTransactionRollback(t *testing.T) {
 	}
 	if after := f.positions(t, zoneID); !reflect.DeepEqual(after, positions) {
 		t.Fatalf("回滚后条目位置改变：%v", after)
+	}
+}
+
+// 调用方拿输入状态当写入前状态，判断历史与随机袋有没有变化；过滤不能改动输入。
+func TestPostgreSQLZonesQueueWithoutTracksKeepsInput(t *testing.T) {
+	f := newZonesFixture(t)
+	ctx := context.Background()
+	user := f.user(t)
+	zoneID, _ := f.zone(t, user, time.Now())
+	a, b, a2, c := f.entry(0), f.entry(1), f.entry(0), f.entry(2)
+	f.write(t, func(store *Store) {
+		requireZonesOK(t, store.InsertEntries(ctx, user, zoneID, "", []queue.Entry{a, b, a2, c}))
+	})
+	history, bag := []string{a.EntryID, b.EntryID}, []string{a2.EntryID, c.EntryID}
+	input := queue.State{CurrentEntryID: b.EntryID, Mode: queue.ModeShuffle, History: slices.Clone(history), Bag: slices.Clone(bag)}
+	got, err := NewStore(f.begin(t)).queueWithoutTracks(ctx, zoneID, input, map[string]bool{f.tracks[0]: true}, queue.Env{})
+	requireZonesOK(t, err)
+	if !slices.Equal(got.Entries, []queue.Entry{b, c}) || got.CurrentEntryID != b.EntryID ||
+		!slices.Equal(got.History, []string{b.EntryID}) || !slices.Equal(got.Bag, []string{c.EntryID}) {
+		t.Fatalf("移除后的队列状态 = %+v", got)
+	}
+	if !slices.Equal(input.History, history) || !slices.Equal(input.Bag, bag) {
+		t.Fatalf("输入状态被改动：历史 %v，随机袋 %v；原为 %v、%v", input.History, input.Bag, history, bag)
 	}
 }

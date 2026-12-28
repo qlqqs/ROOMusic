@@ -13,7 +13,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/subsonic/protocol"
 )
 
-func TestSubsonicBrowseAlbumLists(t *testing.T) {
+func TestPostgreSQLSubsonicBrowseAlbumLists(t *testing.T) {
 	f := newSubsonicBrowseFixture(t)
 	f.publish(t)
 
@@ -138,7 +138,7 @@ func requireSubsonicSeededAlbumPages(t *testing.T, f *subsonicBrowseFixture) {
 	}
 }
 
-func TestSubsonicBrowsePersonalAlbumLists(t *testing.T) {
+func TestPostgreSQLSubsonicBrowsePersonalAlbumLists(t *testing.T) {
 	f := newSubsonicBrowseFixture(t)
 	otherID := createSubsonicMember(t, f.app, &f.admin, "subsonic-other-listener")
 	other := loginPasswordUser(t, f.app, "subsonic-other-listener", subsonicPassword, "user")
@@ -192,7 +192,7 @@ func TestSubsonicBrowsePersonalAlbumLists(t *testing.T) {
 	})
 }
 
-func TestSubsonicBrowseSearchPagination(t *testing.T) {
+func TestPostgreSQLSubsonicBrowseSearchPagination(t *testing.T) {
 	f := newSubsonicBrowseFixture(t)
 	t.Run("Preparing", func(t *testing.T) {
 		r := requestSubsonic(f.app, http.MethodGet, "search3", f.params("json", "query", "Maple"))
@@ -255,7 +255,7 @@ func TestSubsonicBrowseSearchPagination(t *testing.T) {
 	})
 }
 
-func TestSubsonicBrowseRandomTracks(t *testing.T) {
+func TestPostgreSQLSubsonicBrowseRandomTracks(t *testing.T) {
 	f := newSubsonicBrowseFixture(t)
 	mustExec(t, f.app, `UPDATE tracks SET source_status='missing' WHERE id=$1`, f.tracks["Finale"])
 	for _, tc := range []struct {

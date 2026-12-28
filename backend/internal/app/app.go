@@ -668,7 +668,10 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		}()
 		go func() {
 			defer close(catalogOrderDone)
+			var sweep sync.WaitGroup
+			sweep.Go(func() { coversStore.RunThumbnailSweep(lifecycle, logger) })
 			maintenance.RunExternalOrderRefresh(lifecycle, database, logger)
+			sweep.Wait()
 		}()
 	} else {
 		close(catalogDone)
@@ -680,7 +683,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		Catalog: catalogStore, Personal: personalService, Listening: listeningService,
 		NowPlaying: scrobbleSender,
 		Zones:      zonesService, Playback: playbackService, Renderer: trackRenderer,
-		ReadArtwork: readArtwork, DataDirectory: settings.DataDirectory, Lifecycle: lifecycle,
+		ReadArtwork: readArtwork, Artwork: coversStore, Lifecycle: lifecycle,
 	})
 	identityapi.New(database, guard, assembly.loginThrottle, logger).WithPasswordObserver(subsonic).WithCredentialRevokers(subsonic, tokens.store).WithSessionRevoked(func(userID string) {
 		subsonic.Forget(userID)

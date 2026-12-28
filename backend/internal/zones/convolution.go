@@ -116,7 +116,7 @@ func (s *Service) DeleteIR(ctx context.Context, userID, irID string) error {
 			return err
 		}
 		for _, removal := range removals {
-			if err := store.UpdateZone(ctx, userID, removal.persisted); err != nil {
+			if err := store.UpdateZone(ctx, userID, removal.zone.persisted, removal.persisted); err != nil {
 				return err
 			}
 		}
