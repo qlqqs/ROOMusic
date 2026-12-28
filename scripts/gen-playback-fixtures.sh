@@ -14,7 +14,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${ROOMUSIC_PLAYBACK_FIXTURE_DIR:-$ROOT_DIR/backend/testdata/playback}"
 SELFTEST_DIR="${ROOMUSIC_SELFTEST_FIXTURE_DIR:-$ROOT_DIR/backend/internal/playback/render/ffmpeg/testdata}"
-# mwader/static-ffmpeg 7.1.1（静态构建，含 libmp3lame、libvorbis、libopus）。升级镜像须重新核对素材并更新 ffmpeg-pinned.sh 里的摘要。
+# mwader/static-ffmpeg 9.1（静态构建，含 libmp3lame、libvorbis、libopus）。升级镜像须重新核对素材并更新 ffmpeg-pinned.sh 里的摘要。
 FFMPEG_IMAGE="$("$ROOT_DIR/scripts/ffmpeg-pinned.sh" --image)"
 MAX_TOTAL_BYTES=1000000
 MAX_SELFTEST_BYTES=32768
