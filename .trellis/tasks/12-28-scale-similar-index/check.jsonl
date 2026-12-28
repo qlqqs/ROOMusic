@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/sonic-similarity-contracts.md", "reason": "相似索引、选曲、配额、标签查询与刷新的合同"}
+{"file": ".trellis/spec/backend/recommendation-contracts.md", "reason": "每日推荐生成、保存与冲突处理的合同"}
+{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "向量与标签的生产、存储与优先分析"}
+{"file": ".trellis/spec/backend/database-migration-guidelines.md", "reason": "第 7 条：数据目录格式变化要版本化"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "只读快照、事务与语句规则"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}
+{"file": ".trellis/spec/backend/ci-quality-gates.md", "reason": "合入前门禁"}

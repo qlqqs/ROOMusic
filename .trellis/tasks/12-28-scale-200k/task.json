@@ -21,7 +21,10 @@
   "children": [
     "12-28-scale-scan-batch",
     "12-28-scale-scan-watch",
-    "12-28-scale-scan-incremental"
+    "12-28-scale-scan-incremental",
+    "12-28-scale-db-maintenance",
+    "12-28-scale-similar-index",
+    "12-28-scale-browse-cache"
   ],
   "parent": null,
   "relatedFiles": [],
