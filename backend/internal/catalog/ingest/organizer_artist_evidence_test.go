@@ -120,9 +120,6 @@ func TestSingleCueArtistEvidencePreservesOverflowForCandidateRejection(t *testin
 		if len(got.ArtistTagEvidence) != count+1 {
 			t.Fatal("合并静默截断或去重了原始证据")
 		}
-		if err := metadata.ValidateArtistTagEvidence(got.ArtistTagEvidence); (err == nil) != (count == 99) {
-			t.Fatalf("合并后预算错误：count=%d err=%v", count+1, err)
-		}
 	}
 }
 

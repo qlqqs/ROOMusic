@@ -3,6 +3,7 @@ package parser
 import (
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -33,8 +34,28 @@ func estimatedBitrateKbps(fileSize int64, durationSeconds float64) int {
 }
 
 func parseNumber(value string) int {
-	returnValue, _ := strconv.Atoi(strings.SplitN(value, "/", 2)[0])
-	return returnValue
+	number, _ := tagInt(strings.SplitN(value, "/", 2)[0])
+	return number
+}
+
+// tagInt 读取标签里的曲号、碟号和总数。超出 32 位整数的按没有写处理：
+// 曲号、碟号存进整数列，整理也按 32 位整数读取总数，这样的值存不进去，也不是真实的编号。
+func tagInt(raw string) (int, bool) {
+	number, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return int(number), true
+}
+
+// NumbersOutOfRange 报告观察里的曲号、碟号或总数超出 32 位整数。旧版本解析器会存下这样的值，
+// 解析缓存遇到时按没有命中处理，只重新解析这个文件。
+func (o AudioObservation) NumbersOutOfRange() bool {
+	numbers := []int{o.TrackNumber, o.DiscNumber}
+	if o.ScanTags != nil {
+		numbers = append(numbers, o.ScanTags.TrackTotal, o.ScanTags.DiscTotal)
+	}
+	return slices.ContainsFunc(numbers, func(n int) bool { return n != int(int32(n)) })
 }
 
 // setTrackNumber 保留黑胶面的原标签序号，待同一候选内各面的长度已知再换算曲位。
@@ -82,15 +103,14 @@ func setAudioTag(observation *AudioObservation, key, value string) error {
 		observation.Identifiers = metadata.AppendIdentifierValues(observation.Identifiers, kind, value)
 	}
 	if kind := personnelTagKind(name); kind == "PERSONNEL" || kind == "INVOLVEDPEOPLE" {
-		return addPersonnelCredits(observation, key, value)
+		addPersonnelCredits(observation, key, value)
+		return nil
 	}
 	if collectWorkTag(observation, name, value) || setAudioLyrics(observation, name, value) {
 		return nil
 	}
 	if role := artistTagRole(key); role != "" {
-		if err := captureArtistTagRole(observation, role, key, value); err != nil {
-			return err
-		}
+		captureArtistTagRole(observation, role, key, value)
 		addTagCredits(observation, key, value)
 		return nil
 	}

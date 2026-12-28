@@ -97,15 +97,13 @@ func parseWAV(file *os.File, readers tagReaders) (AudioObservation, error) {
 		o.DurationSeconds = float64(dataBytes) / float64(byteRate)
 		o.Bitrate = byteRate * 8 / 1000
 	}
-	if err := mergeWAVInfo(&o, infoTags); err != nil {
-		return o, err
-	}
+	mergeWAVInfo(&o, infoTags)
 	finalizeTags(&o)
 	return o, nil
 }
 
 // mergeWAVInfo 在 ID3 全部读完后，用 INFO 补齐缺失字段和署名角色。
-func mergeWAVInfo(observation *AudioObservation, info AudioObservation) error {
+func mergeWAVInfo(observation *AudioObservation, info AudioObservation) {
 	if len(observation.Genres) == 0 {
 		observation.Genres = info.Genres
 	}
@@ -119,18 +117,13 @@ func mergeWAVInfo(observation *AudioObservation, info AudioObservation) error {
 	for _, entry := range observation.ArtistTagEvidence {
 		roles[entry.Role] = true
 	}
-	for i, entry := range info.ArtistTagEvidence {
+	for _, entry := range info.ArtistTagEvidence {
 		if !roles[entry.Role] {
-			// Latin 标记按证据下标记录，补入主观察时换成追加后的新下标。
-			if info.latinArtistTags[i] {
-				if observation.latinArtistTags == nil {
-					observation.latinArtistTags = map[int]bool{}
-				}
-				observation.latinArtistTags[len(observation.ArtistTagEvidence)] = true
+			// 补入主观察后出现次序可能不同，Latin 标记随证据换成主观察里的位置。
+			if info.latinArtistTags[artistEvidenceKey{entry.Role, entry.TagKey, entry.OccurrenceIndex}] {
+				observation.markLatinEvidence(entry.Role, entry.TagKey, entry.RawValue)
 			}
-			if err := captureArtistTagRole(observation, entry.Role, entry.TagKey, entry.RawValue); err != nil {
-				return err
-			}
+			captureArtistTagRole(observation, entry.Role, entry.TagKey, entry.RawValue)
 		}
 	}
 	for _, credit := range info.Credits {
@@ -138,7 +131,6 @@ func mergeWAVInfo(observation *AudioObservation, info AudioObservation) error {
 			appendObservationCredit(observation, credit)
 		}
 	}
-	return nil
 }
 
 func parseWAVFormat(chunk []byte, observation *AudioObservation, byteRate *int) error {

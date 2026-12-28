@@ -12,7 +12,7 @@
 - 曲目艺人、专辑艺人及六类曲目署名共用 `metadata.CanonicalArtistNames`：
   按换行、NUL、分号（半角或全角）、` / `、` feat. `、` ft. `、` with ` 和顿号分段。半角分号两侧无需空格。曲目艺人、专辑艺人保留其余斜杠。作词、作曲、编曲、指挥、演奏、制作人的紧凑斜杠保留到入库：整串的规范化键命中库内已有艺人名或别名时保留整串，否则按括号外两侧紧贴姓名的 `/`、`／` 分开，继承工种、细分和来源，再去重。半角逗号和 &（含全角写法）保留。
   按原写法精确去重，不按别名改写事实。曲目展示以 ` / ` 连接，含括号外独立的 feat.、ft.、featuring、with 时保留标签顺序，其余按名字排序。
-  解析署名先拆原文、再逐名 `BoundedText`，不得先删除换行。原始证据与人工意图见[艺人合同](./artist-contracts.md)。
+  解析署名先拆原文、再逐名 `BoundedText`，不得先删除换行。原始证据经 `metadata.AppendArtistTagEvidence` 收下（解析器、CUE、CUE 与物理轨合并共用），规则与人工意图见[艺人合同](./artist-contracts.md)。
 - `metadata.JoinArtistValues(values ...string) string` 只展开换行/NUL，逐值 `BoundedText`、丢空、原写法去重并保留首次顺序，以 ` / ` 拼接。
   专辑艺人在 `finalizeTags` 中按级取首个非空级的全部值，之后才调用 `applyFilenameFallback`：
   Vorbis 为 `ALBUMARTIST → ALBUM_ARTIST → ALBUM ARTIST`；ID3 为 `TPE2 → TXXX:ALBUMARTIST → TXXX:ALBUM_ARTIST/TXXX:ALBUM ARTIST`；
@@ -59,7 +59,7 @@
 
 - MP3 没有 ID3v2 或 APE 标签时从末尾 128 字节读取 ID3v1 的曲名、艺人、专辑、年份、标准流派以及 v1.1 的曲号。标签来源记为 `mp3_id3v1`，播放使用原有 MP3 物理格式键。
 - ID3v1 和 ID3v2 编码字节 0 的标题、艺人、专辑与专辑艺人按 Latin-1 读取。遇到连续高位字节或 C1 字节时，先检查西文读法。只要有 ASCII 字母，每段连续高位字节至多两个，且这些字节在 Windows-1252 中均为拉丁字母或标点，就保留扫描值。其余疑似旧编码的值依次尝试 GBK、Big5、Shift_JIS，只保留含汉字或假名、无替换字符或控制字符且能还原原字节的不同结果。
-- 没有编码声明的文本块：WAV `LIST/INFO`、AIFF `NAME`/`AUTH`、DFF `DIIN` 的 `DITI`/`DIAR`。合法 UTF-8 原样读取；否则按 ID3 编码字节 0 处理，走上条的 Latin-1 读取和旧编码证据，由 `parser.setUndeclaredTextTag` 统一入口。原始标签记录 Latin-1 读出的值。WAV INFO 的署名先存在 INFO 观察里，补进主观察时 Latin 标记要随证据换成新下标；ID3 优先、INFO 补缺的规则不变。不能因为这类字节不是 UTF-8 让署名证据校验失败、导致整个文件解析失败。格式版本因此升为 `.wav`=3、`.aif`/`.aiff`=3、`.dff`=4。
+- 没有编码声明的文本块：WAV `LIST/INFO`、AIFF `NAME`/`AUTH`、DFF `DIIN` 的 `DITI`/`DIAR`。合法 UTF-8 原样读取；否则按 ID3 编码字节 0 处理，走上条的 Latin-1 读取和旧编码证据，由 `parser.setUndeclaredTextTag` 统一入口。原始标签记录 Latin-1 读出的值。WAV INFO 的署名先存在 INFO 观察里，Latin 标记按角色、标签键和出现次序定位（证据满额时会挤掉中间的项，不能用下标），补进主观察时换成新的出现次序；ID3 优先、INFO 补缺的规则不变。不能因为这类字节不是 UTF-8 让署名证据校验失败、导致整个文件解析失败。格式版本因此升为 `.wav`=3、`.aif`/`.aiff`=3、`.dff`=4。
 - 扫描按同一发行候选内疑似字段的原字节求可无损往返的编码交集。唯一编码时按该编码重建标签值及署名，来源为 `legacy_encoding`。交集为空或含多个编码时标 `garbled`，保留原文、原字节和候选编码名，整理搜索跳过该字段。CUE 显式覆盖的字段使用 CUE 自己的来源。
 - 艺人、专辑和曲名按整串识别 Unknown Artist、Unknown Album、Unknown、`<unknown>`、未知、未知歌手／艺人／艺术家／专辑、带编号的 Track、Audio Track 和音轨，接受大小写、全半角、空格和常用分隔符。占位可进入本地整理，Untitled 是普通标题。
 - 每曲首位真实艺人按标签出现序号、键名取值。至少五人且无人过半时，唯一明确的 ALBUMARTIST 名单按下条分隔、折叠后与全部曲目主艺人相符，两项艺人均取 Various Artists，`album_artist_roster_v1` 写 high/auto_apply。同样的分布缺明确 ALBUMARTIST 时，发行艺人显示群星，专辑艺人取 Various Artists；占位与推断不投票，分母为整张曲数。
@@ -150,7 +150,7 @@ WAV INFO 的 `IGNR/ICRD/ITRK/IMED` 分别补流派、日期、轨号与介质；
 
 | 快照字段 | 读取规则 |
 | --- | --- |
-| track_total、disc_total | 读取编号分母和总数键，非零总碟数至少为最终碟号。 |
+| track_total、disc_total | 读取编号分母和总数键，非零总碟数至少为最终碟号。与曲号、碟号一样只接受 32 位整数，超出的按没有写（`parser.tagInt`）。解析缓存里存着超范围值的文件按未命中重新解析，不升 `CommonVersion`。 |
 | release_date、original_release_date、recording_date、recording_start_date、recording_end_date | 保留文件提供的年、月、日精度。 |
 | single、live、bootleg、ep、soundtrack、primary_version | 缺键与显式假分别保存。 |
 | track_gain、album_gain、track_peak、album_peak | 保留有效有限浮点数，包括零。 |

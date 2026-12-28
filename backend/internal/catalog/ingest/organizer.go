@@ -988,11 +988,9 @@ func mergeSingleCueEvidence(physical SourceObservation, cues []SourceObservation
 		}
 		for _, entry := range cue.ArtistTagEvidence {
 			if source, adopted := adoptedSources[entry.Role]; adopted && entry.SourceKind == source {
-				evidence = append(evidence, entry)
+				evidence = metadata.AppendArtistTagEvidence(evidence, entry)
 			}
 		}
-		// 两个有界输入合并后仍须满足每轨 100 项。不得截断或去重来掩盖溢出；
-		// 原样交给 PersistCandidate 的 ValidateArtistTagEvidence，使整个候选失败并回滚。
 		physical.ArtistTagEvidence = evidence
 	}
 	if !physical.InferredFields["title"] {

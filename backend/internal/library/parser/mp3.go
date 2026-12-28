@@ -142,9 +142,7 @@ func parseID3Frames(data []byte, observation *AudioObservation, major, tagFlags 
 			continue
 		}
 		if paired {
-			if err := addID3PairedCredits(observation, frameID, payload); err != nil {
-				return err
-			}
+			addID3PairedCredits(observation, frameID, payload)
 			continue
 		}
 		if frameID == "TXXX" {

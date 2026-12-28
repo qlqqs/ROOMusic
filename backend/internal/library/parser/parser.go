@@ -66,7 +66,7 @@ type AudioObservation struct {
 	LyricsSource string
 
 	scanInput       scanTagInput
-	latinArtistTags map[int]bool
+	latinArtistTags map[artistEvidenceKey]bool
 	workTags        workTags
 	artworkFront    bool
 	tagReaders

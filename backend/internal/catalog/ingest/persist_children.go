@@ -45,10 +45,7 @@ type trackChildren struct {
 	evidence     []evidenceRow
 }
 
-func (c *trackChildren) add(trackID string, o SourceObservation, creditNames map[string][]string) error {
-	if err := metadata.ValidateArtistTagEvidence(o.ArtistTagEvidence); err != nil {
-		return err
-	}
+func (c *trackChildren) add(trackID string, o SourceObservation, creditNames map[string][]string) {
 	for _, field := range o.fieldObservations() {
 		c.observations = append(c.observations, observationRow{trackID, field})
 	}
@@ -72,7 +69,6 @@ func (c *trackChildren) add(trackID string, o SourceObservation, creditNames map
 	for _, e := range o.ArtistTagEvidence {
 		c.evidence = append(c.evidence, evidenceRow{trackID, e})
 	}
-	return nil
 }
 
 func (c *trackChildren) persist(ctx context.Context, tx *sql.Tx, scanID string, ids []string, changes *trackChanges) error {
