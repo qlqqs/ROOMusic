@@ -51,13 +51,15 @@ type Queryer interface {
 
 // Store 提供 Release 图的只读投影。它不写数据，也不做权限判断；传输层负责鉴权与响应映射。
 type Store struct {
-	database    Queryer
-	browseCache *browseLibraryCache
+	database Queryer
+	browse   *browseCaches
 }
 
 // NewStore 返回读取 database 的 Store。
 func NewStore(database Queryer) *Store {
-	return &Store{database: database, browseCache: &browseLibraryCache{}}
+	browse := &browseCaches{lifecycle: context.Background()}
+	browse.library.name, browse.artists.name = "library", "artists"
+	return &Store{database: database, browse: browse}
 }
 
 var (

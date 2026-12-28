@@ -94,26 +94,41 @@ func browsePage(values url.Values, countKey, offsetKey string, fallback int) (ca
 }
 
 func (h *Handlers) getArtists(r *http.Request) protocol.Response {
-	artists, err := h.browse.Catalog.BrowseArtists(r.Context())
-	if err != nil && !errors.Is(err, catalog.ErrArtistCatalogPreparing) {
-		return browseFailure(err)
-	}
-	mapped, err := h.ratedEntities(r, artists, nil, nil)
-	if errors.Is(err, personal.ErrArtistCatalogPreparing) {
-		return protocol.Response{Artists: &protocol.Artists{Indexes: []protocol.ArtistIndex{}}}
-	}
+	index, states, err := h.artistIndex(r)
 	if err != nil {
 		return browseFailure(err)
 	}
-	out := protocol.Artists{Indexes: []protocol.ArtistIndex{}}
-	for i, a := range artists {
+	return protocol.Response{Artists: groupedArtists(index.Artists, states)}
+}
+
+// artistIndex 读出共享的艺人索引和本人对艺人的评分与收藏；艺人投影重建中返回空索引。
+func (h *Handlers) artistIndex(r *http.Request) (catalog.BrowseArtistIndex, map[string]personal.ArtistState, error) {
+	index, err := h.browse.Catalog.BrowseArtists(r.Context())
+	if errors.Is(err, catalog.ErrArtistCatalogPreparing) {
+		return catalog.BrowseArtistIndex{}, nil, nil
+	}
+	if err != nil {
+		return index, nil, err
+	}
+	states, err := h.browse.Personal.ArtistStates(r.Context(), memberID(r))
+	return index, states, err
+}
+
+func ratedArtist(a catalog.BrowseArtist, states map[string]personal.ArtistState) protocol.Artist {
+	state := states[a.ID]
+	return subsonic.Artist(a, subsonic.PersonalState{Rating: state.Rating, StarredAt: state.FavoritedAt})
+}
+
+func groupedArtists(artists []catalog.BrowseArtist, states map[string]personal.ArtistState) *protocol.Artists {
+	out := &protocol.Artists{Indexes: []protocol.ArtistIndex{}}
+	for _, a := range artists {
 		if len(out.Indexes) == 0 || out.Indexes[len(out.Indexes)-1].Name != a.InitialGroup {
 			out.Indexes = append(out.Indexes, protocol.ArtistIndex{Name: a.InitialGroup})
 		}
 		index := &out.Indexes[len(out.Indexes)-1]
-		index.Artists = append(index.Artists, mapped.Artists[i])
+		index.Artists = append(index.Artists, ratedArtist(a, states))
 	}
-	return protocol.Response{Artists: &out}
+	return out
 }
 
 func (h *Handlers) getArtist(r *http.Request) protocol.Response {

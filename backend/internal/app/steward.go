@@ -65,6 +65,7 @@ func (tokens accessTokens) Authenticate(w http.ResponseWriter, r *http.Request) 
 }
 
 type stewardConfig struct {
+	catalog         *catalog.Store // 与网页、Subsonic 共用浏览缓存；没有时工具自建
 	tags            *tagwriteback.Service
 	tagJobs         *tagwriteback.Runner
 	recommendations *recommend.Service

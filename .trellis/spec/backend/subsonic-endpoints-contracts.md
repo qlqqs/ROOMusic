@@ -30,12 +30,12 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 
 | 接口 | 读取 | 要点 |
 | --- | --- | --- |
-| `getArtists` | `catalog.BrowseArtists` | 只列专辑艺人，按网页端艺人列表的首字母分组（`InitialGroup`）；艺人投影重建中返回空索引 |
+| `getArtists` | `catalog.BrowseArtists` | 只列专辑艺人，按网页端艺人列表的首字母分组（`InitialGroup`）；目录部分取自[浏览缓存](#411-浏览缓存)，本人的评分与收藏每次经 `personal.ArtistStates` 一次读出、按 ID 对齐；艺人投影重建中返回空索引 |
 | `getArtist` | `BrowseArtistAlbums` | 该艺人作为专辑艺人的可用专辑 |
 | `getAlbum` | `BrowseAlbumTracks` | 默认版本的全部碟，按（碟、序号）排序；只有碟有标题时给 `discTitles` |
 | `getSong` | `LoadBrowseTracks` | 缺失曲目 → 70 |
 | `getAlbumList2` | 见下表 | `size` 默认 10、上限 500；`offset` 只计可用专辑 |
-| `search3` | `BrowseSearch` | `query` 必填，`""` 与空串都表示全部；三栏各自 `*Count`（默认 20、上限 500）和 `*Offset`。沿用网页端搜索的规范化、别名与 legacy 匹配。艺人投影未就绪时艺人栏为空，不报错 |
+| `search3` | `BrowseSearch` | `query` 必填，`""` 与空串都表示全部；三栏各自 `*Count`（默认 20、上限 500）和 `*Offset`。沿用网页端搜索的规范化、别名与 legacy 匹配。艺人投影未就绪时艺人栏为空，不报错。空查询的专辑栏与歌曲栏按偏移切浏览缓存里的顺序，不在数据库里翻页 |
 | `getRandomSongs` | `RandomTracks` | `size`、`genre`、`fromYear`、`toYear`；只取在场曲目 |
 | `getSimilarSongs` | `similar.Service.Query`、`LoadBrowseTracks` | 起点为歌曲、专辑组或艺人 UUID。 `count` 默认 50、上限 500，歌曲起点从结果排除。响应 `similarSongs.song` |
 | `getSimilarSongs2` | 同上 | 起点为艺人 UUID，数量同上，响应 `similarSongs2.song`。两个接口在起点待分析、分析不可用或找不到起点时均返回空歌曲列表，待分析时提升起点曲目优先级。见[声音相似曲目合同](./sonic-similarity-contracts.md) |
@@ -54,9 +54,22 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `highest` | `personal.HighestRatedAlbums`：评分降序，同分按评分时间新到旧，再按组 ID；按批读取，不可用专辑不占位置 |
 | 其他值或缺 `type` | 10 |
 
+#### 4.1.1 浏览缓存
+
+`catalog.Store` 在进程内缓存全库的浏览顺序（`browse_library.go`）和专辑艺人索引（`browse_artists.go`），网页专辑页、最近新增和管家的 `list_albums` 共用同一份（`app` 只建一个带缓存的 `Store`）。
+
+- **内容**：每组代表版本的 ID、加入时间、年份和在场曲目，以及标题、最新、艺人、年份、流派各种顺序和流派计数。UUID 存 16 字节，曲目 ID 全库只存一份，各顺序只存下标，发布后只读。
+- **版本**：浏览顺序按 `catalog_read_versions.catalog`，艺人索引按 `ArtistIndexRevision`（`catalog+indexes`）。
+- **重建**（`browse_cache.go` 的 `revisionCache`）：修订号落后时在后台重建，同一时刻只有一次，另开只读快照。两次重建至少间隔 250 毫秒，也不少于上次耗时的两倍，间隔内的触发排到间隔结束时执行。
+  请求从进入起总共最多等 1 秒：等到的重建若开始于这次写入之前，会再排一次接着等；按排定时间加上次耗时估计赶不上，就立即返回当前缓存。因此小曲库写入后立即读取能拿到新数据，只有重建较慢的大曲库才会用旧缓存。
+  重建失败记 Warn `event=catalog_browse_cache_rebuild_failed`，保留旧缓存，间隔后由仍在等待或之后到达的请求重试；停机时取消。首次构建由同时到达的请求共用，失败返回给这些请求。
+- **滞后**：目录写入期间列表的成员、顺序和总数最多滞后一个重建周期；条目摘要、评分和收藏始终现读，缓存之后已不可见的专辑和曲目略去。小曲库的测试写入后可以直接读取。
+- **连接**：先取缓存、再打开请求自己的只读快照。占着连接等重建，会在并发请求占满连接池时让重建拿不到连接。
+- **同步曲目顺序**：`search3` 空查询的歌曲先列有搜索投影的（`search_title` 的 C 顺序、曲目 ID），再列没有投影的（曲目 ID）。每代缓存首次用到时生成；上一代用过的，重建时一并生成。同一代内各页一致，换代后接着翻的页可能与之前重叠或遗漏，由客户端下次同步补齐。
+
 ### 4.2 本人评分
 
-同一响应里的歌曲、专辑、艺人共用一次 `personal.LookupRatings`，按 ID 取回结果（它会去重并统一小写，不能按位置对齐），超过上限时分批（曲目 `personal.TrackLimit`，专辑、艺人各 1,000）。艺人按解析后的锚点取最新评分，规则见[评分合同](./rating-contracts.md)。`search3` 读评分时遇到艺人投影重建（`ErrArtistCatalogPreparing`），只给专辑和歌曲带评分，艺人栏返回空。
+除 `getArtists`、`getIndexes` 外，同一响应里的歌曲、专辑、艺人共用一次 `personal.LookupRatings`，按 ID 取回结果（它会去重并统一小写，不能按位置对齐），超过上限时分批（曲目 `personal.TrackLimit`，专辑、艺人各 1,000）。艺人按解析后的锚点取最新评分，规则见[评分合同](./rating-contracts.md)。`search3` 读评分时遇到艺人投影重建（`ErrArtistCatalogPreparing`），只给专辑和歌曲带评分，艺人栏返回空。
 
 ### 4.3 封面 `getCoverArt`
 
@@ -130,10 +143,10 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | --- | --- |
 | `savePlayQueue`、`savePlayQueueByIndex` | 写进调用方 `c` 对应设备的播放区。每项一个 `id`，空值忽略；非空队列必须给 `current`（在列表内）或从 0 开始的 `currentIndex`。下标越界、清空时仍给下标返回 10。`position` 单位毫秒，省略或为空时为 0。没有 `id` 时清空这台客户端的队列。只记状态，播放留在客户端。 |
 | `getPlayQueue`、`getPlayQueueByIndex` | `zones.LatestQueue` 在本人所有设备（网页、手机、其他客户端）的非空队列里，按位置保存时间和最近播放时间取最新的一个。返回 `playQueue` 或 `playQueueByIndex`：`username`、`changedBy`（设备名）、`changed`、毫秒 `position`、有序 `entry`；ByIndex 用下标，可区分重复曲目。没有队列时返回空的 `playQueue`，没有当前项。 |
-| `getIndexes`、`getMusicDirectory` | 虚拟文件夹 1。根索引按艺人首字母分组，带 `ignoredArticles` 与毫秒 `lastModified`，`ifModifiedSince` 命中时返回空成功外壳。艺人目录的子项是专辑（`isDir=true`、`title`、`parent`）；专辑目录的子项是歌曲，`parent` 为专辑组 ID。ID 与 ID3 接口互通，可直接用于 `stream`、`star`、`getAlbum`。 |
+| `getIndexes`、`getMusicDirectory` | 虚拟文件夹 1。根索引按艺人首字母分组，带 `ignoredArticles` 与毫秒 `lastModified`，`ifModifiedSince` 命中时返回空成功外壳。`lastModified` 只在可见内容（含本人评分与收藏）变化时推进：目录部分的摘要每份艺人索引只算一次，再加上本人有状态的艺人；记下的是所返回索引自己的修订号，返回过旧索引的客户端下次仍会重新比对。艺人目录的子项是专辑（`isDir=true`、`title`、`parent`）；专辑目录的子项是歌曲，`parent` 为专辑组 ID。ID 与 ID3 接口互通，可直接用于 `stream`、`star`、`getAlbum`。 |
 | `getStarred`、`getAlbumList`、`search2` | 复用 ID3 版的查询与分页，外层换成 `starred`、`albumList`、`searchResult2`，专辑按目录子项输出。`star`/`unstar` 的 `id` 可以是曲目、专辑组或艺人的 UUID。 |
 | `getArtistInfo`、`getAlbumInfo` | 外层 `artistInfo`、`albumInfo`。前者接受艺人、专辑、曲目 ID，后者接受专辑或曲目 ID，换算到对应实体后与 ID3 版一致。 |
-| `getSongsByGenre` | 必填 `genre`；`count` 默认 10、上限 500，`offset` 默认 0，`musicFolderId` 只认 1。按代表发行的流派选在场曲目，顺序稳定，返回 `songsByGenre.song`。 |
+| `getSongsByGenre` | 必填 `genre`；`count` 默认 10、上限 500，`offset` 默认 0，`musicFolderId` 只认 1。按代表发行的流派选在场曲目，顺序稳定；先用浏览缓存的曲目数算出这一页落在哪几个发行，只查这几个发行的曲序。返回 `songsByGenre.song`。 |
 | `getScanStatus`、`startScan` | `scanStatus.scanning` 表示是否在扫描，`count` 是在场曲目数。所有成员可读；只有管理员能触发，与网页端“扫描”是同一个手动增量扫描，正在扫描时返回当前状态；普通成员 50。 |
 
 协议依据：[indexBasedQueue](https://opensubsonic.netlify.app/docs/extensions/indexbasedqueue/)、[savePlayQueueByIndex](https://opensubsonic.netlify.app/docs/endpoints/saveplayqueuebyindex/)。

@@ -148,6 +148,8 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
   标题浏览下没有人工归组时每组恰好一个版本，
   此时 `/release-groups` 与 `/releases` 的总数、顺序与代表版本逐项对应，`release_count` 为 1，
   `attention_count` 等于该版本的 `attention_count`。
+- **读法**：不带 q、也不带 `attention=required` 时，顺序与 `total` 取自进程内的[浏览缓存](./subsonic-endpoints-contracts.md#411-浏览缓存)，只为页内的组查摘要；目录写入期间最多滞后一个重建周期，
+  缓存之后已不可见的组从页内略去。带 q 或 `attention=required` 的列表按当前目录查询。两条读法的排序键必须相同：`releaseGroupOrder` 与 `browseLibrary` 的 `byWebTitle`、`newest` 一起改。
 - 摘要投影、封面 `LEFT JOIN` 与搜索谓词复用 `/releases` 的同一批 SQL 常量，不逐组查询。
 
 ### 最近新增与扫描新增项（M5 扫描反馈）
@@ -156,10 +158,9 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
   不是组创建时间或代表版本创建时间；先计算窗口 `MIN`，再筛选搜索，命中较新成员不会改写组加入时间。
 - 可见性继续复用 `ReleaseVisiblePredicate`，不额外按 root 是否禁用过滤；默认版本仍只控制代表版本。
   归组、认领、撤销或最早成员不可见可改变加入时间；恢复旧成员采用原创建时间，不当作新加入。
-- 最近新增固定 `added_at DESC, group_id DESC LIMIT 8`，不执行 COUNT；空列表必须是 `[]`，不可见组不返回。
+- 最近新增固定 `added_at DESC, group_id DESC LIMIT 8`，取浏览缓存最新顺序的前八组再补摘要；空列表必须是 `[]`，不可见组不返回。
   任何查询参数（包括 sort/limit/page/page_size/q/attention）均为 `400 invalid_query`；认证先于参数检查。
-  读取失败为 `503 database_unavailable`，不能假装成空列表。索引 `releases(group_id, created_at, id)` 在迁移 0024 建立，
-  不能覆盖跨表可见性与全组时间聚合；性能需以实际 EXPLAIN 为准。
+  读取失败为 `503 database_unavailable`，不能假装成空列表。写入期间的滞后同组列表。
 - `catalog.NewStore(queryer).ListScanAddedAlbums(ctx, scanID, page, pageSize)` 是 library 管理员报告的公开读取入口。
   返回 `ScanAddedAlbumPage{Items,Total}`；页大小 1–100，页码正数，检查 offset 溢出。
   历史来源是 `scan_added_releases`，按 `added_at DESC, release_id DESC` 分页，total 按历史关联计数，不因当前状态过滤或归组去重。

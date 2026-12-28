@@ -51,11 +51,15 @@ type stewardToolServices struct {
 func (services stewardToolServices) definitions(configuration *stewardConfig, reads *governance.Store) []tool.Definition {
 	var artwork governancetools.ArtworkStore
 	names := stewardPreviewNames{db: services.database}
+	catalogStore := catalog.NewStore(services.database)
 	if configuration != nil {
+		if configuration.catalog != nil {
+			catalogStore = configuration.catalog
+		}
 		artwork = configuration.artwork
 		names.devices, names.backups = configuration.devices, configuration.backups
 	}
-	definitions := catalogtools.StewardTools(catalog.NewStore(services.database), reads)
+	definitions := catalogtools.StewardTools(catalogStore, reads)
 	definitions = append(definitions, governancetools.StewardToolsWithArtwork(services.database, artistResolutionAdapter{}, artwork)...)
 	definitions = append(definitions, operationtools.RevertTools(services.database, services.kinds...)...)
 	definitions = append(definitions, librarytools.StewardTools(services.scans)...)

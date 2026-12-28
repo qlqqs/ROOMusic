@@ -3,8 +3,6 @@ package catalog
 import (
 	"context"
 	"fmt"
-
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 )
 
 // ReleaseGroupSort 是组列表的服务器排序白名单；零值沿用原有标题排序。
@@ -22,23 +20,26 @@ func releaseGroupOrder(sort ReleaseGroupSort) string {
 	return "catalog_list_sort_key(releases.title) COLLATE \"C\",catalog_list_sort_key(releases.artist) COLLATE \"C\",releases.id"
 }
 
-// ListRecentlyAddedReleaseGroups 使用完整组投影读取最近八张可见专辑，不执行总数查询。
+// ListRecentlyAddedReleaseGroups 从浏览缓存取最近八张可见专辑，写入期间可能落后。
 func (s *Store) ListRecentlyAddedReleaseGroups(ctx context.Context) ([]ReleaseGroupSummary, error) {
-	rows, err := s.database.QueryContext(ctx, "WITH "+releaseGroupRankedCTE(false)+
-		" SELECT "+releaseGroupSummaryProjection+
-		" FROM ranked JOIN "+releasesql.ReleaseSource+" ON releases.id = ranked.id"+releasesql.ReleaseSummaryArtworkJoin+
-		" WHERE ranked.member_rank = 1 ORDER BY "+releaseGroupOrder(ReleaseGroupSortAddedAtDesc)+" LIMIT 8")
+	library, err := s.browseLibrary(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: recently added groups: %w", ErrQuery, err)
+		return nil, err
 	}
-	defer rows.Close()
-	items := make([]ReleaseGroupSummary, 0, 8)
-	for rows.Next() {
-		item, err := scanReleaseGroupSummary(rows)
-		if err != nil {
-			return nil, err
+	return s.releaseGroupsInOrder(ctx, library.webAlbumPage(ReleaseGroupSortAddedAtDesc, BrowsePage{Limit: 8}))
+}
+
+// releaseGroupsInOrder 依输入顺序补齐组摘要，缓存之后已不可见的组略去。
+func (s *Store) releaseGroupsInOrder(ctx context.Context, ids []string) ([]ReleaseGroupSummary, error) {
+	summaries, err := s.loadSearchGroups(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("%w: release group summaries: %w", ErrQuery, err)
+	}
+	items := make([]ReleaseGroupSummary, 0, len(ids))
+	for _, id := range ids {
+		if summary, ok := summaries[id]; ok {
+			items = append(items, summary)
 		}
-		items = append(items, item)
 	}
-	return items, rows.Err()
+	return items, nil
 }

@@ -470,6 +470,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	pluginapi.Register(mux, guard, pluginStore)
 	artistGovernance := governance.NewArtistGovernance(artistResolutionAdapter{})
 	catalogStore := catalog.NewStore(database)
+	if lifecycle != nil {
+		catalogStore.WithLifecycle(lifecycle)
+	}
 	curationWriter := curation.NewWriterWithReleaseArtworks(database, settings.DataDirectory, logger, catalogStore).WithArtists(artistGovernance).WithGroupingConfirmation(libraryService.StartCurationConfirmation)
 	endpoint := settings.InsightsURL
 	if endpoint == "" {
@@ -564,7 +567,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	}
 	progress := playback.NewAnalysisProgressProvider(database, analysis.Version, analysisWorker)
 	matcher := program.NewModelMatcher(database, curationWriter, sourceGate)
-	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version)).Register(mux)
+	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithStore(catalogStore)).Register(mux)
 	diagnosticService := newDiagnostics(database, settings, libraryService, assembly)
 	diagnosticService.InstanceKeyPath = instanceKeyPath
 	reportSettings := diagnosticSettings{
@@ -583,7 +586,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	issueReports := newIssueReports(database, settings, diagnosticService)
 	tagJobs := tagwriteback.NewRunner(tags)
 	tagHandlers{guard, tags, tagJobs}.register(mux)
-	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{catalog: catalogStore, tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)
