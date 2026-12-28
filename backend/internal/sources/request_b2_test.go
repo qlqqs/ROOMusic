@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -140,6 +141,48 @@ func TestRequesterRedirectPolicy(t *testing.T) {
 			}
 			if !slices.Equal(limiterWaits, []time.Duration{time.Second}) || baseClient.CheckRedirect != nil || baseClient.Jar != jar {
 				t.Fatalf("两次调用的限速等待 %v，客户端有跳转检查 %t，仍持有原 CookieJar %t", limiterWaits, baseClient.CheckRedirect != nil, baseClient.Jar == jar)
+			}
+		})
+	}
+}
+
+// 服务配置在非 443 端口时，只有来源自己放行、且回到同一主机同一端口的跳转才跟随。
+func TestRequesterRedirectNonDefaultPort(t *testing.T) {
+	const start = "https://origin.invalid:8443/start"
+	allowAll := func(*url.URL) bool { return true }
+	for _, tc := range []struct {
+		name, next string
+		allow      func(*url.URL) bool
+		followed   bool
+	}{
+		{"同主机同端口", "https://origin.invalid:8443/end", allowAll, true},
+		{"来源没有放行规则", "https://origin.invalid:8443/end", nil, false},
+		{"来源不放行", "https://origin.invalid:8443/end", func(*url.URL) bool { return false }, false},
+		{"换端口", "https://origin.invalid:9443/end", allowAll, false},
+		{"换主机", "https://other.invalid:8443/end", allowAll, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var outbound []string
+			client := &http.Client{Transport: requesterTestTransport(func(r *http.Request) (*http.Response, error) {
+				outbound = append(outbound, r.URL.String())
+				res := &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"image/jpeg"}}, Body: io.NopCloser(strings.NewReader("synthetic")), Request: r}
+				if r.URL.Path == "/start" {
+					res.StatusCode = http.StatusMovedPermanently
+					res.Header.Set("Location", tc.next)
+				}
+				return res, nil
+			})}
+			r := NewRequester(Declaration{ID: "fixture"}, Options{MaxRedirects: 1, AllowRedirect: tc.allow,
+				NewClient: func(egress.Options) (*http.Client, error) { return client, nil }, Limiter: NewLimiter(0, nil, nil)})
+			_, _, err := r.GetBytes(t.Context(), start, "image/*", 64)
+			want := []string{start}
+			if tc.followed {
+				want = append(want, tc.next)
+			}
+			var denied *egress.Error
+			if !slices.Equal(outbound, want) || tc.followed && err != nil ||
+				!tc.followed && (!errors.As(err, &denied) || denied.Code != egress.CodeAddressNotAllowed) {
+				t.Fatalf("出站 %v，错误 %v，期望 %v", outbound, err, want)
 			}
 		})
 	}

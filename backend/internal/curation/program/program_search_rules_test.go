@@ -391,3 +391,33 @@ func TestCorrectionAliasSearchOnlyAfterNoCandidates(t *testing.T) {
 		})
 	}
 }
+
+// 艺人名本身是格式词时，放宽查询去掉格式词后不能丢掉艺人条件。
+func TestFormatWordArtistKeepsNameInRelaxedSearch(t *testing.T) {
+	for _, artist := range []string{"APE", "Web", "合成乐队"} {
+		t.Run(artist, func(t *testing.T) {
+			e, _ := b3Album(8)
+			e.Artist = artist
+			var queries []curation.ReleaseSearch
+			f := &programSearchProbe{releasesFor: func(q curation.ReleaseSearch) []sources.Release {
+				queries = append(queries, q)
+				return nil
+			}}
+			if _, err := Match(t.Context(), e, f, f); err != nil {
+				t.Fatal(err)
+			}
+			relaxed := 0
+			for _, q := range queries {
+				if q.Artist != artist {
+					t.Errorf("名字查询丢了艺人：%+v", q)
+				}
+				if q.TrackCount == 0 {
+					relaxed++
+				}
+			}
+			if relaxed == 0 {
+				t.Fatalf("应有不限曲数的放宽查询：%+v", queries)
+			}
+		})
+	}
+}
