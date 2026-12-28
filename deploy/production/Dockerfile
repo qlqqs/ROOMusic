@@ -52,7 +52,7 @@ FROM mwader/static-ffmpeg@sha256:11a44711684c0b9f754c047dcd64235b8b52deab251bd0e
 # 上游 x86_64 包是静态构建；arm64 包链接 glibc 2.28 以上（libc、libm、libstdc++、libgcc，FFmpeg 已静态链入），
 # gcompat 缺 fcntl64 等符号，跑不起来。arm64 上带一份 Debian 的 glibc 运行库放进 /opt/fpcalc/lib，
 # 由包装脚本经它的加载器启动 fpcalc，不进入 Alpine 的系统库路径。
-FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS glibc
+FROM debian:12-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS glibc
 ARG TARGETARCH
 RUN mkdir -p /out/lib \
  && if [ "$TARGETARCH" = arm64 ]; then \
