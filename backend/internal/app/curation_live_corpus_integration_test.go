@@ -331,9 +331,7 @@ func Test真实曲库队列试用(t *testing.T) {
 	drained := false
 	nextLog := start
 	for time.Since(start) < limit {
-		// 重置指针字段以免沿用上次快照中已消失的暂停原因。
-		p = metricProgress{}
-		getJSON(t, app, &admin, curationBase+"/progress", &p)
+		p = readMetricProgress(t, app)
 		idle := p.State == "idle" && p.LastPassFinishedAt != nil && !p.LastPassFinishedAt.Before(start) && p.Releases.Processed == p.Releases.Total
 		for _, q := range p.Queues {
 			if q.RetryAt != nil && q.Source != nil && q.PauseReason != nil {

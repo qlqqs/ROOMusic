@@ -85,6 +85,17 @@ func (s *Sources) registrations() []SourceRegistration {
 	defer s.mu.RUnlock()
 	return slices.Concat(s.registered, s.plugins)
 }
+
+// pluginVersions 列出已登记插件的标识与版本，安装、升级或卸载生效后随之改变。
+func (s *Sources) pluginVersions() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	versions := make([]string, len(s.plugins))
+	for i, r := range s.plugins {
+		versions[i] = r.Declaration.ID + "@" + r.PluginHash
+	}
+	return strings.Join(versions, ",")
+}
 func (s *Sources) PluginIDs(caps ...sources.Capability) []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -140,8 +140,7 @@ func fixedIdle(t *testing.T, samples []fixedSample, corpus fixedCorpus) {
 	var observations []fixedEvent
 	last := ""
 	for {
-		var p metricProgress
-		getJSON(t, app, &admin, curationBase+"/progress", &p)
+		p := readMetricProgress(t, app)
 		q := p.Queues[0]
 		state := fmt.Sprintf("程序 %s；识别 %s；可领取 %d；完成 %d/%d", p.State, q.State, q.Ready, p.Releases.Processed, p.Releases.Total)
 		if state != last {

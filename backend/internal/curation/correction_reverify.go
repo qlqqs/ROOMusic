@@ -18,13 +18,17 @@ import (
 const FillVerifyVersion = 7
 
 // 文字变了的不论状态都要复核；规则升级只复核做完且没有重做请求的。
-const correctionNeedsVerify = `run_id IS NULL AND (verify_version=0 OR status='done' AND redo_requested_at IS NULL AND verify_version<$1)`
+// 括号内与索引 correction_scope_reverify_idx 的谓词一致，版本另列一条、再按索引的次序取第一行，没有要复核的时几乎不读行。
+const nextCorrectionToVerify = `FROM curation_correction_scopes
+ WHERE run_id IS NULL AND verify_version<$1 AND (verify_version=0 OR status='done' AND redo_requested_at IS NULL)
+ ORDER BY verify_version,directory_key LIMIT 1`
 
 // ReverifyCorrections 用保存的建议核对旧范围，一直处理到没有需要复核的为止，每个范围各自提交。
 // 批量改标签后几百个范围同时等复核，按轮分批会让旧值长时间不显示。
 func (w *Writer) ReverifyCorrections(ctx context.Context) error {
 	var pending bool
-	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM curation_correction_scopes WHERE `+correctionNeedsVerify+`)`, FillVerifyVersion).Scan(&pending)
+	// EXISTS 会丢掉自己这层的排序，放进子查询才沿索引找第一行，否则规划器按估算的行数改选顺序扫描。
+	err := w.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM (SELECT directory_key `+nextCorrectionToVerify+`) next)`, FillVerifyVersion).Scan(&pending)
 	if err != nil || !pending {
 		return err
 	}
@@ -53,7 +57,7 @@ func (w *Writer) reverifyCorrection(ctx context.Context) (bool, error) {
 	var members, result []byte
 	var sourceChanged bool
 	err = tx.QueryRowContext(ctx, `SELECT directory_key,source_digest,coalesce(operation_id::text,''),coalesce(model,''),to_json(release_ids),result,verify_version=0
- FROM curation_correction_scopes WHERE `+correctionNeedsVerify+` ORDER BY verify_version,directory_key LIMIT 1 FOR UPDATE SKIP LOCKED`, FillVerifyVersion).
+ `+nextCorrectionToVerify+` FOR UPDATE SKIP LOCKED`, FillVerifyVersion).
 		Scan(&key, &digest, &previousOwner, &model, &members, &result, &sourceChanged)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

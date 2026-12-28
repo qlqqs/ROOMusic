@@ -322,7 +322,7 @@ func (f *lookupFixture) sourceQueue(t *testing.T) map[string]string {
 	return states
 }
 
-// progress 直接读曲库页的统计，不经过接口的 5 秒缓存。
+// progress 直接读曲库页的统计，不经过接口的缓存。
 func (f *lookupFixture) progress(t *testing.T) curation.ReleaseProgress {
 	t.Helper()
 	progress, err := curation.NewWriter(f.database, f.dataDirectory, nil).Progress(t.Context(), program.MatchRuleVersion, nil)

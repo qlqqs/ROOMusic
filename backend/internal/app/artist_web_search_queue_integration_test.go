@@ -335,9 +335,10 @@ func artistWebFillCandidates(t *testing.T, f *artistWebSearchFixture) []string {
 	return ids
 }
 
-// requireArtistWebBackgroundRow 读后台队列面板的艺人网页查找行。
+// requireArtistWebBackgroundRow 读后台队列面板的艺人网页查找行。入队由用例直接调写入器推进，读之前先让缓存失效。
 func requireArtistWebBackgroundRow(t *testing.T, f *artistWebSearchFixture, state string, remaining int64) {
 	t.Helper()
+	expireProgressCache(t, f.application, &f.admin)
 	response := f.application.request(t, http.MethodGet, "/api/v1/admin/background/queues", nil, &f.admin, nil)
 	if response.Code != http.StatusOK {
 		t.Fatalf("后台队列 HTTP %d %s", response.Code, response.Body)

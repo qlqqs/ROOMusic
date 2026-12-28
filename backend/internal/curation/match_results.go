@@ -302,6 +302,7 @@ func matchListState(states []string) (string, error) {
 	return states[0], nil
 }
 
+// MatchConflictsByState 先只用键、排序列、类别和忽略记录筛选、计数与分页，候选等大列只为当前页读取。
 func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filter, states []string) (json.RawMessage, error) {
 	state, err := matchListState(states)
 	if err != nil {
@@ -318,9 +319,7 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
 	row := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`),
  mapping AS (SELECT * FROM unnest($4::text[], $5::text[]) AS m(code, category)),
  conflicts AS (
-   SELECT m.*,r.group_id,r.title,coalesce(nullif(r.album_artist,''),r.artist,'') artist,
-     coalesce(r.relative_directory,'') AS directory,
-     `+activeMatchDismissalSQL+` AS dismissal,
+   SELECT m.release_id,m.source,m.checked_at,d.operation_id,d.reason,d.created_at,
      ARRAY(SELECT category FROM (
        SELECT DISTINCT coalesce(mapping.category,'other') AS category
        FROM (
@@ -328,20 +327,23 @@ func (w *Writer) MatchConflictsByState(ctx context.Context, page, size int, filt
          UNION ALL SELECT m.reason WHERE m.reason <> ''
        ) c LEFT JOIN mapping USING(code)
      ) item_categories ORDER BY array_position($6::text[],category)) categories
-   FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id JOIN release_effective r ON r.id=v.id
+   FROM curation_release_match_results m JOIN visible v ON v.id=m.release_id
    JOIN curation_eligible_releases eligible ON eligible.id=v.id
-   LEFT JOIN `+activeDismissals+` d ON d.release_id=m.release_id AND d.source=m.source WHERE m.status='conflict' AND `+installedMatchSourceSQL+`
+   `+joinMatchDismissal+`
+   WHERE m.status='conflict' AND `+installedMatchSourceSQL+`
    AND (m.reason='requery_disagrees' OR (`+noMatchedSourceSQL+`))
- ), filtered AS (SELECT * FROM conflicts WHERE ($3::text='' OR $3=ANY(categories)) AND (dismissal IS NOT NULL)=($7='dismissed')),
+ ), filtered AS (SELECT * FROM conflicts WHERE ($3::text='' OR $3=ANY(categories)) AND (operation_id IS NOT NULL)=($7='dismissed')),
  category_counts AS (
-   SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE dismissal IS NULL GROUP BY category
- )
- SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg((`+matchResultIndexSQL+` || jsonb_build_object('release_id',m.release_id,'group_id',m.group_id,
-   'title',m.title,'artist',m.artist,'directory',m.directory,'dismissal',m.dismissal,'categories',m.categories,
-   'local',`+localMatchIndexSQL+`,'selection',NULL)) ORDER BY checked_at DESC,release_id,source) FROM
- (SELECT * FROM filtered ORDER BY checked_at DESC,release_id,source LIMIT $2 OFFSET ($1::bigint-1)*$2) m),'[]'),
+   SELECT category,count(DISTINCT release_id) AS n FROM conflicts CROSS JOIN unnest(categories) c(category) WHERE operation_id IS NULL GROUP BY category
+ ), page AS (SELECT * FROM filtered ORDER BY checked_at DESC,release_id,source LIMIT $2 OFFSET ($1::bigint-1)*$2)
+ SELECT jsonb_build_object('items',coalesce((SELECT jsonb_agg((`+matchResultIndexSQL+` || jsonb_build_object('release_id',m.release_id,'group_id',r.group_id,
+   'title',r.title,'artist',coalesce(nullif(r.album_artist,''),r.artist,''),'directory',coalesce(r.relative_directory,''),
+   'dismissal',`+activeMatchDismissalSQL+`,'categories',d.categories,
+   'local',`+localMatchIndexSQL+`,'selection',NULL)) ORDER BY m.checked_at DESC,m.release_id,m.source)
+   FROM page d JOIN curation_release_match_results m ON m.release_id=d.release_id AND m.source=d.source
+   JOIN release_effective r ON r.id=d.release_id),'[]'),
  'pagination',jsonb_build_object('page',$1::bigint,'page_size',$2::int,'total',(SELECT count(*) FROM filtered)),
- 'summary',jsonb_build_object('total',(SELECT count(DISTINCT release_id) FROM conflicts WHERE dismissal IS NULL),'dismissed',(SELECT count(DISTINCT release_id) FROM conflicts WHERE dismissal IS NOT NULL),'categories',
+ 'summary',jsonb_build_object('total',(SELECT count(DISTINCT release_id) FROM conflicts WHERE operation_id IS NULL),'dismissed',(SELECT count(DISTINCT release_id) FROM conflicts WHERE operation_id IS NOT NULL),'categories',
    (SELECT jsonb_object_agg(category,coalesce(n,0)) FROM unnest($6::text[]) c(category) LEFT JOIN category_counts USING(category))))`,
 		page, size, category, codes, categories, conflictCategories, state)
 	return w.pageWithArtworks(ctx, row)

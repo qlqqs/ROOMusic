@@ -113,6 +113,7 @@ func redoProgress(t *testing.T, f *curationFixture) *apicontract.RedoRun {
 	var progress struct {
 		Run *apicontract.RedoRun `json:"redo_run"`
 	}
+	expireProgressCache(t, f.application, &f.admin)
 	getJSON(t, f.application, &f.admin, curationBase+"/progress", &progress)
 	return progress.Run
 }

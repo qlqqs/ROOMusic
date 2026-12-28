@@ -112,6 +112,7 @@ func TestPostgreSQLBackgroundQueuesAPISamples(t *testing.T) {
 	mustExec(t, f.application, `INSERT INTO curation_pending_items(target_type,target_id,kind,status,rule_version,input_digest,evidence,claimed_at)
  SELECT 'release',id,'release_description',status,1,'介绍','{}',CASE WHEN status='in_progress' THEN now() END
  FROM unnest($1::uuid[],ARRAY['waiting_model','waiting_route','in_progress']) AS items(id,status)`, releases)
+	expireProgressCache(t, f.application, &f.admin)
 	running := read("running")
 	requireBackgroundState(t, running["description_model"], "running", "")
 	if n := running["description_model"].Remaining; n != 3 {
