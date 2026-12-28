@@ -27,6 +27,8 @@ type queueAttempt struct {
 	ownFault string
 	// sourceDown 记本次已经核对过、确认是来源问题的暂停，同一个窗口不再核对。
 	sourceDown map[string]time.Time
+	// backfillClears 是开始处理时补写延后清空过的次数。
+	backfillClears int
 }
 
 type attemptKey struct{}
@@ -361,18 +363,13 @@ func (w *Worker) drainQueues(parent context.Context, kinds []string) error {
 			case "lyrics", "artwork":
 				w.forgetEmptyQueues("release", "fingerprint")
 			}
-			var pause *sources.QueuePause
 			switch {
-			case errors.As(err, &pause):
-				w.setQueueState(item.Subject, "paused", pause.Reason)
 			case failureCode(err) == "source_disabled" || failureCode(err) == "not_found":
 				parked[item.Subject] = true
 				w.setQueueState(item.Subject, "paused", "source_disabled")
-			case errors.Is(err, errAlbumWaiting):
-				// 等重试的原因与时刻由 QueueProgress 从库里读。
+			case errors.Is(err, errAlbumWaiting), errors.Is(err, errWaitingForPrints):
+				// 等的是什么、等到什么时候由 QueueProgress 从库里和来源状态读。
 				w.setQueueState(item.Subject, "idle", "")
-			case errors.Is(err, errWaitingForPrints):
-				w.setQueueState(item.Subject, "idle", "waiting_for_fingerprint")
 			case errors.Is(err, errQueueUnchanged):
 				if err = w.acknowledgeQueueItem(ctx, item); err != nil {
 					return err
@@ -438,7 +435,9 @@ func (w *Worker) refreshItem(ctx context.Context, item queueItem) error {
 }
 
 func (w *Worker) processQueueItem(ctx context.Context, item queueItem) error {
-	a := &queueAttempt{item: item, worker: w}
+	w.backfillMu.Lock()
+	a := &queueAttempt{item: item, worker: w, backfillClears: w.backfillClears}
+	w.backfillMu.Unlock()
 	ctx = context.WithValue(ctx, attemptKey{}, a)
 	priority := sources.QueueNormal
 	if item.Subject == "release" || item.Subject == "fingerprint" || item.Subject == "plugin_release" {

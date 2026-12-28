@@ -233,8 +233,6 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 		if artists {
 			markers["artist_links"] = "unavailable"
 		}
-	case failureCode(err) == "source_disabled" || curation.IsSourceUnavailable(err):
-		return sourceFailure(ctx, "musicbrainz", err)
 	case err != nil:
 		return err
 	default:
@@ -256,9 +254,6 @@ func (w *Worker) backfillMatch(ctx context.Context, e *catalog.CurationEvidence,
 			var links []curation.LinkIntent
 			links, proposals, err = w.identifyArtists(ctx, local, *e, match, false)
 			if err != nil {
-				if failureCode(err) == "source_disabled" || curation.IsSourceUnavailable(err) {
-					return sourceFailure(ctx, "musicbrainz", err)
-				}
 				return err
 			}
 			if saved.RecheckedAt != nil {

@@ -84,8 +84,8 @@ func (w *Writer) readProgress(ctx context.Context, ruleVersion int16, status Pro
 	}
 	p := Progress{State: "unavailable", RuleVersion: ruleVersion}
 	r := &p.Releases
-	err := w.db.QueryRowContext(ctx, `WITH visible AS (`+catalog.VisibleReleaseIDsSQL+`)
- SELECT (SELECT count(*) FROM curation_work_states s WHERE `+recheckEligibleSQL+`),count(*),count(*) FILTER (WHERE s.status NOT IN ('pending','try_later') OR p.matched OR p.unmatched OR p.conflict),
+	err := w.db.QueryRowContext(ctx, visibleReleasesCTE+recheckableCTE+`
+ SELECT (SELECT count(*) FROM recheckable),count(*),count(*) FILTER (WHERE s.status NOT IN ('pending','try_later') OR p.matched OR p.unmatched OR p.conflict),
  count(*) FILTER (WHERE s.status='matched' OR p.matched),
  count(*) FILTER (WHERE NOT matched.any_match AND (s.status='unmatched' AND d.operation_id IS NULL OR p.unmatched)),
  count(*) FILTER (WHERE NOT matched.any_match AND (s.status='conflict' AND d.operation_id IS NULL OR p.conflict)),count(*) FILTER (WHERE NOT matched.any_match AND (s.status='try_later' OR plugin.status='try_later')),

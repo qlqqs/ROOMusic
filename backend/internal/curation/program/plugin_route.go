@@ -89,34 +89,35 @@ func (c pluginCursor) awaitsSource() bool {
 	return c.Status == "query_error" && c.Retry != nil && c.Retry.Kind == "source"
 }
 
-// fail 把当前插件的一次失败记到它的游标上。等来源的不计次，其余按识别的规则计次。
-func (a *pluginAttempt) fail(ctx context.Context, retry pluginRetry, caused bool, first time.Duration, failure error) {
-	cur, now := a.cursor, a.w.opts.Now().UTC()
+// waitForSource 记当前插件碰上来源暂停，不计次。
+func (a *pluginAttempt) waitForSource(pause *sources.QueuePause) {
+	now := a.w.opts.Now().UTC()
+	requested := a.state.ManualRequestedAt != nil || a.state.RedoRequestedAt != nil
+	status, next := outageRetry(a.cursor.Failures, requested, pause.RetryAt, now)
+	a.setRetry(status, pluginRetry{Kind: "source", Reason: pause.Reason, At: next}, pause.Caused, now)
+}
+
+// failItem 记算到本项头上的失败，按识别的规则计次。
+func (a *pluginAttempt) failItem(ctx context.Context, reason string, first time.Duration, failure error) {
+	now := a.w.opts.Now().UTC()
+	a.cursor.Failures++
+	status, next := queryRetry(a.cursor.Failures, first, now)
+	a.setRetry(status, pluginRetry{Kind: "album", Reason: reason, At: next}, true, now)
+	a.w.logItemFailure(ctx, queueItem{Subject: "plugin_release", TargetID: a.state.TargetID, ReleaseID: a.state.TargetID}, a.source.ID, reason, failure)
+}
+
+func (a *pluginAttempt) setRetry(status string, retry pluginRetry, caused bool, now time.Time) {
+	cur := a.cursor
 	var prior pluginRetry
 	if cur.Retry != nil {
 		prior = *cur.Retry
 	}
 	retry.Source, retry.Step = a.source.ID, cur.Route
 	retry.FailedAt, retry.Since = failureTimes(prior.FailedAt, prior.Since, caused, now)
-	cur.Status = "try_later"
-	if retry.Kind == "source" && cur.Failures >= queryFailureLimit && a.state.ManualRequestedAt == nil && a.state.RedoRequestedAt == nil {
-		cur.Status, retry.At = "query_error", now.Add(queryErrorInterval)
+	cur.Status, cur.Retry = status, &retry
+	if status == "query_error" {
+		cur.RecheckAt = &retry.At
 	}
-	if retry.Kind == "album" {
-		cur.Failures++
-		cur.Status, retry.At = queryRetry(cur.Failures, first, now)
-		a.w.logItemFailure(ctx, queueItem{Subject: "plugin_release", TargetID: a.state.TargetID, ReleaseID: a.state.TargetID}, retry.Source, retry.Reason, failure)
-	}
-	if cur.Status == "query_error" {
-		at := retry.At
-		cur.RecheckAt = &at
-	}
-	cur.Retry = &retry
-}
-
-// failInternal 记没有归类的错误，例如写入冲突。
-func (a *pluginAttempt) failInternal(ctx context.Context, failure error) {
-	a.fail(ctx, pluginRetry{Kind: "album", Reason: "internal_error"}, true, sources.SourceRetryDelay(0), failure)
 }
 
 // 重查分歧保留了原对应，普通投影要等它撤销后才能再次自动识别。
@@ -343,18 +344,18 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 					return stopped
 				}
 				if fault {
-					a.fail(ctx, pluginRetry{Kind: "album", Reason: "request_failed"}, true, sourceFaultInterval, err)
+					a.failItem(ctx, "request_failed", sourceFaultInterval, err)
 				} else {
-					a.fail(ctx, pluginRetry{Kind: "source", Reason: pause.Reason, At: pause.RetryAt}, pause.Caused, 0, err)
+					a.waitForSource(pause)
 				}
 			case errors.Is(err, sources.ErrInvalidResponse):
 				if oldID == "" {
 					// 普通识别的坏响应不快速重试，直接等每天的自动重试。
 					cur.Failures = max(cur.Failures, queryFailureLimit-1)
 				}
-				a.fail(ctx, pluginRetry{Kind: "album", Reason: "invalid_response"}, true, sources.SourceRetryDelay(0), err)
+				a.failItem(ctx, "invalid_response", sources.SourceRetryDelay(0), err)
 			case err != nil:
-				a.failInternal(ctx, err)
+				a.failItem(ctx, "internal_error", sources.SourceRetryDelay(0), err)
 			case proof.Route == "":
 				cur.Status = "skipped"
 			}
@@ -378,7 +379,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 				} else if err != nil && queueHandles(ctx, err) {
 					return err
 				} else if err != nil {
-					a.failInternal(ctx, err)
+					a.failItem(ctx, "internal_error", sources.SourceRetryDelay(0), err)
 				} else {
 					cur.Status = pluginStatus(m)
 				}
@@ -438,8 +439,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 			return err
 		}
 		state.Status, state.NextAttemptAt = "try_later", &run.Retry.At
-		_, err := w.alignWait(ctx, state, &sources.QueuePause{Source: run.Retry.Source})
-		return err
+		return w.alignWait(ctx, state, run.Retry.Source)
 	}
 	if matched {
 		status, next = "matched", nil

@@ -53,6 +53,7 @@ type Worker struct {
 	stalledNames             string
 	backfillMu               sync.Mutex
 	backfills                map[string]deferredBackfill
+	backfillClears           int // backfills 整个清空过几次
 	projectionMu             sync.Mutex
 	unstableReleases         map[string]bool
 	nextStabilityCheck       time.Time

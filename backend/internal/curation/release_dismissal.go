@@ -140,6 +140,7 @@ func (w *Writer) dismissRelease(ctx context.Context, id, actor, key string, in M
 				return out, err
 			}
 		}
+		// 换一代，正在途中的查询回来后不会把结论或“查询出错”写回去。
 		if _, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET generation=generation+1,patrol_revision=patrol_revision+1,updated_at=now()
    WHERE subject IN ('release','plugin_release') AND target_id=$1`, id); err != nil {
 			return out, err
@@ -181,8 +182,8 @@ func settleQueryErrors(ctx context.Context, tx *sql.Tx, id string, failed []stri
 			return nil, err
 		}
 	}
-	// 整行还在等别的插件重试时，只改出错的游标。换一代，正在途中的查询回来后不会把“查询出错”写回去。
-	_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET status=CASE WHEN status='query_error' THEN 'unmatched' ELSE status END,generation=generation+1,
+	// 整行还在等别的插件重试时，只改出错的游标。
+	_, err = tx.ExecContext(ctx, `UPDATE curation_work_states SET status=CASE WHEN status='query_error' THEN 'unmatched' ELSE status END,
   next_attempt_at=CASE WHEN status IN ('query_error','conflict') THEN NULL ELSE next_attempt_at END,
   result=jsonb_set(result,'{plugins}',(SELECT jsonb_object_agg(c.key,CASE WHEN c.key=ANY($2::text[])
    THEN (c.value-ARRAY['retry','recheck_at','failures']) || '{"status":"unmatched"}' ELSE c.value END) FROM jsonb_each(result->'plugins') c))

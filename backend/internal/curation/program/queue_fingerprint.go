@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/curation"
 )
 
 type computedPrint struct {
@@ -24,7 +25,7 @@ func (w *Worker) computePrint(ctx context.Context, item queueItem) error {
 	}
 	value, status, err := step.Prints.Fingerprint(ctx, item.TargetID)
 	if err != nil {
-		err = &providerFailure{"local_fingerprint", err}
+		err = &providerFailure{curation.LocalFingerprint, err}
 	}
 	result := computedPrint{release: item.ReleaseID, identity: item.InputDigest, files: item.Files, generation: item.Generation, status: status}
 	if err == nil && status == FingerprintOK {
@@ -37,7 +38,7 @@ func (w *Worker) computePrint(ctx context.Context, item queueItem) error {
 		// 错误交回识别队列，按发行计次或等来源。
 		result.failure = err
 	case status == FingerprintTransient:
-		result.failure = &providerFailure{"local_fingerprint", errLocalPrint}
+		result.failure = &providerFailure{curation.LocalFingerprint, errLocalPrint}
 	}
 	if err := w.ready(ctx); err != nil {
 		return err

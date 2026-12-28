@@ -64,7 +64,7 @@ export function CurationProcessRows() {
   );
 }
 
-/** 外部查询：未匹配与有冲突的数目（有冲突链到外部匹配）；没有可重查的时“重新查询”停用，确认框写明范围（与后端 recheckEligibleSQL 一致）。 */
+/** 外部查询：未匹配与有冲突的数目（有冲突链到外部匹配）；没有可重查的时“重新查询”停用，确认框写明范围（与后端 recheckableCTE 一致）。 */
 function QueryRow({ releases, block, redo }: { releases: CurationProgressDTO["releases"]; block: string | null; redo: string | null }) {
   const m = useMessages(curationMessages);
   const [open, setOpen] = useState(false);

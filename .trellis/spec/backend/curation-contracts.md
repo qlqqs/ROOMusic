@@ -129,7 +129,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 | --- | --- | --- | --- |
 | 碰上别的请求引起的暂停；`rate_limited`；本项引起 `source_unavailable`（含插件超时），核对来源也失败 | 来源 | `try_later`，`kind=source`，原因照来源的，不计次，等来源恢复 | 同左 |
 | 本项引起 `source_unavailable`（含插件超时），核对来源成功（`request_failed`） | 本项 | `kind=album`，隔 10、20 分钟，第三次 `query_error` | `kind=album`，10 分钟起倍增，最长 24 小时，没有终态 |
-| `invalid_response`、`invalid_query`、`fingerprint_failed`、不能用的图片 | 本项 | 隔 5、10 秒，第三次 `query_error` | 同上；先问完其余来源再退避 |
+| `invalid_response`、`invalid_query`、`fingerprint_failed`、不能用的图片 | 本项 | 隔 5、10 秒，第三次 `query_error`；插件普通识别第一次就记 `query_error` | 同上；先问完其余来源再退避 |
 | 没有归类的错误（`internal_error`，如写入冲突） | 本项 | 隔 5、10 秒，第三次 `query_error` | 同上 |
 
 唯一的判断处是 `Worker.itemAtFault`，识别、插件识别、资料和补写都用它。声纹队列把错误交回识别，由识别判断一次。
@@ -145,7 +145,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 - 单项失败记日志 `curation.program.item_failed`，含 `subject`、`target_id`、`release_id`、`source`、`reason`，整轮继续。只有上下文取消、整理停用或暂停、正在扫描、读写工作状态失败会结束整轮。
 
 
-`GET /api/v1/admin/curation/progress` 的 `queues` 每个程序队列一项（`curation.ProgramQueueSubjects`，共七个），每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`request_failed`、`invalid_response`、`invalid_query`、`fingerprint_failed` 或 `internal_error`。声纹预查的速度统计只计实际 AcoustID 请求。任一队列没有可处理的项而有项在等重试，或启用的来源全部在暂停窗口内且没有正在处理时，状态为 `paused`，并给出 `source`、`retry_at` 和原因。`ready` 不计等来源恢复的行。`remaining` 计入各科目等来源和自己退避的行，不计 `query_error`。同一队列里等来源的行先于自己退避的行给出；只剩自己退避的行时，`pause_reason` 是那一行的原因，`retry_at` 是它的下次时间，不写来源连不上。队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
+`GET /api/v1/admin/curation/progress` 的 `queues` 每个程序队列一项（`curation.ProgramQueueSubjects`，共七个），每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`request_failed`、`invalid_response`、`invalid_query`、`fingerprint_failed` 或 `internal_error`。声纹预查的速度统计只计实际 AcoustID 请求。任一队列没有可处理的项而有项在等重试，或启用的来源全部在暂停窗口内且没有正在处理时，状态为 `paused`，并给出 `source`、`retry_at` 和原因；说不出来源的内部错误 `source` 为 null。`ready` 不计等来源恢复的行。`remaining` 计入各科目等来源和自己退避的行，不计 `query_error`。同一队列里等来源的行先于自己退避的行给出；只剩自己退避的行时，`pause_reason` 是那一行的原因，`retry_at` 是它的下次时间，不写来源连不上。队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
 
 ## 整理链与元数据待办
 

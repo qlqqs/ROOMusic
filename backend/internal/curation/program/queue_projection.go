@@ -64,7 +64,7 @@ func (w *Worker) refreshQueueProjection(ctx context.Context) error {
 	if !opts.fingerprints {
 		// 关闭 AcoustID 或移除本地工具后，识别应继续使用其余分支。重新开启时重新登记需求。
 		if _, err = w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE subject='release' AND status='try_later'
-            AND result->'retry'->>'step'='acoustid' AND result->'retry'->>'source' IN ('acoustid','local_fingerprint') AND next_attempt_at>$1`, opts.now); err != nil {
+            AND result->'retry'->>'step'='acoustid' AND result->'retry'->>'source' IN ('acoustid','`+curation.LocalFingerprint+`') AND next_attempt_at>$1`, opts.now); err != nil {
 			return err
 		}
 		if _, err = w.db.ExecContext(ctx, `DELETE FROM curation_work_states WHERE subject='fingerprint' AND needs_work`); err != nil {

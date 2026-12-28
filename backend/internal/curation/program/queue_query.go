@@ -36,7 +36,7 @@ func queueCandidates(subjectPredicate string) string {
  OR work.needs_work AND (work.redo_requested_at IS NULL OR work.status<>'try_later' OR work.next_attempt_at IS NULL))
  AND NOT (work.subject='release' AND work.target_id=ANY($4::uuid[]))) due,
  (work.subject='release' AND work.status='unmatched' AND NOT work.needs_work AND work.next_attempt_at<=$2) project_due,
- ` + waitingForSourceSQL + ` waiting,work.result->'retry'->>'source' retry_source,work.result->'retry'->>'reason' retry_reason,
+ ` + waitingForSourceSQL + ` waiting,nullif(work.result->'retry'->>'source','') retry_source,work.result->'retry'->>'reason' retry_reason,
  (work.result->'retry'->>'failed_at')::timestamptz retry_failed_at,work.next_attempt_at,work.updated_at,
  (work.subject<>'plugin_release' OR 'musicbrainz'=ANY($3::text[])
  OR NOT coalesce((SELECT enabled FROM curation_source_settings WHERE source='musicbrainz'),true)

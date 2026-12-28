@@ -46,7 +46,7 @@
 - `invalid_response`：来源返回的内容无效；`invalid_query`：来源不接受这次查询；
 - `fingerprint_failed`：本机算不出声纹；`internal_error`：没有归类的错误。
 
-`failed_at` 是最近一次失败的时间，`retry_at` 是下次自动重试的时间，不会再重试时为 null。来源断开得久时，等它恢复的专辑不逐张重试，`retry_at` 会停在已经过去的时间，界面这时只写原因。`unidentified` 的原因和两个时间都是 null。
+`failed_at` 是最近一次失败的时间，`retry_at` 是下次自动重试的时间，不会再重试时为 null。别的来源已认出等情况会结束插件的整行，这时还在等重试的插件按还没查处理，`unresolved` 为 null。来源断开得久时，等它恢复的专辑不逐张重试，`retry_at` 会停在已经过去的时间，界面这时只写原因。`unidentified` 的原因和两个时间都是 null。
 
 `results` 按 `source` 与来源表关联，保留已删除插件的结论。未执行的来源和仍安装但已关闭开关的来源没有结果行。每项含 `source`、`status`、`checked_at`、`reason`、`conflicts`、`candidates`、`snapshot_id`、`selection`、`accepted_differences`、`found_via_hint` 和 `operation_id`。所有来源的 `matched` 行都返回当前对应绑定的操作 UUID，无绑定或其他状态返回 null。删除插件后仍可用该编号撤销自动对应。不存在或不可见的发行返回 `404 not_found`，无效标识返回 `400 invalid_input`。
 
@@ -83,9 +83,9 @@
 
 管家操作没有程序批次，`LoadProgramProjectionChanges` 的 `OtherOperation` 会触发队列重新投影。程序维护按现有对应补署名、艺人和适用的封面、歌词；管家写入的自动署名字段按版本对应操作派生的键核对来源，复用字段署名回填。管理员点名执行独立于后台总开关，仍须通过 MusicBrainz 来源开关和扫描闸门。后台运行后才执行后续补齐。
 
-`POST /api/v1/admin/curation/releases/{id}/recheck` 不带请求体，对可见且可整理的未匹配、冲突、查询出错、搁置或因线索不足而识别不了的发行登记程序重查，返回 `202`。识别不了的发行也计入批量重查未定范围和进度的可重查数。单张重查也接受启用插件留下的未匹配、冲突或查询出错。与 MusicBrainz 在同一语句中重排该发行共用的 `plugin_release` 工作行，工作器依识别先后逐个运行启用的插件，绕过人工请求之前的否定快照。同一张的待执行请求合并。已匹配或尚未处理的发行返回 `409 not_unlisted`。`POST /api/v1/admin/curation/model/retry` 触发当前模型失败段重试并返回模型进度。
+`POST /api/v1/admin/curation/releases/{id}/recheck` 不带请求体，对可见且可整理的未匹配、冲突、查询出错、搁置或因线索不足而识别不了的发行登记程序重查，返回 `202`。没定下来的插件来源同样可以重查：启用的插件，结论为未匹配或有冲突，或者查询出错，并且没有任何来源已匹配（`unsettledPluginSourcesSQL`）。停用 MusicBrainz 时只看插件。与 MusicBrainz 在同一语句中重排该发行共用的 `plugin_release` 工作行，工作器依识别先后逐个运行启用的插件，绕过人工请求之前的否定快照。同一张的待执行请求合并。已匹配或尚未处理的发行返回 `409 not_unlisted`。`POST /api/v1/admin/curation/model/retry` 触发当前模型失败段重试并返回模型进度。
 
-`POST /api/v1/admin/curation/recheck` 批量登记相同范围的发行。进度的 `releases.recheckable` 是按发行去重的可重查数，单张的 `match-results` 返回布尔值 `recheckable`。已撤销候选的抑制标记继续生效。
+`POST /api/v1/admin/curation/recheck` 批量登记相同范围的发行，返回发行数；插件部分另外排除人工、管家选定和已忽略的来源，只有这部分的发行才重排插件工作行。进度的 `releases.recheckable` 和全库重做预览的 `unsettled` 与它用同一段 SQL（`recheckableCTE`），按发行去重，单张的 `match-results` 返回布尔值 `recheckable`。已撤销候选的抑制标记继续生效。
 
 `GET /api/v1/admin/curation/shelved` 使用标准分页，按搁置时间倒序、同一时间按项编号返回。每行有 `id, release_id, title, artist, reason, detail, shelved_at`。与模型进度共用可见性条件，独立的手动艺人批次另行统计。`POST …/shelved/{id}/retry` 重试单项，`POST …/shelved/retry` 重试全部。重试清除该项的停止原因、空答次数和退避时间，重新进入对应模型队列。批量重查与搁置重试都要求管理员、同源和 UUID 型 `Idempotency-Key`，返回 `{count}`。同一操作者重放同键同范围取得原数量，改变范围返回 `409 idempotency_conflict`。
 
