@@ -252,7 +252,12 @@ func TestPostgreSQLCurationProgramRescanAndChanges(t *testing.T) {
 	mustExec(t, f.application, `UPDATE tracks SET source_modified_at=now() WHERE id=$1`, track)
 	programFinishedScan(t, f.application, f.a)
 	f.clock.advance(t, time.Minute)
-	f.assertRelease(t, f.a, "conflict", "tag_id")
+	// 发行编号没变，录音编号换成这张发行里没有的，可能只是合并前的旧编号：记差异，对应不变。
+	f.assertRelease(t, f.a, "matched", "tag_id")
+	f.assertCount(t, 1, `SELECT count(*) FROM curation_release_match_results WHERE release_id=$1 AND status='matched' AND 'recording_tag_mismatch'=ANY(accepted_differences)`, f.a)
+	if got := f.linkOwner(t, f.a); got != owner {
+		t.Fatalf("对应不应改写：%s -> %s", owner, got)
+	}
 }
 
 func TestPostgreSQLCurationProgramRestart(t *testing.T) {

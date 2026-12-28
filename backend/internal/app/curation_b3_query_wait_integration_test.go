@@ -140,10 +140,11 @@ func TestPostgreSQLB3FingerprintSourceWaitAndSwitch(t *testing.T) {
 	}
 }
 
-func TestPostgreSQLB3LocalFingerprintRetriesRealAudio(t *testing.T) {
+// 真实的损坏文件解不了码，由文件内容决定：不重试，按其余曲目和名字继续识别，文件换好后才重算。
+func TestPostgreSQLB3UndecodableRealAudioWaitsForNewFile(t *testing.T) {
 	tool := b3RealFingerprinter(t)
 	remote := b3NewRemoteRelease()
-	var acoust, firstTrackLookups atomic.Int32
+	var acoust, firstTrackLookups, names atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v2/lookup":
@@ -163,6 +164,7 @@ func TestPostgreSQLB3LocalFingerprintRetriesRealAudio(t *testing.T) {
 		case "/mb/release/" + remote.ID:
 			remote.writeMusicBrainz(w)
 		case "/mb/release":
+			names.Add(1)
 			io.WriteString(w, `{"count":0,"releases":[]}`)
 		default:
 			http.NotFound(w, r)
@@ -184,7 +186,7 @@ func TestPostgreSQLB3LocalFingerprintRetriesRealAudio(t *testing.T) {
 	b3TrackSnapshot(t, app, tracks[0], "broken.flac", 12)
 	b3GenerateAudio(t, filepath.Join(app.allowedRoot, "good.flac"), b3HighTone)
 	b3TrackSnapshot(t, app, tracks[1], "good.flac", 16)
-	// 模拟旧版刚写入、仍在旧 24 小时冷却期内的失败诊断。
+	// 旧版留下的解码失败诊断同样沿用。
 	mustExec(t, app, `INSERT INTO track_acoustic_fingerprints
 		(track_id,pipeline_version,content_fingerprint,source_size,source_modified_at,status,failure_category,attempts)
 		SELECT id,$2,content_fingerprint,source_size,source_modified_at,'failed','decode_failed',1 FROM tracks WHERE id=$1`,
@@ -193,32 +195,24 @@ func TestPostgreSQLB3LocalFingerprintRetriesRealAudio(t *testing.T) {
 	b3SetHTTPKey(t, app, &admin, "user", b3UserKey)
 	b3Enable(t, app, admin)
 
-	var previous time.Time
-	for i, advance := range []time.Duration{time.Minute, 5 * time.Second} {
+	for i, advance := range []time.Duration{time.Minute, 24 * time.Hour} {
 		clock.advance(t, advance)
+		// 只剩一首有声纹，不够认出整张，名字也查不到；留在冲突里，不排重试。
+		b3RequireReleaseResult(t, app, release, "conflict", "acoustid", "used", "acoustid_sparse")
 		state := b3WorkState(t, app, "release", release)
-		if state.Status != "try_later" || state.RetrySource != "local_fingerprint" || state.RetryCount != i+1 ||
-			state.Generation != 0 || state.Attempts != 0 || state.NextAttemptAt == nil ||
-			!state.NextAttemptAt.Equal(clock.options().Now().Add(time.Duration(5<<i)*time.Second)) {
-			t.Errorf("第 %d 轮真实失败应只计一次，状态 %+v", i+1, state)
+		if state.RetrySource != "" || state.RetryCount != 0 || state.NextAttemptAt != nil || state.Attempts != 1 {
+			t.Errorf("第 %d 轮解不了码不应重试，状态 %s，次数 %d/%d，下次 %v", i+1, state.Status, state.Attempts, state.RetryCount, state.NextAttemptAt)
 		}
-		var computed time.Time
-		var attempts int
-		err := app.database.QueryRow(`SELECT f.computed_at,f.attempts FROM track_acoustic_fingerprints f JOIN tracks t ON t.id=f.track_id
-			WHERE t.id=$1 AND f.failure_category='decode_failed' AND
-			(f.content_fingerprint,f.source_size,f.source_modified_at)=(t.content_fingerprint,t.source_size,t.source_modified_at)`, tracks[0]).Scan(&computed, &attempts)
-		if err != nil || attempts != i+2 || !computed.After(previous) {
-			t.Errorf("第 %d 轮同一文件快照应完成一次真实解码，累计 %d，计算时间 %s → %s，错误 %v",
-				i+1, attempts, previous, computed, err)
-		}
-		previous = computed
+		b3RequireCount(t, app, 1, `SELECT count(*) FROM track_acoustic_fingerprints f JOIN tracks t ON t.id=f.track_id
+			WHERE t.id=$1 AND f.failure_category='decode_failed' AND f.attempts=1 AND
+			(f.content_fingerprint,f.source_size,f.source_modified_at)=(t.content_fingerprint,t.source_size,t.source_modified_at)`, tracks[0])
 		for _, track := range shortTracks {
 			b3RequireCount(t, app, 1, `SELECT count(*) FROM track_acoustic_fingerprints f JOIN tracks t ON t.id=f.track_id
 				WHERE t.id=$1 AND f.failure_category='too_short' AND f.attempts=1 AND
 				(f.content_fingerprint,f.source_size,f.source_modified_at)=(t.content_fingerprint,t.source_size,t.source_modified_at)`, track)
 		}
-		if firstTrackLookups.Load() != 0 || acoust.Load() > 1 {
-			t.Errorf("损坏首轨应无出站，正常样本至多一次。首轨 %d 次，全部 %d 次", firstTrackLookups.Load(), acoust.Load())
+		if firstTrackLookups.Load() != 0 || acoust.Load() != 1 || names.Load() == 0 {
+			t.Errorf("损坏首轨应无出站，正常样本查一次，再按名字查。首轨 %d 次，全部 %d 次，名字 %d 次", firstTrackLookups.Load(), acoust.Load(), names.Load())
 		}
 	}
 	b3GenerateAudio(t, filepath.Join(app.allowedRoot, "fixed.flac"), b3LowTone)
