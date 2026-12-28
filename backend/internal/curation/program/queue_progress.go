@@ -188,8 +188,8 @@ func inactiveQueueSource(subject string, list []curation.SourceSettings) *curati
 
 type subjectCounts struct {
 	remaining, ready, stable int64
-	waitSource, waitReason   *string
-	forSource                bool // 等的是来源恢复；为假时是这一项自己在退避
+	waitSource, waitReason   *string // 内部错误可能说不出来源
+	forSource                bool    // 等的是来源恢复；为假时是这一项自己在退避
 	retryAt                  *time.Time
 }
 
@@ -199,7 +199,7 @@ func (w *Worker) allQueueCounts(ctx context.Context, now time.Time) (map[string]
  count(*) FILTER(WHERE stable) stable FROM candidates GROUP BY subject
  ), waits AS (
  SELECT DISTINCT ON(subject) subject,retry_source,retry_reason,next_attempt_at,waiting FROM candidates
- WHERE stable AND NOT due AND retry_source IS NOT NULL
+ WHERE stable AND NOT due AND retry_reason IS NOT NULL
  ORDER BY subject,waiting DESC,next_attempt_at,target_id)
  SELECT subject,remaining,ready,stable,retry_source,retry_reason,next_attempt_at,coalesce(waiting,false) FROM totals LEFT JOIN waits USING(subject)`
 	rows, err := w.db.QueryContext(ctx, query, w.candidateArgs(curation.ProgramQueueSubjects[:], now, nil)...)
@@ -214,7 +214,7 @@ func (w *Worker) allQueueCounts(ctx context.Context, now time.Time) (map[string]
 		if err := rows.Scan(&subject, &c.remaining, &c.ready, &c.stable, &c.waitSource, &c.waitReason, &c.retryAt, &c.forSource); err != nil {
 			return nil, err
 		}
-		if subject == "release" && c.waitSource == nil {
+		if subject == "release" && c.waitReason == nil {
 			// 延后的补写只记在内存里。
 			if b, ok := w.nextBackfill(); ok {
 				c.waitSource, c.waitReason, c.retryAt, c.forSource = &b.Source, &b.Reason, &b.next, b.Kind == "source"
@@ -249,12 +249,14 @@ func (w *Worker) QueueProgress(ctx context.Context) (curation.ProgramQueues, err
 			p.State, reason = "paused", pause.Reason
 			p.Source, p.RetryAt = &pause.Source, &pause.RetryAt
 		}
-		if remaining > 0 && ready == 0 && c.waitSource != nil && c.waitReason != nil && c.retryAt != nil {
+		if remaining > 0 && ready == 0 && c.waitReason != nil && c.retryAt != nil {
 			p.State, reason = "paused", *c.waitReason
 			p.Source, p.RetryAt = c.waitSource, c.retryAt
-			if active := w.policy.Pause(*p.Source); active != nil && c.forSource {
-				p.RetryAt = &active.RetryAt
-				reason = active.Reason
+			if c.forSource {
+				if active := w.policy.Pause(*p.Source); active != nil {
+					p.RetryAt = &active.RetryAt
+					reason = active.Reason
+				}
 			}
 		}
 		inactive := inactiveQueueSource(subject, list)

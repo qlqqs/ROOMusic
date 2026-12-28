@@ -31,7 +31,7 @@
 - 路由：跳过已有对应的捷径从头匹配，再与旧结果比：同发行或同组只刷新检查时间；同组别的版本走现有换版；别的发行组时保留旧对应与已匹配结论，冲突列表写 `requery_disagrees`（两个候选），同一分歧只更新同一行；取证失败保留旧对应并记错误，标记留着重试。写入前再核对人工决定与批次标记。
 - 识别插件（`subject='plugin_release'`）同口径入队：范围是启用插件的未匹配、冲突、查询出错与程序得出的插件匹配；排除人工或管家点名的插件匹配、整张忽略覆盖的来源。工作写 `result.requery_sources`（本轮要重查的插件）与 `full_requery`。插件落到别的发行时同上，保留旧匹配并记 `requery_disagrees`。来源先后不变：同一发行的 MB 重做工作没完成前插件工作等待（MB 停用时不等），MB 已匹配的发行插件不做名字检索。
 - MB 停用但有启用的识别插件时，查询仍可用；本轮中途停用 MB 时清掉 MB 的标记，插件工作继续。
-- 计数：`RequeryCounts{unsettled, all, excluded}` 按发行去重，同一发行同时有 MB 与插件工作只算一次；`all + excluded` 等于可见可整理发行数，重叠的排除原因只计一次。
+- 计数：`RequeryCounts{unsettled, all, excluded}` 按发行去重，同一发行同时有 MB 与插件工作只算一次；`unsettled` 与“重新查询”登记的发行一致，已被任一来源认出的发行不因插件没定下来而计入；`all + excluded` 等于可见可整理发行数，重叠的排除原因只计一次。
 
 ## 4. 全部重新判断
 
@@ -71,7 +71,7 @@
   - 工作状态重置为待做并 `generation+1`。本地分组待定项与修正复核的键在做过清扫后加上最近一次清扫运行 ID 的命名空间（没做过时键不变）。
   - scan：扫描成功，或只有局部失败（`error_message='scan_partial'`，见[扫描完整性](./library-scan-pipeline.md)），且程序整理跑完一轮；失败、取消或其他不完整 → 运行 `failed` 并写原因，后续不执行。个别文件读不了或存不进去时扫描仍算成功。
   - corrections：同第 2 节，以阶段时间戳打标，没有剩余即完成。
-  - query：`keep_settled` 用 unsettled（含插件）；`redo_settled` 用 all，MB 与插件全部从头匹配，旧结论已清除，不记冲突。没有带本阶段时间戳的 `release`、`plugin_release` 工作状态即完成。
+  - query：`keep_settled` 用 unsettled（含没定下来的插件来源）；`redo_settled` 用 all，MB 与插件全部从头匹配，旧结论已清除，不记冲突。没有带本阶段时间戳的 `release`、`plugin_release` 工作状态即完成。
   - judgement：`keep_settled` 方式一；`redo_settled` 不重判（旧结论已清除），等运行开始后新产生的待定项都结束即完成。
   - 三步的剩余数只等能处理的项：未确认、也不会自己确认的发行（`ingest.ConfirmationStalledSQL`，以本步骤时间戳为界）不计入，含这类发行的修正范围、目标或成员含这类发行的待定项，以及 MusicBrainz 停用期间的 `verify_name`（`verifyNameSourceReadySQL`，与模型派发同一条件）也不计，已在处理中的照算。计入会让步骤永远结束不了。这些项保留标记，之后由日常队列处理。扫描刚结束、还在等 60 秒和确认扫描的发行照算剩余。
 - 没配模型或需人工解除的模型暂停：corrections、judgement 跳过并记入 `skipped`；MusicBrainz 停用：query 跳过。每日上限、上游额度或临时故障时阶段等待，`reason` 写原因，恢复后继续。

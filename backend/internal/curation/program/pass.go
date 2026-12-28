@@ -277,7 +277,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 	}
 	now := w.opts.Now()
 	// 新启用的插件或更新的密钥可以补齐上一轮留下的空缺。
-	ordinary := offline != nil || subject == "release" && state.FileDigest != input.FileDigest || needsWork(subject, state, workDigest, now, false) || subject != "release" && currentAttempt(ctx) != nil
+	ordinary := subject != "release" || offline != nil || state.FileDigest != input.FileDigest || needsWork(subject, state, workDigest, now, false)
 	if subject == "release" && !ordinary {
 		tracks, artists, merges := matchBackfills(state, input)
 		if tracks || artists || merges {
@@ -750,7 +750,8 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 	}
 	badItem := errors.Is(failed, sources.ErrInvalidResponse) || errors.Is(failed, sources.ErrInvalidQuery) || errors.Is(failed, errLocalPrint)
 	caused, atFault := true, false
-	var pause, waiting *sources.QueuePause
+	var pause *sources.QueuePause
+	var waiting string
 	if !badItem && errors.As(sourceFailure(ctx, source, failed), &pause) {
 		if atFault, err = w.itemAtFault(ctx, pause, ownFault(last.Kind, last.Source)); err != nil {
 			return err
@@ -759,7 +760,7 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 	switch {
 	case badItem:
 		retry.Kind, retry.Reason = "album", "invalid_response"
-		if source == "local_fingerprint" {
+		if source == curation.LocalFingerprint {
 			retry.Reason = "fingerprint_failed"
 		}
 		if errors.Is(failed, sources.ErrInvalidQuery) {
@@ -776,13 +777,12 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 		fault(sourceFaultInterval)
 	case pause != nil:
 		retry.Kind, retry.Source, retry.Reason = "source", pause.Source, pause.Reason
-		waiting, caused = pause, pause.Caused
-		state.Status, state.NextAttemptAt = "try_later", &pause.RetryAt
-		if before.Status == "query_error" && state.RetryCount >= queryFailureLimit && before.ManualRequestedAt == nil && before.RedoRequestedAt == nil {
-			// 每天的自动重试碰上来源断开：仍停在查询出错，不拿它反复试探来源，来源恢复后再查。
-			next := now.Add(queryErrorInterval)
-			state.Status, state.NextAttemptAt = "query_error", &next
-		}
+		waiting, caused = pause.Source, pause.Caused
+		// 识别保存等待时就清掉手动请求，之后只能从上次没停在查询出错看出还在做那次重查；插件的请求留到查完。
+		requested := before.ManualRequestedAt != nil || before.RedoRequestedAt != nil || before.Status != "query_error"
+		var next time.Time
+		state.Status, next = outageRetry(state.RetryCount, requested, pause.RetryAt, now)
+		state.NextAttemptAt = &next
 	default:
 		retry.Kind, retry.Reason = "album", "internal_error"
 		fault(sources.SourceRetryDelay(0))
@@ -842,10 +842,8 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 		return err
 	}
 	w.dropPrints(state.TargetID)
-	if current, err := w.alignWait(ctx, state, waiting); err != nil {
+	if err := w.alignWait(ctx, state, waiting); err != nil {
 		return err
-	} else if current != nil {
-		return current
 	}
 	if state.Status == "try_later" {
 		return errAlbumWaiting

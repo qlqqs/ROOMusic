@@ -33,7 +33,7 @@ func (w *Worker) backfillGroupTypes(ctx context.Context, groupID string) ([]stri
 	}
 	g, err := w.sources.GroupMetadata(ctx, "musicbrainz", groupID)
 	if err != nil {
-		return nil, sourceFailure(ctx, "musicbrainz", err)
+		return nil, err
 	}
 	types = groupAlbumTypes(g)
 	_, err = w.db.ExecContext(ctx, `INSERT INTO curation_album_type_groups(group_mbid,rule_version,album_types) VALUES($1,$2,coalesce($3::text[],'{}'))

@@ -17,18 +17,28 @@ import (
 const queryErrorSourcesSQL = `SELECT s.target_id AS release_id,'` + apicontract.MusicBrainz + `' AS source,
  coalesce((s.result#>>'{retry,since}')::timestamptz,s.updated_at) AS at
  FROM curation_work_states s WHERE s.subject='release' AND s.status='query_error' AND ` + requeryMBEnabledSQL + `
- UNION ALL SELECT s.target_id,c.key,coalesce((c.value#>>'{retry,since}')::timestamptz,s.updated_at)
+ UNION ALL SELECT release_id,source,at FROM (` + pluginErrorCursorsSQL + `) c WHERE status IN ('query_error','conflict','try_later','pending')`
+
+// pluginErrorCursorsSQL 列出停在查询出错的插件游标，status 是整行的状态：整行结束后，出错的插件不再等着处理。
+const pluginErrorCursorsSQL = `SELECT s.target_id AS release_id,c.key AS source,
+ coalesce((c.value#>>'{retry,since}')::timestamptz,s.updated_at) AS at,s.status
  FROM curation_work_states s CROSS JOIN LATERAL jsonb_each(s.result->'plugins') c
- WHERE s.subject='plugin_release' AND s.status IN ('query_error','conflict','try_later','pending')
- AND c.value->>'status'='query_error' AND c.key IN (` + enabledIdentificationPlugins + `)`
+ WHERE s.subject='plugin_release' AND c.value->>'status'='query_error' AND c.key IN (` + enabledIdentificationPlugins + `)`
+
+// unsettledPluginSourcesSQL 是没定下来的插件来源：结论为未匹配或有冲突，或者查询出错，并且没有任何来源已匹配。
+// 单张和批量重查、可重查数共用；人工、管家选定和已忽略的由批量另外排除。
+const unsettledPluginSourcesSQL = `SELECT m.release_id,m.source FROM (
+ SELECT release_id,source FROM curation_release_match_results
+ WHERE status IN ('unmatched','conflict') AND source IN (` + enabledIdentificationPlugins + `)
+ UNION SELECT release_id,source FROM (` + queryErrorSourcesSQL + `) failed WHERE source LIKE 'plugin:%') m WHERE ` + noMatchedSourceSQL
 
 // openQueryErrorsSQL 是还需要处理的查询出错：没有任何来源已匹配，该来源也没有生效的忽略。
 // 待处理列表、进度里的数量和“确认都不匹配”共用；可见与可整理由调用方限定。
 const openQueryErrorsSQL = `SELECT m.release_id,m.source,m.at FROM (` + queryErrorSourcesSQL + `) m WHERE ` + noMatchedSourceSQL + `
  AND NOT EXISTS (SELECT FROM ` + activeDismissals + ` d WHERE d.release_id=m.release_id AND d.source=m.source)`
 
-// localFingerprint 是本机计算声纹的步骤。它失败时记在 retry.source 里，但不是登记过的来源。
-const localFingerprint = "local_fingerprint"
+// LocalFingerprint 是本机计算声纹的步骤。它失败时记在 retry.source 里，但不是登记过的来源。
+const LocalFingerprint = "local_fingerprint"
 
 // MatchUnresolved 说明一个来源为什么还没有结论。Source 是真正出错的来源，识别 MusicBrainz 时可能是 AcoustID。
 type MatchUnresolved struct {
@@ -72,17 +82,21 @@ func (w lookupWork) lookup(source string) (string, failedLookup) {
 		return w.Status, last
 	}
 	cursor := w.Plugins[source]
+	// 别的来源已认出等情况会结束整行，还没定下来的插件不再自动重试。
+	finished := w.Status == "matched" || w.Status == "done"
 	if cursor.Retry != nil {
 		last = *cursor.Retry
 	}
 	switch cursor.Status {
 	case "query_error":
 		last.RetryAt = cursor.RecheckAt
-		if w.Status == "matched" || w.Status == "done" {
-			// 整行已经结束，这个插件不会再自动重试。
+		if finished {
 			last.RetryAt = nil
 		}
 	case "try_later":
+		if finished {
+			return "", failedLookup{}
+		}
 		if w.Retry != nil && w.Retry.Source == source {
 			// 来源提前恢复或又进入新的暂停时，只更新整行的时间。
 			last.RetryAt = w.RetryAt
@@ -145,7 +159,7 @@ func (s *Sources) markUnresolved(ctx context.Context, q operations.Queryer, id s
 
 // SourceName 返回来源的显示名称，供识别状态和后台队列使用。已卸载的插件没有登记，只能给出编号。
 func (s *Sources) SourceName(ctx context.Context, id string) string {
-	if id == localFingerprint {
+	if id == LocalFingerprint {
 		return i18n.T("声纹计算", "Fingerprinting").In(i18n.FromContext(ctx))
 	}
 	if reg, ok := s.lookup(id); ok {

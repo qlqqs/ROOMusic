@@ -387,16 +387,20 @@ func (r *Requester) do(ctx context.Context, spec requestSpec) (response, error) 
 	return response{}, failure
 }
 
+// acquire 取得出站许可，排队的时间不算请求方的用时。
+func (r *Requester) acquire(ctx context.Context, background bool) error {
+	waited := limiterWait(ctx)
+	defer waited()
+	return r.limiter.acquire(ctx, background)
+}
+
 // once 只发一次，供核对来源用：不看暂停窗口、不读写缓存、不重试，也不占本项的请求额度。
 func (r *Requester) once(ctx context.Context, request *http.Request, spec requestSpec) (response, error) {
 	c, background := ctx.Value(backgroundKey{}).(caller)
 	if err := c.check(ctx); err != nil {
 		return response{}, err
 	}
-	waited := limiterWait(ctx)
-	err := r.limiter.acquire(ctx, background)
-	waited()
-	if err != nil {
+	if err := r.acquire(ctx, background); err != nil {
 		return response{}, err
 	}
 	defer r.limiter.release(false)
@@ -480,10 +484,7 @@ func (r *Requester) attempt(ctx context.Context, c caller, background bool, requ
 			return response{}, pause
 		}
 	}
-	waited := limiterWait(ctx)
-	err := r.limiter.acquire(ctx, background)
-	waited()
-	if err != nil {
+	if err := r.acquire(ctx, background); err != nil {
 		return response{}, err
 	}
 	held := true
