@@ -33,7 +33,8 @@
     "12-28-scale-analysis-queue",
     "12-28-scale-zones-queue",
     "12-28-scale-personal-reads",
-    "12-28-scale-frontend-loading"
+    "12-28-scale-frontend-loading",
+    "12-28-scale-artwork-thumbs"
   ],
   "parent": null,
   "relatedFiles": [],
