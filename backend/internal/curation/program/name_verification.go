@@ -423,7 +423,8 @@ func (m *ModelMatcher) RefreshMatchNames(ctx context.Context, id string) error {
 const matchNamePageSize = 8
 
 // 每轮只处理一小页，补不了的发行跳过，在下一次巡检时重试。
-// 返回最后处理过的发行和是否走完一遍。来源不可用时停在没处理的那张之前，下一轮从它继续，不算出错。
+// 返回最后处理过的发行和是否走完一遍。来源不可用时停在没处理的那张之前，下一轮从它继续，不算出错；
+// 来源停用时一张也补不了，直接算走完，下次巡检再看。
 func (w *Worker) backfillMatchNames(ctx context.Context, after string) (string, bool, error) {
 	rows, err := w.db.QueryContext(ctx, `SELECT DISTINCT release_id FROM (
  SELECT l.object_id AS release_id FROM external_links l
@@ -464,7 +465,9 @@ func (w *Worker) backfillMatchNames(ctx context.Context, after string) (string, 
 		case err == nil:
 		case ctx.Err() != nil:
 			return after, false, ctx.Err()
-		case failureCode(err) == "source_disabled" || curation.IsSourceUnavailable(err) && !stuck:
+		case failureCode(err) == "source_disabled":
+			return after, true, nil
+		case curation.IsSourceUnavailable(err) && !stuck:
 			w.stalledNames = id
 			return after, false, nil
 		case retrySnapshot(err):

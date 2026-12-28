@@ -22,18 +22,28 @@ type mediaFailure struct {
 
 type mediaFailures []mediaFailure
 
-// record 记下一个来源没给出结果，调用方继续问下一个。坏响应、插件超时和不能用的图片只影响本项；
-// 返回的错误不能归到某个来源，由调用方中止本项。
+// record 记下一个来源没给出结果，调用方继续问下一个。来源不可用时当场核对是谁的问题，
+// 坏响应和不能用的图片只影响本项；返回的错误不能归到某个来源，由调用方中止本项。
 func (f *mediaFailures) record(ctx context.Context, source string, rank int, err error) error {
+	var pause *sources.QueuePause
 	switch {
 	case err == nil, mediaMiss(err), failureCode(err) == "source_disabled", errors.Is(err, sources.ErrInvalidKey):
 		return nil
 	case queueHandles(ctx, err):
 		return err
-	case curation.IsSourceUnavailable(err):
-		*f = append(*f, mediaFailure{rank, sourceFailure(ctx, source, err)})
+	case errors.As(sourceFailure(ctx, source, err), &pause):
+		a := currentAttempt(ctx)
+		fault, err := a.worker.itemAtFault(ctx, pause, a.ownFault)
+		if err != nil {
+			return err
+		}
+		if fault {
+			*f = append(*f, mediaFailure{rank, &providerFailure{source, errRequestFailed}})
+		} else {
+			*f = append(*f, mediaFailure{rank, pause})
+		}
 		return nil
-	case mediaFailureReason(err) != "internal_error":
+	case itemFailureReason(err) != "internal_error":
 		*f = append(*f, mediaFailure{rank, &providerFailure{source, err}})
 		return nil
 	default:

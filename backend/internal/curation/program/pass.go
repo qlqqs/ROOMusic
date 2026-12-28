@@ -320,7 +320,7 @@ func (w *Worker) process(ctx context.Context, e *catalog.CurationEvidence, subje
 			return err
 		}
 		if subject != "release" {
-			return w.deferMedia(ctx, e, pending, states, u.source(), sourceFailure(ctx, u.source(), err))
+			return w.deferMedia(ctx, e, pending, states, u.source(), err)
 		}
 		var failed *stepFailure
 		if !errors.As(err, &failed) {
@@ -748,13 +748,16 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 		state.NextAttemptAt = &next
 		w.logItemFailure(ctx, a.item, source, retry.Reason, failed.err)
 	}
-	failedAt, caused := last.FailedAt, true
-	if last.Source != source {
-		failedAt = nil
-	}
+	badItem := errors.Is(failed, sources.ErrInvalidResponse) || errors.Is(failed, sources.ErrInvalidQuery) || errors.Is(failed, errLocalPrint)
+	caused, atFault := true, false
 	var pause, waiting *sources.QueuePause
+	if !badItem && errors.As(sourceFailure(ctx, source, failed), &pause) {
+		if atFault, err = w.itemAtFault(ctx, pause, ownFault(last.Kind, last.Source)); err != nil {
+			return err
+		}
+	}
 	switch {
-	case errors.Is(failed, sources.ErrInvalidResponse), errors.Is(failed, sources.ErrInvalidQuery), errors.Is(failed, errLocalPrint):
+	case badItem:
 		retry.Kind, retry.Reason = "album", "invalid_response"
 		if source == "local_fingerprint" {
 			retry.Reason = "fingerprint_failed"
@@ -768,22 +771,23 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 			retry.Step, retry.Fingerprint = "name", "unavailable"
 			state.RetryCount, state.Status, state.NextAttemptAt = 0, "try_later", &now
 		}
-	case errors.As(sourceFailure(ctx, source, failed), &pause) && w.itemAtFault(pause, last.Source, last.FailedAt):
-		retry.Kind, retry.Reason = "album", "source_unavailable"
+	case atFault:
+		retry.Kind, retry.Reason = "album", "request_failed"
 		fault(sourceFaultInterval)
 	case pause != nil:
 		retry.Kind, retry.Source, retry.Reason = "source", pause.Source, pause.Reason
-		state.Status, waiting, caused = "try_later", pause, pause.Caused
-		if last.Source == pause.Source {
-			failedAt = last.FailedAt
-		} else {
-			failedAt = nil
+		waiting, caused = pause, pause.Caused
+		state.Status, state.NextAttemptAt = "try_later", &pause.RetryAt
+		if before.Status == "query_error" && state.RetryCount >= queryFailureLimit && before.ManualRequestedAt == nil && before.RedoRequestedAt == nil {
+			// 每天的自动重试碰上来源断开：仍停在查询出错，不拿它反复试探来源，来源恢复后再查。
+			next := now.Add(queryErrorInterval)
+			state.Status, state.NextAttemptAt = "query_error", &next
 		}
 	default:
-		retry.markInternal()
+		retry.Kind, retry.Reason = "album", "internal_error"
 		fault(sources.SourceRetryDelay(0))
 	}
-	retry.FailedAt, retry.Since = failureTimes(failedAt, last.Since, caused, now)
+	retry.FailedAt, retry.Since = failureTimes(last.FailedAt, last.Since, caused, now)
 	if err := w.ready(ctx); err != nil {
 		return err
 	}
@@ -831,12 +835,6 @@ func (w *Worker) saveQueryFailure(ctx context.Context, state, before curation.Wo
 		delete(result, "manual_recheck")
 	}
 	state.Result = jsonValue(result)
-	if waiting != nil {
-		state.NextAttemptAt = &now
-		if current := w.policy.Pause(waiting.Source); current != nil {
-			state.NextAttemptAt = &current.RetryAt
-		}
-	}
 	if err := curation.SaveWorkState(ctx, tx, state); err != nil {
 		return err
 	}

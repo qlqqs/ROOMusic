@@ -56,7 +56,7 @@
 
 规则 122 起，发行已经确定（文件里唯一的发行编号就是该版本，或它就是现有对应）时，`group_tag_mismatch`、`artist_tag_mismatch`、`disc_tag_mismatch`、`recording_tag_mismatch`、`track_tag_mismatch` 只记为已接受差异，其余条件照常核对；本地只有该发行的部分曲目时，只放宽这五项。文件里的录音或曲目编号指向同一发行的另一个位置时记 `position_conflict`，不可接受。已对应的发行，外部发行组与登记的组不同（组被移动或合并）不算 `existing_link`，撤销标记照旧生效；曲目登记的录音已不在这张发行里时（录音被换号）不算冲突，仍在别的位置时照常冲突。
 
-外部碟数多于本地且去掉视频碟后碟数一致时，后台识别、点名与管家按原顺序核对音频碟。DVD、DVD-Video、Blu-ray、Blu-ray-R、HD-DVD、VHS、Betamax、LaserDisc、VHD、VCD、SVCD、CDV、UMD 和标有 DVD-Video side 的介质算视频；DVD-Audio、SACD 仍作音频。详情完整且声明曲数为 0、没有曲表的介质（下载卡、无曲表的视频碟）同样不参与碟数比较。通过后记已核实差异 `video_media_absent`，这一项本身不产生版本存疑。视频碟夹在中间时，曲目快照写入音频序号。
+外部碟数多于本地且去掉视频碟后碟数一致时，后台识别、点名与管家按原顺序核对音频碟。DVD、DVD-Video、Blu-ray、Blu-ray-R、HD-DVD、VHS、Betamax、LaserDisc、VHD、VCD、SVCD、CDV、UMD 和标有 DVD-Video side 的介质算视频；DVD-Audio、SACD 仍作音频。详情完整且声明曲数为 0、没有曲表的介质（下载卡、无曲表的视频碟）同样不参与碟数比较。查询摘要里去掉 0 首的介质后碟数与本地相符时，先读完整详情再判断，不按摘要的碟数排除。通过后记已核实差异 `video_media_absent`，这一项本身不产生版本存疑。视频碟夹在中间时，曲目快照写入音频序号。
 
 名字候选页已读全，且整版和部分核对都未认上时，按放宽后的专辑名和艺人筛选。所有同名候选须同属一个已知组，且无已有对应冲突、撤销标记或专辑级反证。文件若有具体发行编号则跳过，有组编号须一致。非古典、非合辑且本地超过四首时，按碟序比较放宽曲名的最长公共子序列。碟数和每碟曲数均相同时，跳过逐曲核对报时长硬冲突的候选。至少一版对齐四首及以上，且达到较短曲表的 80%，则以 `group_alignment` 认组，记录结构和版本差异并标为版本存疑。写入只采用组级资料。
 
@@ -87,12 +87,12 @@
 | 状态 | 含义 | 重查条件 |
 | --- | --- | --- |
 | `matched` | 已与 MusicBrainz 发行、发行组、录音或艺人对应 | 本地文件变化或规则版本要求 |
-| `unmatched` | 已查询的来源没有可核对结果 | 识别输入变化、规则升级或 90 天到期 |
+| `unmatched` | 已查询的来源没有可核对结果 | 识别输入变化、规则升级或 90 天到期（候选已撤销的除外） |
 | `conflict` | 查询结果与本地证据冲突 | 未处理时随本地变化、规则升级、手动重查或歧义版本到期重新识别。确认不对应后只随文件变化或手动重查重新识别 |
 | `try_later` | 等来源恢复，或本项失败后退避 | 来源恢复或退避到期 |
 | `query_error` | 该发行连续三次因自身原因失败，规则见[第 4.3 节](./curation-contracts.md#43-来源退避单项失败和进度字段) | 本地变化、规则升级或 24 小时到期 |
 
-历史记录仍可读 `uncertain`、`no_match`、`unlisted` 和 `no_usable_candidates`，这些值只读，不在本轮迁移。`unmatched` 记录查询过的平台和时间，90 天重查走完整程序步骤并包含声纹。`insufficient_evidence` 作为 `done` 结论保存，元数据页列为 `unidentified`，可核对、由管家点名外部编号或补正本地线索后在网页重新查询。原因是 `candidates_revoked` 的 `unmatched` 和原因是 `ambiguous_editions` 的 `conflict` 均按 90 天重查。撤销或被占用的候选归入 `unmatched` 并提示候选已撤销。规则升级默认重查未匹配、冲突、查询出错，以及自动认组或版本存疑的对应。规则 109 的方法门槛仍用于复核更早的 `method=model` 对应。规则 111 起，每次升级的投影都为已匹配且在 `curation_edition_matches` 中满足 `level='release_group' OR version_uncertain` 的发行登记 `requery_match_version`，即使离下次定期检查还有时间。复核只适用于当前已匹配、且有可复核对应（发行、发行组或散曲的录音对应）的发行，或正从复核游标恢复的发行。上一轮模型路由留下的 `method=model` 冲突和未匹配同样登记 `requery_match_version`，但按当前规则重新识别。仍通过时保留原对应，确定不通过时在同一事务撤回对应并重新排队，规则撤回不生成“不再提出”标记。来源故障保留原对应等待重试。
+历史记录仍可读 `uncertain`、`no_match`、`unlisted` 和 `no_usable_candidates`，这些值只读，不在本轮迁移。`unmatched` 记录查询过的平台和时间，90 天重查走完整程序步骤并包含声纹。`insufficient_evidence` 作为 `done` 结论保存，元数据页列为 `unidentified`，可核对、由管家点名外部编号或补正本地线索后在网页重新查询。原因是 `ambiguous_editions` 的 `conflict` 同样按 90 天重查。撤销或被占用的候选归入 `unmatched` 并提示候选已撤销（原因 `candidates_revoked`），不按 90 天重查，只随本地变化、规则升级和手动重查重新识别。规则升级默认重查未匹配、冲突、查询出错，以及自动认组或版本存疑的对应。规则 109 的方法门槛仍用于复核更早的 `method=model` 对应。规则 111 起，每次升级的投影都为已匹配且在 `curation_edition_matches` 中满足 `level='release_group' OR version_uncertain` 的发行登记 `requery_match_version`，即使离下次定期检查还有时间。复核只适用于当前已匹配、且有可复核对应（发行、发行组或散曲的录音对应）的发行，或正从复核游标恢复的发行。上一轮模型路由留下的 `method=model` 冲突和未匹配同样登记 `requery_match_version`，但按当前规则重新识别。仍通过时保留原对应，确定不通过时在同一事务撤回对应并重新排队，规则撤回不生成“不再提出”标记。来源故障保留原对应等待重试。
 
 即使发行已登记当前 `match_rule_version`，只要 `requery_match_version` 等于当前版本，队列仍会重查 `query_error`；保存结果时清除重查标记，若结论仍为 `query_error`，则等待本地变化、下一次规则升级或 24 小时到期。
 

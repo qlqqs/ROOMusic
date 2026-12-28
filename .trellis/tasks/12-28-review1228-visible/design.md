@@ -22,7 +22,7 @@
 | `unidentified` | 本地线索不足，没法查 | `release` 为 `done` 且没有 MusicBrainz 结论，不论是查过一轮还是入队时就跳过；插件游标为 `skipped` |
 
 - `source` 是真正出错的来源，识别 MusicBrainz 时可能是 AcoustID。`source_name` 由后端给，前端不猜插件名。
-- `reason` 取 `source_unavailable`、`rate_limited`、`invalid_response`、`invalid_query`、`fingerprint_failed`、`internal_error`，集中定义在 `apicontract`；`unidentified` 时原因和两个时间都是 null。
+- `reason` 取 `source_unavailable`（来源连不上）、`request_failed`（来源正常，这张专辑的请求一直失败）、`rate_limited`、`invalid_response`、`invalid_query`、`fingerprint_failed`、`internal_error`，集中定义在 `apicontract`；`unidentified` 时原因和两个时间都是 null。
 - 插件的坏响应现在只记状态不记原因，“调度”任务让游标在 `query_error` 时也保留 `retry`，这里直接读。
 - `match-results` 之外，`apitools` 的 `get_match_results` 用同一个响应，管家不需要另一套。
 

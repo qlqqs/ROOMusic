@@ -84,6 +84,11 @@ func (r pluginRetry) earlier(other pluginRetry) bool {
 	return r.At.Before(other.At)
 }
 
+// awaitsSource 表示每天的自动重试碰上了来源断开：仍记查询出错，来源恢复后马上再查。
+func (c pluginCursor) awaitsSource() bool {
+	return c.Status == "query_error" && c.Retry != nil && c.Retry.Kind == "source"
+}
+
 // fail 把当前插件的一次失败记到它的游标上。等来源的不计次，其余按识别的规则计次。
 func (a *pluginAttempt) fail(ctx context.Context, retry pluginRetry, caused bool, first time.Duration, failure error) {
 	cur, now := a.cursor, a.w.opts.Now().UTC()
@@ -94,14 +99,17 @@ func (a *pluginAttempt) fail(ctx context.Context, retry pluginRetry, caused bool
 	retry.Source, retry.Step = a.source.ID, cur.Route
 	retry.FailedAt, retry.Since = failureTimes(prior.FailedAt, prior.Since, caused, now)
 	cur.Status = "try_later"
+	if retry.Kind == "source" && cur.Failures >= queryFailureLimit && a.state.ManualRequestedAt == nil && a.state.RedoRequestedAt == nil {
+		cur.Status, retry.At = "query_error", now.Add(queryErrorInterval)
+	}
 	if retry.Kind == "album" {
 		cur.Failures++
 		cur.Status, retry.At = queryRetry(cur.Failures, first, now)
-		if cur.Status == "query_error" {
-			at := retry.At
-			cur.RecheckAt = &at
-		}
 		a.w.logItemFailure(ctx, queueItem{Subject: "plugin_release", TargetID: a.state.TargetID, ReleaseID: a.state.TargetID}, retry.Source, retry.Reason, failure)
+	}
+	if cur.Status == "query_error" {
+		at := retry.At
+		cur.RecheckAt = &at
 	}
 	cur.Retry = &retry
 }
@@ -296,7 +304,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		}
 		run.Current = s.ID
 		cur := run.Plugins[s.ID]
-		if cur == nil || cur.RecheckAt != nil && !w.opts.Now().Before(*cur.RecheckAt) {
+		if cur == nil || cur.RecheckAt != nil && !w.opts.Now().Before(*cur.RecheckAt) || cur.awaitsSource() && !w.policy.HasFailure(s.ID) {
 			fresh := &pluginCursor{}
 			if cur != nil && cur.Status == "query_error" {
 				// 每天的自动重试从头查，失败次数和这一轮的起始时间接着算。
@@ -314,6 +322,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 			cur.Status = ""
 			a.finder, _ = w.sources.AlbumFinder(s.ID)
 			proof, m, err := a.identify(ctx, e)
+			var pause *sources.QueuePause
 			switch {
 			case ctx.Err() != nil:
 				return ctx.Err()
@@ -324,13 +333,17 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 				return errReleaseChanged
 			case err != nil && queueHandles(ctx, err):
 				return err
-			case curation.IsSourceUnavailable(err) || errors.Is(err, context.DeadlineExceeded):
-				var pause *sources.QueuePause
-				if !errors.As(err, &pause) {
-					pause = w.policy.Unavailable(ctx, s.ID)
+			case errors.As(sourceFailure(ctx, s.ID, err), &pause):
+				own := ""
+				if cur.Retry != nil {
+					own = ownFault(cur.Retry.Kind, cur.Retry.Source)
 				}
-				if cur.Retry != nil && w.itemAtFault(pause, cur.Retry.Source, cur.Retry.FailedAt) {
-					a.fail(ctx, pluginRetry{Kind: "album", Reason: "source_unavailable"}, true, sourceFaultInterval, err)
+				fault, stopped := w.itemAtFault(ctx, pause, own)
+				if stopped != nil {
+					return stopped
+				}
+				if fault {
+					a.fail(ctx, pluginRetry{Kind: "album", Reason: "request_failed"}, true, sourceFaultInterval, err)
 				} else {
 					a.fail(ctx, pluginRetry{Kind: "source", Reason: pause.Reason, At: pause.RetryAt}, pause.Caused, 0, err)
 				}
@@ -395,8 +408,14 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 				return err
 			}
 		}
-		if cur.RecheckAt != nil && (next == nil || cur.RecheckAt.Before(*next)) {
-			next = cur.RecheckAt
+		recheck := cur.RecheckAt
+		if cur.awaitsSource() && !w.policy.HasFailure(s.ID) {
+			// 保存前来源刚恢复，不会再有恢复通知。
+			now := w.opts.Now()
+			recheck = &now
+		}
+		if recheck != nil && (next == nil || recheck.Before(*next)) {
+			next = recheck
 		}
 		if cur.Status == "try_later" && (run.Retry == nil || cur.Retry.earlier(*run.Retry)) {
 			run.Retry = cur.Retry
@@ -418,7 +437,7 @@ func (w *Worker) processPluginRelease(ctx context.Context, e catalog.CurationEvi
 		if err := a.save(ctx, "try_later", &run.Retry.At); err != nil || run.Retry.Kind != "source" {
 			return err
 		}
-		state.NextAttemptAt = &run.Retry.At
+		state.Status, state.NextAttemptAt = "try_later", &run.Retry.At
 		_, err := w.alignWait(ctx, state, &sources.QueuePause{Source: run.Retry.Source})
 		return err
 	}

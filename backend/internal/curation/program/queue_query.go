@@ -63,7 +63,7 @@ func queueCandidates(subjectPredicate string) string {
       OR NOT EXISTS(SELECT FROM curation_active_match_dismissals d WHERE d.release_id=r.target_id))
  AND (work.needs_work OR ((work.queue_release_id IS NOT NULL OR work.subject='artist_media')
  AND ((work.status IN ('try_later','unmatched','conflict','query_error') OR work.subject='release' AND work.status='matched') AND work.next_attempt_at<=$2
- OR work.subject IN ('release','plugin_release') AND work.status='try_later' AND work.result ? 'retry' OR ` + waitingForSourceSQL + `)))
+ OR work.status='try_later' AND work.result ? 'retry')))
  AND (v.id IS NOT NULL OR (work.subject='artist_media' AND work.queue_release_id IS NULL))
  AND (work.subject NOT IN ('lyrics','fingerprint') OR EXISTS (SELECT FROM tracks t JOIN media m ON m.id=t.medium_id
  WHERE t.id=work.target_id AND t.source_status='present' AND m.release_id=work.queue_release_id))

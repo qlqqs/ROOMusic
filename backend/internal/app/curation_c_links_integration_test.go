@@ -1,17 +1,24 @@
 package app
 
 import (
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/operations"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -308,6 +315,259 @@ func TestPostgreSQLCurationCLinksOperations(t *testing.T) {
 	}
 	requireExternalJSON(t, items[op].Changes, want)
 	requireExternalJSON(t, items[reverted].Changes, want)
+}
+
+// scannedLinkAlbum 是真实扫描入库的专辑，曲目按文件名排列。
+type scannedLinkAlbum struct {
+	directory, release, group string
+	tracks                    []string
+}
+
+func writeLinkAlbum(t *testing.T, app *integrationTestApplication, title string, seed byte, tracks int) string {
+	t.Helper()
+	directory := filepath.Join(app.allowedRoot, title)
+	for i := range tracks {
+		path := filepath.Join(directory, fmt.Sprintf("%02d.flac", i+1))
+		writeSyntheticTrack(t, path, seed+byte(i), "ALBUM="+title, "ARTIST=Paper Islet",
+			"ALBUMARTIST=Paper Islet", fmt.Sprintf("TITLE=%s 第 %d 首", title, i+1), fmt.Sprintf("TRACKNUMBER=%d", i+1))
+		// 连续写出的文件大小相同、修改时间也可能相同；错开后，改名占用才会被当成换了内容。
+		modified := time.Now().Add(-time.Duration(i+10) * time.Minute)
+		requireCurationOK(t, os.Chtimes(path, modified, modified))
+	}
+	return directory
+}
+
+func readLinkAlbum(t *testing.T, app *integrationTestApplication, title string) scannedLinkAlbum {
+	t.Helper()
+	a := scannedLinkAlbum{directory: filepath.Join(app.allowedRoot, title)}
+	requireCurationOK(t, app.database.QueryRow(`SELECT id,group_id FROM releases WHERE relative_directory=$1`, title).Scan(&a.release, &a.group))
+	a.tracks = programStrings(t, app, `SELECT t.id FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=$1 ORDER BY t.relative_path`, a.release)
+	return a
+}
+
+// 第一首的文件没了，末首改名占用它的文件名，下一次扫描收尾时清掉第一首。
+func (a scannedLinkAlbum) replaceFirst(t *testing.T) {
+	t.Helper()
+	requireCurationOK(t, os.Rename(filepath.Join(a.directory, fmt.Sprintf("%02d.flac", len(a.tracks))), filepath.Join(a.directory, "01.flac")))
+}
+
+func (a scannedLinkAlbum) requireFirstCleaned(t *testing.T, app *integrationTestApplication) {
+	t.Helper()
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM tracks WHERE id=$1`, a.tracks[0])
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_id=$1`, a.tracks[0])
+	b3RequireCount(t, app, len(a.tracks)-1, `SELECT count(*) FROM tracks t JOIN media m ON m.id=t.medium_id
+		WHERE m.release_id=$1 AND t.source_status='present' AND t.id=ANY($2::uuid[])`, a.release, a.tracks[1:])
+}
+
+func (a scannedLinkAlbum) trackLinks() []curation.LinkIntent {
+	var links []curation.LinkIntent
+	for _, id := range a.tracks {
+		links = append(links, curationCLink("track", id, uuid.New()))
+	}
+	return links
+}
+
+func (a scannedLinkAlbum) allLinks() []curation.LinkIntent {
+	release := curationCLink("release", a.release, uuid.New())
+	release.ExternalGroupID = uuid.New()
+	return append([]curation.LinkIntent{release, curationCLink("release_group", a.group, release.ExternalGroupID)}, a.trackLinks()...)
+}
+
+// linkQueryCounter 只数读取外部对应的查询。
+type linkQueryCounter struct {
+	*sql.DB
+	links int
+}
+
+func (q *linkQueryCounter) count(query string) {
+	if strings.Contains(query, "external_links") {
+		q.links++
+	}
+}
+
+func (q *linkQueryCounter) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	q.count(query)
+	return q.DB.QueryContext(ctx, query, args...)
+}
+
+func (q *linkQueryCounter) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	q.count(query)
+	return q.DB.QueryRowContext(ctx, query, args...)
+}
+
+func TestPostgreSQLCurationCLinksCleanedObjects(t *testing.T) {
+	f := newArtistLinkFixture(t)
+	app := f.application
+	titles := []string{"全部还在", "清掉一首", "曲目全部清掉", "清掉一首且另一首改写", "清掉一首且艺人更正", "清掉一首后已撤销",
+		"强制撤销", "强制撤销时全部清掉", "规则升级撤回", "离开专辑组"}
+	for i, title := range titles {
+		writeLinkAlbum(t, app, title, byte(10+i*3), 3)
+	}
+	writeLinkAlbum(t, app, "留在专辑组", 100, 1)
+	replacement := filepath.Join(writeLinkAlbum(t, app, "替代来源", 110, 1), "01.flac")
+	runScan(t, app, &f.admin)
+	publishSearch(t, app)
+
+	albums := make(map[string]scannedLinkAlbum)
+	links := make(map[string][]curation.LinkIntent)
+	ops := make(map[string]string)
+	for _, title := range titles {
+		albums[title] = readLinkAlbum(t, app, title)
+		links[title] = albums[title].allLinks()
+	}
+	// 发行先归入另一张专辑的组并建立对应，再离开；留下的那张被替代后，这个组随扫描清掉。
+	left, stayed := albums["离开专辑组"], readLinkAlbum(t, app, "留在专辑组")
+	joined, _ := f.join(t, left.release, 1, stayed.group)
+	left.group = stayed.group
+	links["离开专辑组"] = left.allLinks()
+	for _, title := range []string{"曲目全部清掉", "强制撤销时全部清掉"} {
+		links[title] = albums[title].trackLinks()[:1]
+	}
+	const corrected = "清掉一首且艺人更正"
+	links[corrected] = append(links[corrected], curationCLink("artist", f.artist, uuid.New()))
+	for _, title := range titles {
+		req := curationCLinkRequest(albums[title].release, "", links[title]...)
+		if strings.HasPrefix(title, "强制撤销") {
+			req.ExternalSource, req.Source.Kind, req.Source.Provider = "musicbrainz", "model", "synthetic"
+		}
+		applied := curationCApplyLinks(t, f.curationFixture, req)
+		if len(applied.Written) != len(links[title]) {
+			t.Fatalf("%s 写入的对应=%+v，期望 %d 项", title, applied, len(links[title]))
+		}
+		ops[title] = applied.OperationID
+	}
+	f.undo(t, joined)
+
+	for _, title := range titles {
+		if title != "全部还在" && title != "离开专辑组" {
+			albums[title].replaceFirst(t)
+		}
+	}
+	requireCurationOK(t, os.Rename(replacement, filepath.Join(stayed.directory, "01.flac")))
+	runScan(t, app, &f.admin)
+	for _, title := range titles {
+		if title != "全部还在" && title != "离开专辑组" {
+			albums[title].requireFirstCleaned(t, app)
+		}
+	}
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM release_groups WHERE id=$1`, stayed.group)
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE object_id=$1`, stayed.group)
+
+	const changed = "清掉一首且另一首改写"
+	writer := f.apply(t, albums[changed].release, "fixture", "", map[string]any{"label": "另一次写入"})
+	mustExec(t, app, `UPDATE external_links SET operation_id=$1 WHERE object_type='track' AND object_id=$2`, writer, albums[changed].tracks[1])
+	correction := f.setLink(t, "musicbrainz", artistMediaMBID)
+	t.Run("清掉一首后已撤销", func(t *testing.T) { f.undo(t, ops["清掉一首后已撤销"]) })
+
+	kind := curation.ExternalLinkOperations(f.writer)
+	t.Run("一页多条操作", func(t *testing.T) {
+		revertible := map[string]bool{"全部还在": true, "清掉一首": true, "曲目全部清掉": false, changed: false, corrected: true,
+			"清掉一首后已撤销": false, "离开专辑组": true}
+		var records []operations.Record
+		for title := range revertible {
+			record, err := operations.Load(t.Context(), app.database, ops[title])
+			requireCurationOK(t, err)
+			records = append(records, record)
+		}
+		counter := &linkQueryCounter{DB: app.database}
+		described, err := kind.Describe(t.Context(), counter, records)
+		requireCurationOK(t, err)
+		if counter.links != 1 {
+			t.Errorf("一页操作核对对应用了 %d 次查询，期望 1 次", counter.links)
+		}
+		for title, want := range revertible {
+			if got := described[ops[title]]; got.Revertible != want || got.Release == nil || got.Release.ID != albums[title].release {
+				t.Errorf("%s：可撤销=%v、发行=%+v，期望可撤销=%v", title, got.Revertible, got.Release, want)
+			}
+			skipped := 0
+			if title == corrected {
+				skipped = 1
+			}
+			f.requireLinkOperation(t, ops[title], want, &skipped)
+		}
+	})
+
+	// 预览只列仍会撤销的对象；撤销后只有这些对象留下标记。
+	present := func(title string, gone ...string) []string {
+		var keys []string
+		for _, l := range links[title] {
+			if !slices.Contains(gone, l.ObjectID) {
+				keys = append(keys, l.ObjectType+":"+l.ObjectID)
+			}
+		}
+		slices.Sort(keys)
+		return keys
+	}
+	requireUndone := func(t *testing.T, title, revert string, want []string) {
+		t.Helper()
+		marked := programStrings(t, app, `SELECT target_type||':'||target_id FROM curation_suppressions WHERE operation_id=$1`, revert)
+		slices.Sort(marked)
+		if !slices.Equal(marked, want) {
+			t.Errorf("%s 的忽略记录=%v，期望 %v", title, marked, want)
+		}
+		b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE operation_id=$1`, ops[title])
+	}
+	for title, gone := range map[string][]string{
+		"清掉一首":    {albums["清掉一首"].tracks[0]},
+		corrected: {albums[corrected].tracks[0], f.artist},
+		"离开专辑组":   {stayed.group},
+	} {
+		t.Run(title, func(t *testing.T) {
+			want := present(title, gone...)
+			record, err := operations.Load(t.Context(), app.database, ops[title])
+			requireCurationOK(t, err)
+			preview, err := kind.(operations.RevertPreviewer).PreviewRevert(t.Context(), app.database, record)
+			requireCurationOK(t, err)
+			var fields []string
+			for _, change := range preview {
+				fields = append(fields, change.Field)
+			}
+			slices.Sort(fields)
+			if !slices.Equal(fields, want) {
+				t.Errorf("预览=%v，期望 %v", fields, want)
+			}
+			requireUndone(t, title, f.undo(t, ops[title])["operation_id"].(string), want)
+			after, err := operations.Load(t.Context(), app.database, ops[title])
+			requireCurationOK(t, err)
+			if !reflect.DeepEqual(after.After, record.After) || after.RevertedByID == "" {
+				t.Errorf("撤销改动了原操作的记录：%s", after.After)
+			}
+		})
+	}
+	if row := f.media(t).Links.MusicBrainz; row == nil || *row != artistMediaMBID {
+		t.Errorf("撤销发行对应改动了更正后的艺人对应：%v", row)
+	}
+	b3RequireCount(t, app, 2, `SELECT count(*) FROM external_links WHERE object_id=$1 AND operation_id=$2`, f.artist, correction)
+
+	for title, remaining := range map[string]int{"曲目全部清掉": 0, changed: 3} {
+		t.Run(title, func(t *testing.T) {
+			response := f.revert(t, &f.admin, ops[title], uuid.New())
+			requireAPIError(t, response, 409, "revert_conflict")
+			if title != changed && !strings.Contains(response.Body.String(), "外部对应已移除") {
+				t.Errorf("全部清掉时的提示=%s", response.Body)
+			}
+			b3RequireCount(t, app, remaining, `SELECT count(*) FROM external_links WHERE operation_id=$1`, ops[title])
+			b3RequireCount(t, app, 1, `SELECT count(*) FROM releases WHERE id=$1`, albums[title].release)
+			b3RequireCount(t, app, 0, `SELECT count(*) FROM operations WHERE reverts_operation_id=$1`, ops[title])
+		})
+	}
+	t.Run("强制撤销", func(t *testing.T) {
+		for title, want := range map[string]operations.ForcedRevertDetails{"强制撤销": {}, "强制撤销时全部清掉": {Superseded: true}} {
+			got := requireForcedRevert(t, f.curationFixture, ops[title], uuid.New(), want)
+			requireUndone(t, title, got.OperationID, present(title, albums[title].tracks[0]))
+		}
+	})
+	t.Run("规则升级撤回", func(t *testing.T) {
+		tx, err := app.database.BeginTx(t.Context(), nil)
+		requireCurationOK(t, err)
+		defer tx.Rollback()
+		requireCurationOK(t, f.writer.WithdrawEditionMatch(t.Context(), tx, ops["规则升级撤回"], "synthetic-upgrade", i18n.T("合成升级依据", "Synthetic upgrade basis")))
+		requireCurationOK(t, tx.Commit())
+		revert := programString(t, app, `SELECT id FROM operations WHERE reverts_operation_id=$1`, ops["规则升级撤回"])
+		requireUndone(t, "规则升级撤回", revert, nil)
+	})
+	b3RequireCount(t, app, 0, `SELECT count(*) FROM curation_suppressions s WHERE s.target_type='track' AND NOT EXISTS (SELECT FROM tracks WHERE id=s.target_id)
+		OR s.target_type='release_group' AND NOT EXISTS (SELECT FROM release_groups WHERE id=s.target_id)`)
 }
 
 func recordCurationCLinkSamples(t *testing.T, samples *apiSampleRecorder) {

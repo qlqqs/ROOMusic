@@ -148,6 +148,51 @@ func TestAlbumGroupFallback341StopsAfterTwoEditions(t *testing.T) {
 	}
 }
 
+// 版本上百的专辑，本地年份没有对应版本：收窄后没有结果时仍按发行组继续查。
+func TestAlbumNarrowedToNothingStillSearchesGroup(t *testing.T) {
+	for _, year := range []int{2001, 1979} {
+		t.Run(fmt.Sprint(year), func(t *testing.T) {
+			e, r := b3Album(12)
+			e.Year = year
+			f := newGroupSearchProbe()
+			f.addGroup("album", e.Title, r, 150, 12)
+			f.page = func(q curation.ReleaseSearch) curation.ReleasePage {
+				total, offset := 130, q.Offset
+				if q.Title == "" || q.TrackCount == 0 || q.Year == 1979 {
+					total = 0
+				}
+				rows := make([]sources.Release, min(100, max(0, total-offset)))
+				for i := range rows {
+					rows[i].ID = fmt.Sprintf("name-%03d", offset+i)
+				}
+				return curation.ReleasePage{Items: rows, PageInfo: curation.PageInfo{Count: &total, Offset: &offset, Limit: 100, Returned: len(rows), Complete: total == len(rows)}}
+			}
+			got, err := Match(t.Context(), e, f, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if year == 2001 {
+				// 对照：年份有对应版本时翻页读全，行为不变。
+				if len(f.groupQueries) != 0 {
+					t.Fatalf("收窄后读全了就不查发行组：%+v", f.groupQueries)
+				}
+				return
+			}
+			wantMatch(t, got, "matched")
+			if got.Level != "release_group" || got.GroupID != "album" || len(f.groupQueries) != 1 {
+				t.Fatalf("应改查发行组并认到组，得到 %s/%s，组查询 %+v", got.Level, got.GroupID, f.groupQueries)
+			}
+			var kinds []string
+			for _, page := range got.Snapshot.Pages {
+				kinds = append(kinds, page.Kind)
+			}
+			if !slices.Contains(kinds, "release_narrowed") {
+				t.Fatalf("快照应留下收窄后的空页：%v", kinds)
+			}
+		})
+	}
+}
+
 func TestAlbumGroupFallback341ShapeAndCompleteness(t *testing.T) {
 	for _, tc := range []struct {
 		name, status, conflict string

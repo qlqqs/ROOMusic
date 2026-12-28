@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -189,22 +190,119 @@ func TestPostgreSQLB3AcousticFingerprintCache(t *testing.T) {
 			}
 		})
 	}
-	t.Run("解码失败由发行调度重试", func(t *testing.T) {
-		if err := os.WriteFile(filepath.Join(app.allowedRoot, "corrupt.flac"), []byte("invalid synthetic FLAC"), 0o600); err != nil {
+	t.Run("解不了码的文件不变就不再计算", func(t *testing.T) {
+		path := filepath.Join(app.allowedRoot, "corrupt.flac")
+		if err := os.WriteFile(path, []byte("invalid synthetic FLAC"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		b3TrackSnapshot(t, app, corrupt, "corrupt.flac", 30)
-		for attempt := 1; attempt <= 3; attempt++ {
+		failed := func(step string) time.Time {
+			t.Helper()
 			got, status, err := cache.Fingerprint(t.Context(), corrupt)
-			if err != nil || got.Value != "" || status != playback.FingerprintTransient || countRows(t, app,
-				`SELECT count(*) FROM track_acoustic_fingerprints WHERE track_id=$1 AND attempts=$2 AND failure_category='decode_failed'`, corrupt, attempt) != 1 {
-				t.Fatalf("第 %d 次计算，状态=%v 错误=%v", attempt, status, err)
+			category := programString(t, app, `SELECT COALESCE(failure_category,'') FROM track_acoustic_fingerprints WHERE track_id=$1`, corrupt)
+			if err != nil || got.Value != "" || status != playback.FingerprintPermanent || category != "decode_failed" {
+				t.Fatalf("%s：状态=%v 类别=%q 错误=%v", step, status, category, err)
 			}
+			return computed(corrupt)
+		}
+		when := failed("首次计算")
+		if !failed("文件不变").Equal(when) {
+			t.Fatal("文件没变却重算了")
+		}
+		if err := os.WriteFile(path, []byte("another invalid synthetic FLAC"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		b3TrackSnapshot(t, app, corrupt, "corrupt.flac", 30)
+		if !failed("换成另一个坏文件").After(when) {
+			t.Fatal("文件变了应重算")
+		}
+		b3GenerateAudio(t, filepath.Join(app.allowedRoot, "repaired.flac"), b3LowTone)
+		b3TrackSnapshot(t, app, corrupt, "repaired.flac", 12)
+		if get(corrupt, 12) != firstPrint {
+			t.Fatal("换成好文件后应算出声纹")
 		}
 	})
 	// CUE 区间与整轨时长均由真实目录快照解析。
 	source, err := catalog.NewStore(app.database).LoadFingerprintSource(t.Context(), cue, fingerprint.Version)
 	if err != nil || source.DurationSeconds != 16 || source.Cached == nil {
 		t.Fatalf("CUE 快照时长=%d 缓存存在=%t 错误=%v", source.DurationSeconds, source.Cached != nil, err)
+	}
+}
+
+// 用假的 ffmpeg、fpcalc 控制子进程的结局，看哪些写进缓存、下次还算不算。
+func TestPostgreSQLB3FingerprintProcessOutcomes(t *testing.T) {
+	b3RequireTool(t, "ROOMUSIC_TEST_FFMPEG")
+	dir := t.TempDir()
+	mode, runs := filepath.Join(dir, "mode"), filepath.Join(dir, "runs")
+	script := func(name, version, body string) string {
+		path := filepath.Join(dir, name)
+		text := "#!/bin/sh\nif [ \"$1\" = -version ]; then echo '" + version + "'; exit 0; fi\nread -r mode < '" + mode + "'\n" + body + "\n"
+		if err := os.WriteFile(path, []byte(text), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	set := func(value string) {
+		t.Helper()
+		if err := os.WriteFile(mode, []byte(value+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func() int {
+		t.Helper()
+		data, err := os.ReadFile(runs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(data), "run")
+	}
+	set("ok")
+	tool, err := fingerprint.Open(t.Context(),
+		script("ffmpeg", "ffmpeg version synthetic", `case $mode in ffmpeg-killed) kill -KILL $$;; ffmpeg-crashed) kill -SEGV $$;; ffmpeg-failed) exit 1;; ffmpeg-stuck) exec /bin/sleep 90;; esac`),
+		script("fpcalc", "fpcalc version 1.6.0", "echo run >> '"+runs+`'
+case $mode in fpcalc-killed) kill -KILL $$;; esac
+while read -r line; do :; done
+echo '{"duration":12,"fingerprint":"AQAA"}'`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := newIntegrationTestApplication(t)
+	outcomes := []struct {
+		name, mode, category string
+		status               playback.FingerprintStatus
+		again                bool
+	}{
+		{"解码器被系统杀掉", "ffmpeg-killed", "", playback.FingerprintTransient, true},
+		{"指纹程序被系统杀掉", "fpcalc-killed", "", playback.FingerprintTransient, true},
+		{"解码器崩溃", "ffmpeg-crashed", "decode_failed", playback.FingerprintPermanent, false},
+		{"解码器普通失败", "ffmpeg-failed", "decode_failed", playback.FingerprintPermanent, false},
+		{"单曲超时", "ffmpeg-stuck", "timeout", playback.FingerprintTransient, true},
+	}
+	_, tracks := b3ReleaseTracks(t, app, b3Root(t, app), "子进程结局合成专辑", "合成艺人", len(outcomes))
+	cache := playback.NewFingerprints(app.database, nil, tool, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	for i, tc := range outcomes {
+		t.Run(tc.name, func(t *testing.T) {
+			relative := tc.mode + ".flac"
+			if err := os.WriteFile(filepath.Join(app.allowedRoot, relative), []byte("synthetic"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			b3TrackSnapshot(t, app, tracks[i], relative, 12)
+			set(tc.mode)
+			got, status, err := cache.Fingerprint(t.Context(), tracks[i])
+			if err != nil || got.Value != "" || status != tc.status {
+				t.Fatalf("指纹 %+v 状态 %v 错误 %v，期望状态 %v", got, status, err, tc.status)
+			}
+			category := programString(t, app, `SELECT coalesce((SELECT failure_category FROM track_acoustic_fingerprints WHERE track_id=$1),'')`, tracks[i])
+			if category != tc.category {
+				t.Fatalf("缓存的失败类别 %q，期望 %q", category, tc.category)
+			}
+			// 系统恢复后再取一次：临时失败要重算，由文件内容决定的不再启动子进程。
+			set("ok")
+			before := count()
+			got, status, err = cache.Fingerprint(t.Context(), tracks[i])
+			if err != nil || (count() > before) != tc.again || (status == playback.FingerprintOK && got.Value == "AQAA") != tc.again {
+				t.Fatalf("再次读取：指纹 %+v 状态 %v 错误 %v，启动 %d 次，是否应重算 %t", got, status, err, count()-before, tc.again)
+			}
+		})
 	}
 }

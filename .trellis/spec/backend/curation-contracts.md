@@ -119,7 +119,7 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 ### 4.3 来源退避、单项失败和进度字段
 
-各来源独立限速。429 和 503 请求在 10 秒内最多重试 5 次并遵循 `Retry-After`。其他可重试错误在队列路径立即暂停来源。来源连续失败按 5、10、20、40、80、160、180 秒暂停，随后按 `Retry-After` 等待，成功一次清零。来源恢复后从记录的失败步骤继续，前序结果走缓存。插件的上游以 `plugin:<编号>` 记成败，上游成功一次，该插件的退避就清零。
+各来源独立限速。429 和 503 请求在 10 秒内最多重试 5 次并遵循 `Retry-After`。其他可重试错误在队列路径立即暂停来源。来源连续失败按 5、10、20、40、80、160、180 秒暂停，随后按 `Retry-After` 等待，成功一次清零。来源恢复后从记录的失败步骤继续，前序结果走缓存。插件的上游失败记到 `plugin:<编号>`；恢复看整次调用，见[插件合同](./plugin-contracts.md)。
 
 暂停和恢复分两步：窗口内为“暂停”，窗口已过但还没有真实成功为“未恢复”（`QueuePolicy.HasFailure`）。未恢复期间，`result.retry.kind='source'` 且等这个来源的行一律不算到期。普通候选照常领取；某科目没有普通候选时，才为每个窗口已过的来源取**一项**等待行试探，没有自己失败过的在前，再按最久没更新的，同一来源同一时刻只由一个科目试探。来源恢复后，各科目等它的行全部设为到期。某科目启用的来源全部在暂停窗口内时不领取普通候选；识别有不联网也能完成的工作，不受此限。MusicBrainz 未恢复期间插件识别直接放行。
 
@@ -127,19 +127,25 @@ AcoustID 来源只有工具可用、密钥填写且密钥状态有效时才 acti
 
 | 失败 | 归谁 | 识别、插件识别 | 封面、歌词、专辑介绍、艺人资料 |
 | --- | --- | --- | --- |
-| 碰上已有的暂停；`rate_limited`；本项引起暂停，但来源在本项上次失败后没有成功过 | 来源 | `try_later`，`kind=source`，不计次，等来源恢复 | 同左 |
-| 本项引起 `source_unavailable`（含插件超时），且来源在本项上次失败后成功过 | 本项 | `kind=album`，隔 10、20 分钟，第三次 `query_error` | `kind=album`，10 分钟起倍增，最长 24 小时，没有终态 |
+| 碰上别的请求引起的暂停；`rate_limited`；本项引起 `source_unavailable`（含插件超时），核对来源也失败 | 来源 | `try_later`，`kind=source`，原因照来源的，不计次，等来源恢复 | 同左 |
+| 本项引起 `source_unavailable`（含插件超时），核对来源成功（`request_failed`） | 本项 | `kind=album`，隔 10、20 分钟，第三次 `query_error` | `kind=album`，10 分钟起倍增，最长 24 小时，没有终态 |
 | `invalid_response`、`invalid_query`、`fingerprint_failed`、不能用的图片 | 本项 | 隔 5、10 秒，第三次 `query_error` | 同上；先问完其余来源再退避 |
 | 没有归类的错误（`internal_error`，如写入冲突） | 本项 | 隔 5、10 秒，第三次 `query_error` | 同上 |
 
-- `query_error` 每 24 小时自动再试一次，再失败仍是 `query_error`；期间全库重做不等它。
-- `result.retry` 保存 `source`、`reason`、`failed_at`（本项的请求最近一次失败）和 `since`（这一轮首次失败）。碰上别的请求引起的暂停时，后两者不变；到期重试再失败沿用原 `since`。来源的成功时间只在内存里，重启后从头算，因此重启后第一次失败不计次。
+唯一的判断处是 `Worker.itemAtFault`，识别、插件识别、资料和补写都用它。声纹队列把错误交回识别，由识别判断一次。
+
+- **核对来源**（`QueuePolicy.Works`）：本项引起 `source_unavailable` 时，立刻把该来源最近一次成功的请求再发一次。成功按来源恢复处理，窗口清掉、等它的行到期；失败不再加长窗口。429、503 算核对失败。同一次处理里，同一个窗口核对失败后不再核对。
+- 内置来源记最近一次出站并解析成功的 JSON 请求，图片下载不记。重发不看暂停窗口、不读写缓存、不重试、不占请求额度，出站前照常检查来源开关并重新取密钥，只看状态码，2xx 或 404 算成功。插件重做整次调用。
+- 记下的请求只在内存里。启动以来还没有成功过的请求时，上次已在同一来源上记为 `kind=album` 的接着计次，其余算来源的；之后别的请求成功，再按核对结果判断。
+- 核对会联网，不在事务或持锁时做；核对途中上下文取消时返回取消，不保存状态。
+- `query_error` 每 24 小时自动再试一次，再失败仍是 `query_error`；期间全库重做不等它。到期重试时来源断开的，仍是 `query_error`、`retry.kind=source`，不参加试探，来源恢复后马上再查，最迟 24 小时后再试。
+- `result.retry` 保存 `source`、`reason`、`failed_at`（本项的请求最近一次失败）和 `since`（这一轮首次失败）。碰上别的请求引起的暂停时，后两者不变；到期重试再失败沿用原 `since`。算到本项的请求失败，原因一律是 `request_failed`，`result.retry`、插件游标和 `requery_error` 相同；`source_unavailable` 只表示来源本身连不上。
 - 媒体等待先写入已取到的资料再保存，摘要按写入后的证据计算，代次不推进。
-- 已匹配发行的补写失败不改发行状态，延后记录只在内存里；扫描、手动重查和重启后重新试。
+- 已匹配发行的补写失败不改发行状态，延后记录只在内存里；扫描、手动重查和重启后重新试。名字巡检在 MusicBrainz 停用时直接算走完，下次巡检再看。
 - 单项失败记日志 `curation.program.item_failed`，含 `subject`、`target_id`、`release_id`、`source`、`reason`，整轮继续。只有上下文取消、整理停用或暂停、正在扫描、读写工作状态失败会结束整轮。
 
 
-`GET /api/v1/admin/curation/progress` 的 `queues` 每个程序队列一项（`curation.ProgramQueueSubjects`，共七个），每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`invalid_response`、`invalid_query` 或 `fingerprint_failed`。声纹预查的速度统计只计实际 AcoustID 请求。任一队列没有可处理的项而有项在等重试，或启用的来源全部在暂停窗口内且没有正在处理时，状态为 `paused`，并给出 `source`、`retry_at` 和原因。`ready` 不计等来源恢复的行；`internal_error` 不作为原因给出。队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
+`GET /api/v1/admin/curation/progress` 的 `queues` 每个程序队列一项（`curation.ProgramQueueSubjects`，共七个），每项 `id`、`state`、`remaining`、`ready`、`successful_requests_per_second`、`completed_items_per_second`、`eta_seconds`、`pause_reason`、`source`、`retry_at`。队列状态为 `running`、`idle`、`paused`、`disabled`、`unavailable` 或 `waiting_for_scan`。暂停原因可为 `disabled`、`paused`、`waiting_for_scan`、`waiting_for_stability`、`waiting_for_fingerprint`、`source_disabled`、`rate_limited`、`source_unavailable`、`request_failed`、`invalid_response`、`invalid_query`、`fingerprint_failed` 或 `internal_error`。声纹预查的速度统计只计实际 AcoustID 请求。任一队列没有可处理的项而有项在等重试，或启用的来源全部在暂停窗口内且没有正在处理时，状态为 `paused`，并给出 `source`、`retry_at` 和原因。`ready` 不计等来源恢复的行。`remaining` 计入各科目等来源和自己退避的行，不计 `query_error`。同一队列里等来源的行先于自己退避的行给出；只剩自己退避的行时，`pause_reason` 是那一行的原因，`retry_at` 是它的下次时间，不写来源连不上。队列对应的来源全部停用时，即使剩余为零也返回 `state=disabled`、`pause_reason=source_disabled`、`source`、`inactive_reason`。密钥不足时可返回首个缺失的 `missing_key`，停用期间无预计完成时间。
 
 ## 整理链与元数据待办
 

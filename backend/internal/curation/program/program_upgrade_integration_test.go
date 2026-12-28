@@ -1,6 +1,7 @@
 package program
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -14,12 +15,17 @@ import (
 
 func TestPostgreSQLProgramRuleUpgradeUsesExistingID(t *testing.T) {
 	for _, tc := range []struct {
-		level   string
-		request bool
+		level            string
+		request, unowned bool
 	}{
-		{"release", true}, {"recording", true}, {"release_group", false}, {"artist", false},
+		{level: "release", request: true}, {level: "recording", request: true}, {level: "release_group"}, {level: "artist"},
+		{level: "release", request: true, unowned: true}, {level: "recording", request: true, unowned: true},
 	} {
-		t.Run(tc.level, func(t *testing.T) {
+		name := tc.level
+		if tc.unowned {
+			name += "_没有操作来源"
+		}
+		t.Run(name, func(t *testing.T) {
 			kind := "release_match"
 			if tc.level == "recording" || tc.level == "artist" {
 				kind = "recording_match"
@@ -41,8 +47,13 @@ func TestPostgreSQLProgramRuleUpgradeUsesExistingID(t *testing.T) {
 			}
 			link := transitions[tc.level]
 			if tc.level == "release" || tc.level == "recording" {
-				f.exec(t, `INSERT INTO external_links(id,source,object_type,object_id,external_id,method,confidence)
-					VALUES(gen_random_uuid(),'musicbrainz',$1,$2,$3,'search','certain')`, link.kind, link.objectID, link.externalID)
+				_, err := f.writer.ApplyLinks(ctx, curation.LinkRequest{ReleaseID: f.releaseID, ExternalSource: "musicbrainz", Method: "search", Confidence: "certain",
+					Key: uuid.New(), Source: curation.Source{Kind: "source", Provider: "musicbrainz", Basis: "合成程序对应"},
+					Links: []curation.LinkIntent{{ObjectType: link.kind, ObjectID: link.objectID, ExternalID: link.externalID}}})
+				requirePendingRefreshOK(t, err)
+				if tc.unowned {
+					f.exec(t, `UPDATE external_links SET operation_id=NULL WHERE object_type=$1 AND object_id=$2`, link.kind, link.objectID)
+				}
 			}
 			f.remote.Complete = true
 			f.finder.releases[f.remote.ID] = f.remote
@@ -72,6 +83,16 @@ func TestPostgreSQLProgramRuleUpgradeUsesExistingID(t *testing.T) {
 				return
 			}
 			got, err := f.worker.searchRelease(ctx, &unit{releaseState: state}, e, false)
+			if tc.unowned {
+				// 认不出是程序写的就当作选定：不核对、不查询来源。
+				if !errors.Is(err, errReleaseChanged) || len(f.finder.releaseReads)+len(f.finder.recordingReads)+f.finder.searches+f.finder.recordingSearches != 0 {
+					t.Fatalf("没有操作来源的对应应直接保留：%v，发行 %v，录音 %v", err, f.finder.releaseReads, f.finder.recordingReads)
+				}
+				if after := testQueueWorkState(t, f.worker, "release", f.releaseID); after.Status != "matched" || after.MatchRuleVersion != MatchRuleVersion {
+					t.Fatalf("保留后应登记为当前规则下的已匹配：%+v", after)
+				}
+				return
+			}
 			requirePendingRefreshOK(t, err)
 			if got.Status != "matched" || got.Level != tc.level || f.finder.searches+f.finder.recordingSearches != 0 {
 				t.Fatalf("应只复核已有%s：%+v，搜索 %d/%d", tc.level, got, f.finder.searches, f.finder.recordingSearches)

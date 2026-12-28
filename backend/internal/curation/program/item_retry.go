@@ -51,11 +51,52 @@ func queueHandles(ctx context.Context, err error) bool {
 		errors.Is(err, errWaitingForPrints) || errors.Is(err, errQueueUnchanged) || retrySnapshot(err)
 }
 
-// itemAtFault 判断一次来源暂停该不该算本项的问题。failed 是本项上次在 source 上失败的时间：
-// 之后来源对别的请求成功过，本项一来又把它弄成不可用，才算本项的问题。限流从不算。
-func (w *Worker) itemAtFault(pause *sources.QueuePause, source string, failed *time.Time) bool {
-	return pause.Caused && pause.Reason == "source_unavailable" && source == pause.Source && failed != nil &&
-		w.policy.SucceededSince(pause.Source, *failed)
+// errRequestFailed 表示来源经核对正常，只有本项的请求失败。
+var errRequestFailed = errors.New("request_failed")
+
+// ownFault 返回上一次已经算到本项头上的来源，没有时为空。
+func ownFault(kind, source string) string {
+	if kind == "album" {
+		return source
+	}
+	return ""
+}
+
+func savedOwnFault(state curation.WorkState) string {
+	var saved struct {
+		Retry itemRetry `json:"retry"`
+	}
+	_ = json.Unmarshal(state.Result, &saved)
+	return ownFault(saved.Retry.Kind, saved.Retry.Source)
+}
+
+// itemAtFault 判断一次来源暂停该不该算本项的问题：本项的请求刚让来源不可用时，把来源最近一次成功的请求再发一次，
+// 成功就算本项的。启动以来没有可核对的请求时，上次已经在这个来源上算过本项的（own）接着算。
+// 限流和碰上别的请求引起的暂停从不算本项，也不核对。核对会联网，不能在持锁或事务里调用。
+func (w *Worker) itemAtFault(ctx context.Context, pause *sources.QueuePause, own string) (bool, error) {
+	if !pause.Caused || pause.Reason != "source_unavailable" {
+		return false, nil
+	}
+	a := currentAttempt(ctx)
+	if a != nil && a.sourceDown[pause.Source].Equal(pause.RetryAt) {
+		return false, nil
+	}
+	works, known := w.policy.Works(sources.WithBackground(ctx, func(ctx context.Context) error {
+		return w.sources.Check(ctx, pause.Source)
+	}), pause.Source)
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if works || !known && own == pause.Source {
+		return true, nil
+	}
+	if a != nil {
+		if a.sourceDown == nil {
+			a.sourceDown = make(map[string]time.Time)
+		}
+		a.sourceDown[pause.Source] = pause.RetryAt
+	}
+	return false, nil
 }
 
 // failureTimes 更新一轮失败的两个时间。caused 为假表示只是碰上别的请求引起的暂停。
@@ -77,14 +118,11 @@ func queryRetry(count int, first time.Duration, now time.Time) (status string, n
 	return "try_later", now.Add(first << (count - 1))
 }
 
-// markInternal 记没有归类的错误，例如写入冲突。
-func (r *matchRetry) markInternal() { r.Kind, r.Reason = "album", "internal_error" }
-
-func mediaFailureReason(err error) string {
-	var pause *sources.QueuePause
+// itemFailureReason 是算到本项头上的失败原因，不属于请求和响应的归为内部错误，例如写入冲突。
+func itemFailureReason(err error) string {
 	switch {
-	case errors.As(err, &pause), errors.Is(err, context.DeadlineExceeded):
-		return "source_unavailable"
+	case errors.Is(err, errRequestFailed):
+		return "request_failed"
 	case errors.Is(err, sources.ErrInvalidResponse), failureCode(err) == "invalid_input":
 		return "invalid_response"
 	}
@@ -97,6 +135,7 @@ func (w *Worker) logItemFailure(ctx context.Context, item queueItem, source, rea
 }
 
 // planMediaRetry 把一次媒体失败写进工作状态：来源的问题等来源恢复，自己的问题按 10 分钟起倍增、最长 24 小时退避。
+// 算谁的由 mediaFailures.record 在失败当时判断，到这里仍是暂停的就是来源的问题。
 // 代次不推进，重试时已写入的资料按原幂等键直接回放。返回正在等待的暂停。
 func (w *Worker) planMediaRetry(ctx context.Context, item queueItem, state *curation.WorkState, source string, failure error) (*sources.QueuePause, error) {
 	var prior struct {
@@ -116,23 +155,15 @@ func (w *Worker) planMediaRetry(ctx context.Context, item queueItem, state *cura
 	}
 	var pause *sources.QueuePause
 	var next time.Time
-	if errors.As(failure, &pause) && !w.itemAtFault(pause, prior.Retry.Source, prior.Retry.FailedAt) {
-		failed := prior.Retry.FailedAt
-		if prior.Retry.Source != pause.Source {
-			failed = nil
-		}
+	if errors.As(failure, &pause) {
 		retry.Kind, retry.Source, retry.Reason = "source", pause.Source, pause.Reason
-		retry.FailedAt, retry.Since = failureTimes(failed, prior.Retry.Since, pause.Caused, now)
+		retry.FailedAt, retry.Since = failureTimes(prior.Retry.FailedAt, prior.Retry.Since, pause.Caused, now)
 		next = pause.RetryAt
 	} else {
-		if pause != nil {
-			retry.Source = pause.Source
-		}
-		retry.Reason = mediaFailureReason(failure)
+		retry.Reason = itemFailureReason(failure)
 		retry.FailedAt, retry.Since = failureTimes(nil, prior.Retry.Since, true, now)
 		next = now.Add(mediaRetryDelay(state.RetryCount))
 		state.RetryCount++
-		pause = nil
 		w.logItemFailure(ctx, item, retry.Source, retry.Reason, failure)
 	}
 	result["retry"] = jsonValue(retry)
@@ -189,13 +220,19 @@ func (w *Worker) deferArtist(ctx context.Context, id string, p artistProviders, 
 }
 
 // alignWait 让刚保存的等待跟上来源现在的状态：提交期间来源可能已恢复，也可能进入了新的暂停窗口。
-// 返回现在的暂停，没有时表示可以马上再试。
+// 返回现在的暂停，没有时表示可以马上再试。停在查询出错的只等来源恢复，不跟着窗口走，也不返回暂停。
 func (w *Worker) alignWait(ctx context.Context, state curation.WorkState, waiting *sources.QueuePause) (*sources.QueuePause, error) {
 	if waiting == nil {
 		return nil, nil
 	}
 	current := w.policy.Pause(waiting.Source)
 	next := *state.NextAttemptAt
+	if state.Status == "query_error" {
+		if w.policy.HasFailure(waiting.Source) {
+			return nil, nil
+		}
+		current = nil
+	}
 	if current != nil {
 		next = current.RetryAt
 	} else if now := w.opts.Now(); now.Before(next) {
@@ -205,8 +242,8 @@ func (w *Worker) alignWait(ctx context.Context, state curation.WorkState, waitin
 		return current, nil
 	}
 	_, err := w.db.ExecContext(ctx, `UPDATE curation_work_states SET next_attempt_at=$1 WHERE subject=$2 AND target_id=$3
- AND status='try_later' AND generation=$4 AND result->'retry'->>'source'=$5 AND next_attempt_at=$6`,
-		next, state.Subject, state.TargetID, state.Generation, waiting.Source, state.NextAttemptAt)
+ AND status=$7 AND generation=$4 AND result->'retry'->>'source'=$5 AND next_attempt_at=$6`,
+		next, state.Subject, state.TargetID, state.Generation, waiting.Source, state.NextAttemptAt, state.Status)
 	return current, err
 }
 
@@ -227,49 +264,58 @@ func (w *Worker) dropIdleRetry(ctx context.Context, item queueItem) (bool, error
 
 // deferredBackfill 是已匹配发行的一次补写延后。补写不能改发行的结论，所以只记在内存里，重启后重新试一次。
 type deferredBackfill struct {
-	source, reason string // 为空表示本项自己的问题，到 next 再试
-	failedIn       string
-	failedAt       *time.Time
-	failures       int
-	next           time.Time
+	itemRetry
+	failures int
+	next     time.Time
 }
 
 func (b deferredBackfill) waiting(w *Worker, now time.Time) bool {
-	if b.source != "" {
-		return w.policy.HasFailure(b.source)
+	if b.Kind == "source" {
+		return w.policy.HasFailure(b.Source)
 	}
 	return now.Before(b.next)
 }
 
+func (w *Worker) backfill(id string) deferredBackfill {
+	w.backfillMu.Lock()
+	defer w.backfillMu.Unlock()
+	return w.backfills[id]
+}
+
 // deferBackfill 记下一次补写的结果。需要延后时返回 errAlbumWaiting，由队列先处理其他发行。
 func (w *Worker) deferBackfill(ctx context.Context, item queueItem, failure error) error {
-	if failure != nil && queueHandles(ctx, failure) {
+	if failure == nil {
+		w.forgetBackfills(item.TargetID)
+		return nil
+	}
+	if queueHandles(ctx, failure) {
 		return failure
+	}
+	const source = "musicbrainz"
+	b := w.backfill(item.TargetID)
+	now := w.opts.Now()
+	var pause *sources.QueuePause
+	if errors.As(sourceFailure(ctx, source, failure), &pause) {
+		fault, err := w.itemAtFault(ctx, pause, ownFault(b.Kind, b.Source))
+		if err != nil {
+			return err
+		}
+		if fault {
+			pause, failure = nil, errRequestFailed
+		}
+	}
+	if pause != nil {
+		b.Kind, b.Source, b.Reason, b.next = "source", pause.Source, pause.Reason, pause.RetryAt
+		b.FailedAt, b.Since = failureTimes(b.FailedAt, b.Since, pause.Caused, now)
+	} else {
+		b.Kind, b.Source, b.Reason, b.next = "album", source, itemFailureReason(failure), now.Add(mediaRetryDelay(b.failures))
+		b.FailedAt, b.Since = failureTimes(nil, b.Since, true, now)
+		b.failures++
+		w.logItemFailure(ctx, item, b.Source, b.Reason, failure)
 	}
 	w.backfillMu.Lock()
 	defer w.backfillMu.Unlock()
-	if failure == nil {
-		delete(w.backfills, item.TargetID)
-		return nil
-	}
-	failure = sourceFailure(ctx, "musicbrainz", failure)
-	now := w.opts.Now()
-	prior := w.backfills[item.TargetID]
-	next := deferredBackfill{failedIn: "musicbrainz", failures: prior.failures}
-	var pause *sources.QueuePause
-	if errors.As(failure, &pause) && !w.itemAtFault(pause, prior.failedIn, prior.failedAt) {
-		next.source, next.reason, next.failedIn, next.next = pause.Source, pause.Reason, pause.Source, pause.RetryAt
-		next.failedAt = prior.failedAt
-		if pause.Caused {
-			next.failedAt = &now
-		}
-	} else {
-		next.failedAt = &now
-		next.next = now.Add(mediaRetryDelay(prior.failures))
-		next.failures++
-		w.logItemFailure(ctx, item, next.failedIn, mediaFailureReason(failure), failure)
-	}
-	w.backfills[item.TargetID] = next
+	w.backfills[item.TargetID] = b
 	return errAlbumWaiting
 }
 
@@ -294,12 +340,12 @@ func (w *Worker) oldestBackfill(source string) (string, bool) {
 	var oldest string
 	var at time.Time
 	for id, b := range w.backfills {
-		if b.source != source {
+		if b.Kind != "source" || b.Source != source {
 			continue
 		}
 		var failed time.Time
-		if b.failedAt != nil {
-			failed = *b.failedAt
+		if b.FailedAt != nil {
+			failed = *b.FailedAt
 		}
 		if oldest == "" || failed.Before(at) || failed.Equal(at) && id < oldest {
 			oldest, at = id, failed
