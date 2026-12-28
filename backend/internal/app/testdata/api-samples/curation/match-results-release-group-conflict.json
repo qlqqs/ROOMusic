@@ -1,5 +1,6 @@
 {
   "body": {
+    "dismissible": true,
     "recheckable": true,
     "results": [
       {
@@ -926,7 +927,8 @@
         "enabled": true,
         "id": "musicbrainz",
         "inactive_reason": null,
-        "name": "MusicBrainz"
+        "name": "MusicBrainz",
+        "unresolved": null
       }
     ]
   },

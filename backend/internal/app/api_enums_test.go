@@ -651,6 +651,28 @@ var apiEnums = map[string]enumEntry{
 		},
 	},
 
+	"match_unresolved_state": {sources: []enumSource{enumFunc{"apicontract.UnresolvedStates", apicontract.UnresolvedStates}}},
+	// 原因由识别队列写进工作行，接口原样给出。合同清单与各处实际写入的取值一起收集，写入新原因时清单随之改变。
+	"match_unresolved_reason": {
+		sources: []enumSource{
+			enumFunc{"apicontract.UnresolvedReasons", apicontract.UnresolvedReasons},
+			enumAssigned{pkg: "curation/program", field: "Reason", typ: "pluginRetry"},
+			enumAssigned{pkg: "curation/program", field: "Reason", receiver: "^retry$"},
+			enumAssigned{pkg: "sources", field: "Reason", typ: "QueuePause"},
+			enumArgument{pkg: "sources", callee: "failed", n: 1},
+			enumArgument{pkg: "sources", callee: "pauseQueue", n: 1},
+		},
+		covered: map[string]string{
+			"curation/program.Worker.planMediaRetry: pause.Reason":       "封面、歌词等媒体的重试，不进识别的原因；暂停的取值由 sources 的 QueuePause 来源补上",
+			"curation/program.Worker.processPluginRelease: pause.Reason": "来源暂停的原因，由 sources 的 QueuePause 来源补上",
+			"curation/program.Worker.saveQueryFailure: pause.Reason":     "来源暂停的原因，由 sources 的 QueuePause 来源补上",
+			"sources.QueuePolicy.failed: reason":                         "由 failed 的第 2 个参数补上",
+			"sources.Requester.pauseQueue: reason":                       "由 pauseQueue 的第 2 个参数补上",
+			"sources.Requester.do: throttled.Reason":                     "限流暂停的原因，取自 sources 的 QueuePause 字面量",
+		},
+	},
+	"match_dismissal_scope": {sources: []enumSource{enumConsts{pkg: "apicontract", prefix: "DismissRelease"}}},
+
 	// ---- 收件箱 ----
 	"inbox_open_category": {sources: []enumSource{enumFunc{"apicontract.InboxOpenCategories", apicontract.InboxOpenCategories}}},
 	"inbox_done_category": {

@@ -137,8 +137,13 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 	objectKeys := seedInboxObjects(t, f)
 	seedInboxDone(t, f)
 	sourceA, sourceB, unidentified := f.release(t, 1), f.release(t, 2), f.release(t, 3)
-	hiddenByPlugin, hiddenByMB := f.release(t, 4), f.release(t, 5)
-	testsupport.PendingArtworkFixture(t, app.database, sourceA, sourceB, hiddenByPlugin, hiddenByMB)
+	hiddenByPlugin, hiddenByMB, failed := f.release(t, 4), f.release(t, 5), f.release(t, 6)
+	testsupport.PendingArtworkFixture(t, app.database, sourceA, sourceB, hiddenByPlugin, hiddenByMB, failed)
+	since := f.checkedAt.Add(-time.Hour)
+	requireCurationOK(t, curation.SaveWorkState(t.Context(), app.database, curation.WorkState{
+		Subject: "release", TargetID: failed, RuleVersion: program.MatchRuleVersion, MatchRuleVersion: program.MatchRuleVersion, Status: "query_error",
+		Result: c9JSON(map[string]any{"retry": map[string]any{"kind": "album", "source": "musicbrainz", "reason": "invalid_response", "since": since, "failed_at": f.checkedAt}}),
+	}))
 	for _, id := range []string{sourceA, sourceB, hiddenByPlugin} {
 		seedUnmatchedResult(t, app, id, &f.checkedAt)
 	}
@@ -156,7 +161,7 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 	open, response := readInbox(t, app, &f.admin, "")
 	samples.record("inbox/open", response, 200)
 	wantSummary := map[string]map[string]int{
-		"open": {"all": 9, "artwork": 2, "source": 3, "fields": 1, "grouping": 1, "missing_tracks": 1, "correction_shelved": 1, "claim": 1, "artist": 4, "report": 0},
+		"open": {"all": 10, "artwork": 2, "source": 4, "fields": 1, "grouping": 1, "missing_tracks": 1, "correction_shelved": 1, "claim": 1, "artist": 4, "report": 0},
 		"done": {"all": 7, "reviewed": 2, "ignored": 1, "relaxed": 2, "corrected": 2},
 	}
 	if !reflect.DeepEqual(open.Summary, wantSummary) || open.Pagination.Page != 1 || open.Pagination.Size != 50 || open.Pagination.Total != wantSummary["open"]["all"] ||
@@ -169,7 +174,7 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 			t.Fatalf("待处理顺序或状态有误：%+v", open.Items)
 		}
 	}
-	sourceKeys := []string{"release:" + unidentified, "release:" + sourceA, "release:" + sourceB}
+	sourceKeys := []string{"release:" + unidentified, "release:" + sourceA, "release:" + sourceB, "release:" + failed}
 	for _, category := range []string{"source", "fields", "artwork", "grouping", "missing_tracks", "correction_shelved", "claim", "artist"} {
 		t.Run(category, func(t *testing.T) {
 			page, response := readInbox(t, app, &f.admin, "?view=open&category="+category)
@@ -180,9 +185,9 @@ func TestPostgreSQLInboxAPISamples(t *testing.T) {
 			switch category {
 			case "source":
 				requireInboxKeys(t, page, sourceKeys...)
-				for i, state := range []string{"unidentified", "conflict", "unmatched"} {
+				for i, state := range []string{"unidentified", "conflict", "unmatched", "query_error"} {
 					s := page.Items[i].Open.Source
-					if s == nil || s.State != state || s.Candidates != []int{0, 2, 0}[i] {
+					if s == nil || s.State != state || s.Candidates != []int{0, 2, 0, 0}[i] {
 						t.Fatalf("%s 来源状态：%+v", page.Items[i].Key, s)
 					}
 				}

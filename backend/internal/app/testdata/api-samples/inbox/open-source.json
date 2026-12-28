@@ -2,7 +2,7 @@
   "body": {
     "items": [
       {
-        "at": "2026-01-01T00:00:01Z",
+        "at": "2026-01-01T00:00:02Z",
         "done": null,
         "edition": null,
         "group_id": "00000000-0000-4000-8000-000000000001",
@@ -41,7 +41,7 @@
         }
       },
       {
-        "at": "2026-01-01T00:00:00Z",
+        "at": "2026-01-01T00:00:01Z",
         "done": null,
         "edition": null,
         "group_id": "00000000-0000-4000-8000-000000000003",
@@ -80,7 +80,7 @@
         }
       },
       {
-        "at": "2026-01-01T00:00:00Z",
+        "at": "2026-01-01T00:00:01Z",
         "done": null,
         "edition": null,
         "group_id": "00000000-0000-4000-8000-000000000005",
@@ -117,12 +117,51 @@
           "track_count": 1,
           "year": null
         }
+      },
+      {
+        "at": "2026-01-01T00:00:00Z",
+        "done": null,
+        "edition": null,
+        "group_id": "00000000-0000-4000-8000-000000000007",
+        "key": "release:00000000-0000-4000-8000-000000000008",
+        "kind": "release",
+        "open": {
+          "artwork": null,
+          "correction_shelved": false,
+          "fields": 0,
+          "grouping": false,
+          "missing_tracks": 0,
+          "plugin": 0,
+          "source": {
+            "candidates": 0,
+            "state": "query_error"
+          }
+        },
+        "release": {
+          "album_artist": null,
+          "album_artist_refs": [],
+          "album_title": "合成发行 006",
+          "album_types": [],
+          "artist": "扫描艺人",
+          "artist_refs": [],
+          "artwork": null,
+          "attention_count": 0,
+          "edition": null,
+          "group_title": null,
+          "id": "00000000-0000-4000-8000-000000000008",
+          "media_type": null,
+          "medium_count": 1,
+          "source_type": null,
+          "title": "合成发行 006",
+          "track_count": 1,
+          "year": null
+        }
       }
     ],
     "pagination": {
       "page": 1,
       "page_size": 50,
-      "total": 3
+      "total": 4
     },
     "summary": {
       "done": {
@@ -133,7 +172,7 @@
         "reviewed": 2
       },
       "open": {
-        "all": 9,
+        "all": 10,
         "artist": 4,
         "artwork": 2,
         "claim": 1,
@@ -142,7 +181,7 @@
         "grouping": 1,
         "missing_tracks": 1,
         "report": 0,
-        "source": 3
+        "source": 4
       }
     }
   },

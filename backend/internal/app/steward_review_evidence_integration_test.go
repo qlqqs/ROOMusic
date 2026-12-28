@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
@@ -265,6 +266,33 @@ func TestPostgreSQLStewardReviewDismissMatchConflictEvidence(t *testing.T) {
 	fixture.assertCount(t, 1, `SELECT count(*) FROM curation_active_match_dismissals
  WHERE release_id=$1 AND snapshot_id=$2 AND operation_id=$3 AND reason=$4`, fixture.a, choice.SnapshotID, operationID, reason)
 	fixture.assertCount(t, 0, `SELECT count(*) FROM curation_match_dismissals WHERE release_id=$1`, other)
+}
+
+// 查询出错的专辑没有匹配结果和候选，整张忽略的方案仍要取得到专辑证据，并写明会忽略整张。
+func TestPostgreSQLStewardReviewDismissFailedReleaseEvidence(t *testing.T) {
+	const name = "api_dismiss_match_conflict"
+	f := newLookupFixture(t)
+	id := f.album(t, identTitle, apicontract.MusicBrainz, answerBroken)
+	f.settle(t, "release", map[string]string{id: "query_error"})
+	model := newStewardAPIFixtureWithReview(t, f.integrationTestApplication, f.admin, "approved")
+	conversation := model.conversation(t, "steward")
+	response := model.ask(t, conversation, name, map[string]any{"id": id, "scope": apicontract.DismissRelease, "reason": "来源里没有这张"})
+	stewardAPIEvent(t, response, func(e runtime.Event) bool { return e.End != nil && e.End.Reason == runtime.EndCompleted })
+	plan := stewardReviewPlan(t, model, conversation, name)
+	payload, wire := stewardReviewRequest(t, model, plan.Items[0])
+	target, candidates := stewardReviewReleaseFacts(t, payload.Evidence[0].Facts, id, nil)
+	if target.Data.TrackCount != len(identSongs) || len(candidates) != 0 {
+		t.Errorf("专辑证据 %+v，候选 %v", target, candidates)
+	}
+	if len(payload.Evidence[0].Preview.Data) == 0 {
+		t.Errorf("核对没有收到整张忽略的预览：%s", wire)
+	}
+	operation := stewardReviewedOperation(t, model, conversation, plan)
+	f.checkLookup(t, id, apicontract.MusicBrainz, expectedLookup{conclusion: "unmatched", dismissed: true})
+	b3RequireCount(t, f.integrationTestApplication, 1, `SELECT count(*) FROM curation_active_match_dismissals WHERE release_id=$1 AND operation_id=$2`, id, operation)
+	if got := f.sourceQueue(t); len(got) != 0 {
+		t.Errorf("整张忽略后仍在待处理：%v", got)
+	}
 }
 
 func TestPostgreSQLStewardReviewMatchActiveLinkScope(t *testing.T) {

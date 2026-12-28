@@ -2,11 +2,13 @@ package app
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -18,12 +20,9 @@ import (
 const inboxSourceSamples = "inbox-sources"
 
 func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
-	f := newIdentificationFixture(t, "inbox-group")
-	app := f.integrationTestApplication
-	f.enable(t, "musicbrainz", true)
-	f.addPlugin(t, identSecond, "1.0.0")
 	const third = "plugin:third-archive"
-	f.addPlugin(t, third, "1.0.0")
+	f := newLookupFixture(t, identFirst, identSecond, third)
+	app := f.integrationTestApplication
 	f.enable(t, identSecond, false)
 	order := readSourceOrder(t, f.call(t, "GET", sourceOrderAPI, nil, 200), sources.Identification)
 	wantOrder := []string{"musicbrainz", third, identSecond, identFirst}
@@ -32,7 +31,16 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 	samples := inboxSampleRecorder(t, app, f.admin)
 	samples.scope = inboxSourceSamples
 
-	id, _ := f.release(t, identTitle, false)
+	// 第三个插件查询出错；MusicBrainz 先没认出，重查时碰上限流，在等重试。
+	id := f.album(t, identTitle, "musicbrainz", answerNone, identFirst, answerNone, third, answerBroken)
+	f.settle(t, "release", map[string]string{id: "unmatched"})
+	f.follow(t, time.Second, "plugin_release", map[string]string{id: "query_error"})
+	f.set("musicbrainz", identTitle, answerLimited)
+	f.forget(t)
+	requireStewardAPIStatus(t, f.post(t, id, "recheck", nil), http.StatusAccepted)
+	f.follow(t, time.Second, "release", map[string]string{id: "try_later"})
+	f.follow(t, time.Second, "plugin_release", map[string]string{id: "query_error"})
+	f.set(identFirst, identTitle, answerMatch)
 	path := curationBase + "/releases/" + id
 	post := func(path string, body any) *httptest.ResponseRecorder {
 		t.Helper()
@@ -41,10 +49,8 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 		return r
 	}
 	at := f.clock.options().Now()
-	seedUnmatchedResult(t, app, id, &at)
-	seedInboxPluginResult(t, app, id, identFirst, "unmatched", at)
 
-	readMatches := func(sample string) []curation.ReleaseMatchResult {
+	readMatches := func(sample string, filled ...string) []curation.ReleaseMatchResult {
 		t.Helper()
 		r := f.call(t, http.MethodGet, path+"/match-results", nil, http.StatusOK)
 		var result struct {
@@ -63,25 +69,38 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 		if !slices.Equal(gotOrder, wantOrder) {
 			t.Errorf("识别来源顺序 %v，期望 %v", gotOrder, wantOrder)
 		}
-		if len(result.Results) != 2 || result.Results[0].Source != "musicbrainz" || result.Results[1].Source != identFirst {
-			t.Fatalf("只有实际运行的两条结论：%+v", result.Results)
+		concluded := map[string]bool{"musicbrainz": true, identFirst: true}
+		for _, source := range filled {
+			concluded[source] = true
+		}
+		got := map[string]bool{}
+		for _, row := range result.Results {
+			got[row.Source] = true
+		}
+		if len(result.Results) != len(concluded) || !maps.Equal(got, concluded) {
+			t.Fatalf("应有结论的来源 %v，实际 %+v", concluded, result.Results)
 		}
 		if sample != "" {
 			samples.record(inboxSourceSamples+"/"+sample, r, 200)
 		}
 		return result.Results
 	}
-	readSourceQueue := func(want bool) {
+	readSourceQueue := func(state string) {
 		t.Helper()
 		page, _ := readInbox(t, app, &f.admin, "?category=source")
-		if want {
+		if state != "" {
 			requireInboxKeys(t, page, "release:"+id)
+			if got := page.Items[0].Open.Source.State; got != state {
+				t.Errorf("待处理的来源状态 %q，期望 %q", got, state)
+			}
 		} else {
 			requireInboxKeys(t, page)
 		}
 	}
 	before := readMatches("match-results")
-	readSourceQueue(true)
+	f.checkLookup(t, id, "musicbrainz", expectedLookup{conclusion: "unmatched", state: "try_later", reason: "rate_limited"})
+	f.checkLookup(t, id, third, expectedLookup{state: "query_error", reason: "invalid_response"})
+	readSourceQueue("query_error")
 	input := map[string]string{"entity": "release", "source": identFirst, "external_id": "album-1"}
 	preview := f.call(t, "POST", path+"/external-match/preview", input, 200)
 	samples.record(inboxSourceSamples+"/external-match-preview", preview, 200)
@@ -107,15 +126,16 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 	} else {
 		requireInboxActor(t, selection.By, "user", f.admin.id, "")
 	}
-	readSourceQueue(false)
+	readSourceQueue("")
 	post(revertPath(op), nil)
 	if rows := readMatches(""); !reflect.DeepEqual(before, rows) {
 		t.Errorf("撤销点名后的结论 %+v，点名前 %+v", rows, before)
 	}
 	f.count(t, 0, `SELECT count(*) FROM external_links WHERE object_id=$1 AND source=$2`, id, identFirst)
-	readSourceQueue(true)
+	f.checkLookup(t, id, third, expectedLookup{state: "query_error", reason: "invalid_response"})
+	readSourceQueue("query_error")
 
-	// 使用冲突与未匹配两类来源，同时保留待核对的无法识别问题。
+	// 使用冲突、未匹配与查询出错三类来源，同时保留待核对的无法识别问题。
 	seedUnidentifiedMetadataIssue(t, app, id)
 	mustExec(t, app, `UPDATE curation_release_match_results SET status='conflict' WHERE release_id=$1 AND source='musicbrainz'`, id)
 	issuePath := "/api/v1/releases/" + id + "/issues"
@@ -124,18 +144,18 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 	if issues.Unidentified == nil || issues.Unidentified.Status != "open" {
 		t.Fatalf("缺少待核对的无法识别问题：%+v", issues.Unidentified)
 	}
-	const reason = "两个来源都没有对应的合成发行"
+	const reason = "几个来源都没有对应的合成发行"
 	dismiss := post(path+"/match-dismissal", map[string]string{"scope": "release", "reason": reason})
 	samples.record(inboxSourceSamples+"/match-dismissal", dismiss, 200)
 	dismissOp := unmatchedDismissalReceipt(t, dismiss)
-	for _, row := range readMatches("match-results-dismissed") {
+	for _, row := range readMatches("match-results-dismissed", third) {
 		if row.Dismissal == nil || row.Dismissal.OperationID != dismissOp || row.Dismissal.Reason != reason {
 			t.Errorf("来源 %s 缺少同一整张忽略的收据：%+v", row.Source, row.Dismissal)
 			continue
 		}
 		requireInboxActor(t, row.Dismissal.By, "user", f.admin.id, "")
 	}
-	readSourceQueue(false)
+	readSourceQueue("")
 	done, r := readInbox(t, app, &f.admin, "?view=done&category=ignored")
 	requireInboxKeys(t, done, "release:"+id)
 	samples.record(inboxSourceSamples+"/done-release-ignored", r, 200)
@@ -143,7 +163,7 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 		t.Errorf("整张忽略后应有一条含忽略与核对的记录：%+v", done)
 	}
 	for _, entry := range done.Items[0].Done {
-		wantCount := map[string]int{"ignored": 2, "reviewed": 1}[entry.Category]
+		wantCount := map[string]int{"ignored": 3, "reviewed": 1}[entry.Category]
 		if wantCount == 0 || wantCount != entry.Count {
 			t.Errorf("整张忽略的类别及条数：%+v", entry)
 		}
@@ -164,7 +184,7 @@ func TestPostgreSQLInboxSourcesAPISamples(t *testing.T) {
 			t.Errorf("撤销后仍有 %s 的忽略：%+v", row.Source, row.Dismissal)
 		}
 	}
-	readSourceQueue(true)
+	readSourceQueue("conflict")
 	done, _ = readInbox(t, app, &f.admin, "?view=done")
 	requireInboxKeys(t, done)
 	issues = governance.ReleaseIssues{}

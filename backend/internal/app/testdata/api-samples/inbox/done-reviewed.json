@@ -94,7 +94,7 @@
         "reviewed": 2
       },
       "open": {
-        "all": 9,
+        "all": 10,
         "artist": 4,
         "artwork": 2,
         "claim": 1,
@@ -103,7 +103,7 @@
         "grouping": 1,
         "missing_tracks": 1,
         "report": 0,
-        "source": 3
+        "source": 4
       }
     }
   },
