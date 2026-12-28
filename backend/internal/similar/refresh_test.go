@@ -176,11 +176,28 @@ func TestRunSpacesRefreshes(t *testing.T) {
 		library := newFakeLibrary()
 		fillLibrary(rand.New(rand.NewPCG(25, 26)), library, "track", 20)
 		service, _ := newFakeService(library, "")
-		cost := 2 * time.Second
-		var started []time.Time
+		// started 与 cost 由后台刷新协程和测试协程共用，经 mu 读写。
+		var (
+			mu      sync.Mutex
+			started []time.Time
+			cost    = 2 * time.Second
+		)
+		refreshes := func() []time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(started)
+		}
+		setCost := func(d time.Duration) {
+			mu.Lock()
+			cost = d
+			mu.Unlock()
+		}
 		library.before = func(context.Context) error {
+			mu.Lock()
 			started = append(started, time.Now())
-			time.Sleep(cost)
+			wait := cost
+			mu.Unlock()
+			time.Sleep(wait)
 			return nil
 		}
 		ctx, cancel := context.WithCancel(t.Context())
@@ -192,37 +209,37 @@ func TestRunSpacesRefreshes(t *testing.T) {
 			if _, err := service.Query(t.Context(), Start{Kind: "track", ID: testID("track-00001")}, 5); err != nil {
 				t.Fatal(err)
 			}
-			if waited := time.Since(before); waited != 0 && len(started) > 1 {
+			if waited := time.Since(before); waited != 0 && len(refreshes()) > 1 {
 				t.Fatalf("已有索引时查询等了 %v", waited)
 			}
 		}
 		query()
 		finished := time.Now()
-		if len(started) != 1 {
-			t.Fatalf("首次装入 %d 次", len(started))
+		if n := len(refreshes()); n != 1 {
+			t.Fatalf("首次装入 %d 次", n)
 		}
 		// expect 等到指定时刻，核对刷新恰好在此时开始。
 		expect := func(at time.Time, want int) {
 			t.Helper()
 			time.Sleep(time.Until(at) - time.Nanosecond)
 			synctest.Wait()
-			if len(started) != want-1 {
-				t.Fatalf("间隔未到已刷新 %d 次", len(started))
+			if n := len(refreshes()); n != want-1 {
+				t.Fatalf("间隔未到已刷新 %d 次", n)
 			}
 			query()
 			time.Sleep(time.Nanosecond)
 			synctest.Wait()
-			if len(started) != want || !started[want-1].Equal(at) {
+			if started := refreshes(); len(started) != want || !started[want-1].Equal(at) {
 				t.Fatalf("刷新时刻 %v，期望第 %d 次在 %v", started, want, at)
 			}
 		}
 		library.put("second", randomTrack(rand.New(rand.NewPCG(1, 1))))
-		cost = 20 * time.Second
+		setCost(20 * time.Second)
 		query()
 		expect(finished.Add(30*time.Second), 2)
 		// 刷新进行中的查询也不等待。
 		query()
-		time.Sleep(cost)
+		time.Sleep(20 * time.Second)
 		synctest.Wait()
 		if _, ok := service.index.Load().Find(testID("second")); !ok {
 			t.Fatal("后台刷新没有换上新索引")
@@ -231,17 +248,17 @@ func TestRunSpacesRefreshes(t *testing.T) {
 		library.put("third", randomTrack(rand.New(rand.NewPCG(1, 2))))
 		query()
 		expect(finished.Add(100*time.Second), 3)
-		time.Sleep(cost)
+		time.Sleep(20 * time.Second)
 		synctest.Wait()
 
 		// 没有查询就不刷新。
 		library.put("fourth", randomTrack(rand.New(rand.NewPCG(1, 3))))
-		count := len(started)
+		count := len(refreshes())
 		time.Sleep(time.Hour)
 		synctest.Wait()
 		// 上面最后一次 expect 的查询可能留下一次只核对版本的提醒。
-		if len(started) > count+1 {
-			t.Fatalf("没有查询时刷新了 %d 次", len(started)-count)
+		if n := len(refreshes()); n > count+1 {
+			t.Fatalf("没有查询时刷新了 %d 次", n-count)
 		}
 		cancel()
 		<-stopped
