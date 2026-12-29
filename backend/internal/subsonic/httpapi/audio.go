@@ -49,15 +49,11 @@ func (h *Handlers) audio(w http.ResponseWriter, r *http.Request, settings zones.
 	if err != nil {
 		return err
 	}
-	summaries, err := h.browse.Catalog.LoadTrackSummaries(r.Context(), []string{id})
+	source, err := h.browse.Catalog.PresentTrackAudio(r.Context(), id)
 	if err != nil {
 		return err
 	}
-	t := summaries[id]
-	if !t.Present {
-		return errNotFound
-	}
-	cue := t.Source.SourceKind == "cue_virtual"
+	cue := source.SourceKind == "cue_virtual"
 	spec := zones.TrackRender{UserID: memberID(r), TrackID: id, Settings: settings}
 	direct := raw && !cue
 	if raw {
@@ -74,8 +70,8 @@ func (h *Handlers) audio(w http.ResponseWriter, r *http.Request, settings zones.
 			return err
 		}
 		spec.StartSeconds = float64(offset)
-		direct = !cue && !render.HasProcessing(settings) && !r.Form.Has("timeOffset") && originalCodec(t.Source, spec.Codec) &&
-			(spec.BitRate == 0 || t.Source.Bitrate != nil && spec.BitRate >= *t.Source.Bitrate)
+		direct = !cue && !render.HasProcessing(settings) && !r.Form.Has("timeOffset") && originalCodec(source, spec.Codec) &&
+			(spec.BitRate == 0 || source.Bitrate != nil && spec.BitRate >= *source.Bitrate)
 		if !direct {
 			switch spec.Codec {
 			case "":

@@ -19,6 +19,7 @@
   `BatchSummaryCountsCTE` 仅聚合本批去重发行的 present 介质数与曲目数。批量及单发行摘要的 `attention_count` 读取同一发行在 `catalog_attention_reviews` 中尚未核对的条目数。整理中的发行计零，组计数为可见成员之和。具体规则见[元数据问题与核对合同](./issue-review-contracts.md)。
   **缺失摘要例外**：历史保留 missing 曲目的当前发行/组和上次扫描事实，即使该发行全部 missing、present 计数为 0；只在此批量函数不加发行可见性谓词，
   不扩大列表/详情可见性（详情仍可能 404）。缺少历史引用对象或安全投影失败时 listening 整体 503，不静默丢项。
+- `Store.PresentTrackAudio(ctx, trackID) (TrackAudioFacts, error)` 供 Subsonic 播放流的每个分段请求使用：按主键读一行，与 `LoadTrackSummaries` 共用曲目来源、在场判定与音频列常量（`track_summary.go`），音频事实的校验也同一处；来源类型为空先报错，不存在或不在场返回 `ErrTrackNotFound`，不读发行摘要。
 - 收藏与歌单（M5）的新增公开批量读取位于 `personal_reads.go`、`track_collection_stats.go`，消费者不联表 catalog 私表：
   - `Store.LoadTrackCollectionStats(ctx context.Context, trackIDs []string) (TrackCollectionStats, error)`：至多 10,000 个不同有效 UUID；与 facts 相同地跳过无效 ID、小写去重，空输入不查库，超限先失败。返回 `MatchedCount,MissingCount,UnknownDurationCount int64; KnownDurationSeconds float64`，不存在身份不计入匹配数，调用方与强引用数核对并 fail closed。missing 保留上次正有限时长；NULL/非正/NaN/±Inf 计未知，累计溢出报错。仅对所请求 tracks 做一条计数/时长聚合，依靠既有强 FK 保证目录身份完整，不加载逐曲行、发行摘要或封面；支持 `NewStore(tx)` 共享调用方快照，无跨请求缓存。使用 PostgreSQL DOUBLE PRECISION 聚合，数值等价测试对小数采用容差，不承诺与逐项 Go 累加逐位相同。
   - `Store.LoadTrackFacts(ctx context.Context, trackIDs []string) (map[string]TrackFact, error)`：至多 10,000 个不同有效 UUID；

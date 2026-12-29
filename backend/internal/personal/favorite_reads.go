@@ -44,6 +44,12 @@ type favoriteAlbumRef struct {
 	created           time.Time
 }
 
+// 收藏各栏的次序只在这里定义，分页列表、队列首批与整份读取共用。
+const (
+	favoriteTrackRefsSQL = `SELECT track_id::text,created_at FROM favorite_tracks WHERE user_id=$1::uuid ORDER BY created_at DESC,favorite_tracks.track_id ASC`
+	favoriteAlbumRefsSQL = `SELECT group_id::text,created_at,saved_title,saved_artist FROM favorite_albums WHERE user_id=$1::uuid ORDER BY created_at DESC,favorite_albums.group_id ASC`
+)
+
 func (s *Service) FavoriteTracks(ctx context.Context, userID string, page Page) (FavoriteTracksPage, error) {
 	offset, err := readPageOffset(page, 100, 0)
 	if err != nil {
@@ -63,7 +69,7 @@ func (s *Service) FavoriteTracks(ctx context.Context, userID string, page Page) 
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM favorite_tracks WHERE user_id=$1::uuid`, userID).Scan(&total); err != nil {
 		return FavoriteTracksPage{}, fmt.Errorf("count favorite tracks: %w", err)
 	}
-	refs, err := readFavoriteTrackRefs(ctx, tx, `SELECT track_id::text,created_at FROM favorite_tracks WHERE user_id=$1::uuid ORDER BY created_at DESC,favorite_tracks.track_id ASC LIMIT $2 OFFSET $3`, userID, page.Size, offset)
+	refs, err := readFavoriteTrackRefs(ctx, tx, favoriteTrackRefsSQL+` LIMIT $2 OFFSET $3`, userID, page.Size, offset)
 	if err != nil {
 		return FavoriteTracksPage{}, err
 	}
@@ -124,7 +130,7 @@ func (s *Service) FavoriteAlbums(ctx context.Context, userID string, page Page) 
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM favorite_albums WHERE user_id=$1::uuid`, userID).Scan(&total); err != nil {
 		return FavoriteAlbumsPage{}, fmt.Errorf("count favorite albums: %w", err)
 	}
-	refs, err := readFavoriteAlbumRefs(ctx, tx, userID, page.Size, offset)
+	refs, err := readFavoriteAlbumRefs(ctx, tx, favoriteAlbumRefsSQL+` LIMIT $2 OFFSET $3`, userID, page.Size, offset)
 	if err != nil {
 		return FavoriteAlbumsPage{}, err
 	}
@@ -183,8 +189,8 @@ func (s *Service) VisibleFavoriteAlbumIDs(ctx context.Context, userID string, li
 	return ids, rows.Err()
 }
 
-func readFavoriteAlbumRefs(ctx context.Context, tx *sql.Tx, userID string, size int, offset int64) ([]favoriteAlbumRef, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT group_id::text,created_at,saved_title,saved_artist FROM favorite_albums WHERE user_id=$1::uuid ORDER BY created_at DESC,favorite_albums.group_id ASC LIMIT $2 OFFSET $3`, userID, size, offset)
+func readFavoriteAlbumRefs(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]favoriteAlbumRef, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read favorite album references: %w", err)
 	}

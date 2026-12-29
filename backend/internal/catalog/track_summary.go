@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -37,11 +38,17 @@ type TrackSummary struct {
 	Source            TrackAudioFacts `json:"source"`
 }
 
+// 按 ID 读取曲目的归属、在场判定与音频事实只在这里定义，完整摘要和播放流的轻查询共用。
+const (
+	trackReadSource   = ` FROM track_effective t JOIN media m ON m.id=t.medium_id`
+	trackPresentSQL   = `t.source_status='present'`
+	trackAudioColumns = `t.source_kind, NULLIF(BTRIM(t.codec), '') AS codec, t.bit_depth, t.sample_rate, t.channels, t.bitrate`
+)
+
 // 曲目、去重发行及批量计数保持同一语句快照，每发行只计算一次摘要；不扩大目录列表或详情的可见性。
 var loadTrackSummariesSQL = `WITH selected_tracks AS MATERIALIZED (
- SELECT t.id, t.title, t.artist, t.source_status, dd.duration_seconds,
- t.source_kind, NULLIF(BTRIM(t.codec), '') AS codec, t.bit_depth, t.sample_rate, t.channels, t.bitrate, m.release_id
- FROM track_effective t JOIN media m ON m.id=t.medium_id
+ SELECT t.id, t.title, t.artist, ` + trackPresentSQL + ` AS present, dd.duration_seconds,
+ ` + trackAudioColumns + `, m.release_id` + trackReadSource + `
  LEFT JOIN track_display_durations dd ON dd.track_id=t.id
  WHERE t.id = ANY($1::text[]::uuid[])
 ), summary_release_ids AS MATERIALIZED (
@@ -50,7 +57,7 @@ var loadTrackSummariesSQL = `WITH selected_tracks AS MATERIALIZED (
  SELECT ` + releasesql.BatchSummaryProjection + `, releases.group_id::text
  FROM ` + releasesql.ReleaseSource + ` JOIN summary_release_ids ON summary_release_ids.id=releases.id` + releasesql.BatchSummaryJoins + `
 )
-SELECT t.id::text,t.title,t.artist,t.source_status='present',t.duration_seconds,
+SELECT t.id::text,t.title,t.artist,t.present,t.duration_seconds,
  t.source_kind,t.codec,t.bit_depth,t.sample_rate,t.channels,t.bitrate,
  s.id,s.title,s.album_title,s.group_title,s.edition,s.artist,s.album_artist,s.year,s.source_type,s.media_type,s.album_types,s.medium_count,s.track_count,s.attention_count,
  s.artwork_key,s.artwork_mime,s.artwork_width,s.artwork_height,s.artist_refs,s.album_artist_refs,s.group_id,COALESCE(track_artist_refs.artist_refs,'[]'::jsonb),` + releasesql.TrackArtistTagText + `
@@ -91,10 +98,9 @@ func (s *Store) LoadTrackSummaries(ctx context.Context, trackIDs []string) (map[
 		var refs []byte
 		var tagText *string
 		var duration sql.NullFloat64
-		var codec sql.NullString
-		var depth, rate, channels, bitrate sql.NullInt64
-		targets := []any{&item.TrackID, &item.Title, &item.Artist, &item.Present, &duration,
-			&item.Source.SourceKind, &codec, &depth, &rate, &channels, &bitrate}
+		var audio trackAudioRow
+		targets := []any{&item.TrackID, &item.Title, &item.Artist, &item.Present, &duration}
+		targets = append(targets, audio.targets()...)
 		targets = append(targets, columns.ScanTargets()...)
 		targets = append(targets, &item.GroupID, &refs, &tagText)
 		if err := rows.Scan(targets...); err != nil {
@@ -111,27 +117,64 @@ func (s *Store) LoadTrackSummaries(ctx context.Context, trackIDs []string) (map[
 		if err != nil {
 			return nil, fmt.Errorf("load track summaries: %w", err)
 		}
-		if strings.TrimSpace(item.Source.SourceKind) == "" {
-			return nil, fmt.Errorf("load track summaries: empty source kind")
+		item.Source, err = audio.facts()
+		if err != nil {
+			return nil, fmt.Errorf("load track summaries: %w", err)
 		}
 		if duration.Valid && duration.Float64 > 0 && !math.IsNaN(duration.Float64) && !math.IsInf(duration.Float64, 0) {
 			item.DurationSeconds = &duration.Float64
 		}
-		if codec.Valid {
-			codec.String = strings.TrimSpace(codec.String)
-			codec.Valid = codec.String != ""
-		}
-		item.Source.Codec = releasesql.StringPointerFromNull(codec)
-		item.Source.BitDepth = positiveAudioInt(depth)
-		item.Source.SampleRate = positiveAudioInt(rate)
-		item.Source.Channels = positiveAudioInt(channels)
-		item.Source.Bitrate = positiveAudioInt(bitrate)
 		result[item.TrackID] = item
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("load track summaries: %w", err)
 	}
 	return result, nil
+}
+
+const presentTrackAudioSQL = `SELECT ` + trackPresentSQL + `, ` + trackAudioColumns + trackReadSource + ` WHERE t.id=$1::uuid`
+
+// PresentTrackAudio 只读一首在场曲目的音频事实，供播放流的每个分段请求使用；不存在或文件不在时返回 ErrTrackNotFound。
+func (s *Store) PresentTrackAudio(ctx context.Context, trackID string) (TrackAudioFacts, error) {
+	var present bool
+	var audio trackAudioRow
+	err := s.database.QueryRowContext(ctx, presentTrackAudioSQL, trackID).Scan(append([]any{&present}, audio.targets()...)...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return TrackAudioFacts{}, ErrTrackNotFound
+	}
+	if err != nil {
+		return TrackAudioFacts{}, fmt.Errorf("%w: load track audio: %w", ErrQuery, err)
+	}
+	facts, err := audio.facts()
+	if err != nil {
+		return TrackAudioFacts{}, fmt.Errorf("load track audio: %w", err)
+	}
+	if !present {
+		return TrackAudioFacts{}, ErrTrackNotFound
+	}
+	return facts, nil
+}
+
+// trackAudioRow 按 trackAudioColumns 的次序接收扫描事实。
+type trackAudioRow struct {
+	kind                           string
+	codec                          sql.NullString
+	depth, rate, channels, bitrate sql.NullInt64
+}
+
+func (r *trackAudioRow) targets() []any {
+	return []any{&r.kind, &r.codec, &r.depth, &r.rate, &r.channels, &r.bitrate}
+}
+
+func (r *trackAudioRow) facts() (TrackAudioFacts, error) {
+	if strings.TrimSpace(r.kind) == "" {
+		return TrackAudioFacts{}, errors.New("empty source kind")
+	}
+	r.codec.String = strings.TrimSpace(r.codec.String)
+	r.codec.Valid = r.codec.String != ""
+	return TrackAudioFacts{SourceKind: r.kind, Codec: releasesql.StringPointerFromNull(r.codec),
+		BitDepth: positiveAudioInt(r.depth), SampleRate: positiveAudioInt(r.rate),
+		Channels: positiveAudioInt(r.channels), Bitrate: positiveAudioInt(r.bitrate)}, nil
 }
 
 func positiveAudioInt(value sql.NullInt64) *int {

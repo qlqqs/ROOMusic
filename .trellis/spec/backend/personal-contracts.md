@@ -29,6 +29,9 @@ LookupFavorites(ctx, userID string, trackIDs, groupIDs []string) (FavoriteLookup
 FavoriteQueue(ctx, userID string) (FavoriteQueue, error)
 Playlists(ctx, userID string, page Page) (PlaylistsPage, error)
 Playlist(ctx, userID, playlistID string) (PlaylistDetail, error)
+FavoriteCollection(ctx, userID string) (FavoriteCollection, error)
+AllPlaylists(ctx, userID string) ([]PlaylistDuration, error)
+PlaylistCover(ctx, userID, playlistID string) (string, error)
 PlaylistItems(ctx, userID, playlistID string, page Page) (PlaylistItemsPage, error)
 PlaylistQueue(ctx, userID, playlistID string) (PlaylistQueue, error)
 ContainingTrack(ctx, userID, trackID string) (ContainingTrackResult, error)
@@ -36,6 +39,12 @@ Execute(ctx, userID, idempotencyKey string, command Command) (Result, error)
 ```
 
 `Page={Number,Size int; Revision *int64}`；分页返回 `{page,page_size,total}`。`Command.Kind` 为 `create/rename/delete/add_items/remove_item/restore_item/move_item`；`Result.Status` 与 `Body json.RawMessage` 是首次成功回执，重放原样返回，不重新查当前目录或重新执行业务。HTTP 不向应用传入角色，也不接受用户 ID 字段。
+
+不分页的只读方法供 Subsonic 使用，各在一个只读 REPEATABLE READ 快照内完成，次序与对应的分页列表共用同一条 SQL：
+
+- `FavoriteCollection`：三种收藏的全部条目、浏览投影与评分，目录摘要每批 1,000 条。不可用专辑只有保存的名称与收藏时间，缺失曲目只有安全摘要；艺人投影重建时返回 `ErrArtistCatalogPreparing`，不返回空列表。
+- `AllPlaylists`：全部歌单的状态与总时长，每批 200 个歌单执行一次列表的统计查询，不读封面组摘要。
+- `PlaylistCover`：§3.3 封面规则的前四组里第一个有封面的资源 ID，没有时为空。按 32 项起的倍增窗口读条目，每个窗口新出现的组当即核对封面，找到即停；不算统计。
 
 ### 2.2 迁移与生命周期
 
