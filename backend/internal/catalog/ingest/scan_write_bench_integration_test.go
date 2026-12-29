@@ -68,7 +68,7 @@ func measureScanWriteTrial(t *testing.T, db *sql.DB, root string) scanWriteTrial
 	result.first, result.firstBatches = measureCandidateWrites(t, db, first, root, firstInputs)
 	feedbackExec(t, db, `CREATE TEMP TABLE scan_write_before AS
 		SELECT track_id, release_id, xmin::text AS row_version FROM catalog_field_layers
-		WHERE layer='scan' AND ((track_id IS NULL AND field='album_artist') OR field='track_number')`)
+		WHERE layer='scan' AND ((track_id IS NULL AND field='title') OR field='track_number')`)
 	finishScanWriteFixture(t, db, first, root)
 	postgrestest.AnalyzeSchema(t, t.Context(), db)
 
@@ -184,7 +184,9 @@ func finishScanWriteFixture(t *testing.T, db *sql.DB, scan, root string) {
 func checkScanWriteRescan(t *testing.T, db *sql.DB, scan string) {
 	t.Helper()
 	const tracks = scanWriteAlbums * scanWriteAlbumTracks
-	var releases, present, observations, albumArtists, trackNumbers int
+	// 重扫改了每张的标题和前两轨的曲号，其余曲号的字段行原样保留。
+	const renumbered = scanWriteAlbums * 2
+	var releases, present, observations, titles, trackNumbers int
 	err := db.QueryRowContext(t.Context(), `SELECT
 		(SELECT count(*) FROM releases),
 		(SELECT count(*) FROM tracks WHERE source_status='present'),
@@ -194,15 +196,15 @@ func checkScanWriteRescan(t *testing.T, db *sql.DB, scan string) {
 		count(*) FILTER (WHERE b.track_id IS NOT NULL AND f.xmin::text<>b.row_version)
 	FROM scan_write_before b JOIN catalog_field_layers f
 	ON f.release_id=b.release_id AND f.layer='scan'
-	AND ((b.track_id IS NULL AND f.track_id IS NULL AND f.field='album_artist')
+	AND ((b.track_id IS NULL AND f.track_id IS NULL AND f.field='title')
 		OR (b.track_id=f.track_id AND f.field='track_number'))`, scan).
-		Scan(&releases, &present, &observations, &albumArtists, &trackNumbers)
+		Scan(&releases, &present, &observations, &titles, &trackNumbers)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if releases != scanWriteAlbums || present != tracks || observations != tracks || albumArtists != scanWriteAlbums || trackNumbers != tracks {
-		t.Fatalf("重扫结果不符：发行 %d，在库轨 %d，新专辑观测 %d，改写专辑艺人层 %d，改写曲号层 %d",
-			releases, present, observations, albumArtists, trackNumbers)
+	if releases != scanWriteAlbums || present != tracks || observations != tracks || titles != scanWriteAlbums || trackNumbers != renumbered {
+		t.Fatalf("重扫结果不符：发行 %d，在库轨 %d，新专辑观测 %d，改写标题层 %d，改写曲号层 %d",
+			releases, present, observations, titles, trackNumbers)
 	}
 }
 

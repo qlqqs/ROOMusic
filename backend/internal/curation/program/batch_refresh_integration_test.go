@@ -54,6 +54,21 @@ func (f pendingRefreshFixture) batchRelease(t *testing.T) (string, []string) {
 	return release, ids
 }
 
+// fieldRefreshScope 认出一次字段层刷新的写入语句，返回它的范围；每次刷新恰好执行一条。
+func fieldRefreshScope(t *testing.T, sql string) string {
+	t.Helper()
+	switch {
+	case !strings.Contains(sql, "INSERT INTO catalog_field_layers("):
+		return ""
+	case strings.Contains(sql, "f.release_id=ANY($1"):
+		return "release"
+	case strings.Contains(sql, "f.track_id=$1") && strings.Contains(sql, "f.field='lyrics'"):
+		return "lyrics"
+	}
+	t.Fatalf("认不出字段层刷新的范围：%s", sql)
+	return ""
+}
+
 func requireBatchRefreshCount(t *testing.T, f pendingRefreshFixture, want int, query string, args ...any) {
 	t.Helper()
 	var got int
@@ -96,7 +111,7 @@ func TestPostgreSQLBatchMatchRefresh(t *testing.T) {
 		if strings.Contains(q.SQL, "pg_advisory_xact_lock") && len(q.Args) > 0 && q.Args[0] == 0x43415450 {
 			locks++
 		}
-		if strings.HasPrefix(q.SQL, "DELETE FROM catalog_field_layers WHERE release_id=ANY") {
+		if fieldRefreshScope(t, q.SQL) == "release" {
 			refreshes++
 		}
 	}
@@ -141,7 +156,7 @@ func TestPostgreSQLBatchLyricsRefresh(t *testing.T) {
 	})
 	worker := NewWorker(f.db, f.writer, gate, func(context.Context) (bool, error) { return false, nil }, nil, Options{})
 
-	refreshes, releaseLoads := 0, 0
+	refreshes, lyricsRefreshes, releaseLoads := 0, 0, 0
 	for _, track := range tracks {
 		queries, afterLookup = nil, 0
 		requirePendingRefreshOK(t, worker.processQueueItem(ctx, queueItem{Subject: "lyrics", ReleaseID: release, TargetID: track}))
@@ -156,8 +171,11 @@ func TestPostgreSQLBatchLyricsRefresh(t *testing.T) {
 		// 每首从上游返回到歌词写入的重验也至多读取一次目标曲目证据。
 		writeLoads := 0
 		for i, q := range queries {
-			if strings.HasPrefix(q.SQL, "DELETE FROM catalog_field_layers WHERE release_id=ANY") {
+			switch fieldRefreshScope(t, q.SQL) {
+			case "release":
 				refreshes++
+			case "lyrics":
+				lyricsRefreshes++
 			}
 			if !strings.Contains(q.SQL, "LEFT JOIN track_external_lyrics el ON el.track_id=t.id") {
 				continue
@@ -177,6 +195,9 @@ func TestPostgreSQLBatchLyricsRefresh(t *testing.T) {
 	}
 	if refreshes > 1 || releaseLoads > 1 {
 		t.Errorf("15 首歌词执行整张字段刷新 %d 次、全发行证据读取 %d 次，均至多一次", refreshes, releaseLoads)
+	}
+	if lyricsRefreshes != len(tracks) {
+		t.Errorf("15 首歌词各刷新一次自己的歌词取值，实际共 %d 次", lyricsRefreshes)
 	}
 	requireBatchRefreshCount(t, f, 15, `SELECT count(*) FROM track_external_lyrics
 		WHERE track_id=ANY($1::uuid[]) AND source='lrclib' AND lyrics='合成歌词'`, tracks)

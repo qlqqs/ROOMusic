@@ -17,6 +17,7 @@
   - 唯一键合成一个数组做连接条件。拆成多列比较时，规划器会只按发行编号归并，同一发行的行两两比较。
   - 全部新行都以 `ON CONFLICT DO NOTHING` 参与插入，已有的行不重写。可重复读事务的快照过期时，由唯一索引或锁定旧行报出 `40001`，调用方重试。原有行数加插入行数不等于新行数，且不是快照过期时，返回取值行重复错误。
   - 提醒刷新 `catalog_refresh_attention` 每次照常调用，不看字段层有没有写入。
+  - 验证：`internal/fieldlayers` 的 `TestPostgreSQLFieldLayersDiffMatchesRebuild`（与整删整插逐行对照）、`TestPostgreSQLFieldLayersStaleSnapshotConflicts`（并发时序）、`TestPostgreSQLFieldLayersDiffPlans`（执行计划），以及 `maintenance` 的 `TestPostgreSQLFieldProjectionUpgradeWritesOnlyChanges`（版本升级全库重算只写差异）。
 - 投影读取新的扫描输入时，必须同步更新变化判定。发行快照在 `ingest/persist_projection.go` 的 `readReleaseInputs`，沿用轨列在 `ingest/persist_track.go` 的 `UPDATE … RETURNING`，观察、编号、署名和标签证据在 `ingest/persist_children.go`。字段侧对应 `catalog_layer_values` 及其使用的 `catalog_release_scan_fields`、`catalog_track_scan_fields`；艺人侧对应 `internal/artistgraph/facts.go` 和 `role_credits.go`；搜索侧对应 `internal/searchindex/batch.go` 的两个取值查询。修改 `catalog_refresh_attention` 的跨成员输入还须核对 `internal/projections/scan.go`。以上 Go 路径均相对于 `backend/internal/catalog/`。
 - 沿用曲目的艺名输入取自艺人观察、标题客串和标签证据。艺人投影按这些输入维护 `tracks.artist`，显示值变化时刷新字段并核对该轨搜索。相同观察与证据再次扫描时，保留已恢复的显示艺名、字段行和有效署名行。
 - 核对角色拆分时，本轮重算的发行以本轮生成的主署名事实为准，其他发行使用已存主署名，MusicBrainz 对应仍可独立提供保护。主署名事实写入后再核对本批可拆角色的程序拆分行。同批首次提供或撤下唯一完整主艺名，都在当批生效。
