@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/catalog-rest-contracts.md", "reason": "网页封面接口与缓存头"}
-{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "getCoverArt 分档、缓存与目录"}
-{"file": ".trellis/spec/backend/core0-runtime-contracts.md", "reason": "图片解码名额与后台维护"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码要求"}
-{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "封面组件写法"}
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端代码要求"}

@@ -1,8 +1,0 @@
-{"file": ".trellis/spec/backend/database-migration-guidelines.md", "reason": "新增迁移、回退迁移与迁移号样本"}
-{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "0168 暂存表与索引的说明"}
-{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "内嵌封面暂存去重键 artwork_scope"}
-{"file": ".trellis/spec/backend/core0-runtime-contracts.md", "reason": "全站压缩中间件的 Accept-Encoding 规则"}
-{"file": ".trellis/spec/backend/playback-zone-contracts.md", "reason": "HLS 列表的压缩"}
-{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "getStarred2 与收藏占位"}
-{"file": ".trellis/spec/backend/diagnostics-contracts.md", "reason": "日志环、problem_logs 与管家日志工具"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码要求"}

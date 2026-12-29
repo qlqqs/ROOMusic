@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "前端代码与测试要求"}
-{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "组件写法与记忆化约定"}
-{"file": ".trellis/spec/frontend/state-management.md", "reason": "查询缓存与失效约定"}
-{"file": ".trellis/spec/frontend/playback-and-personal-state.md", "reason": "队列与个人数据同步"}
-{"file": ".trellis/spec/frontend/directory-structure.md", "reason": "路由与懒加载的位置"}

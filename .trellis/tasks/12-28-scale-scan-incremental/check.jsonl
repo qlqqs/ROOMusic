@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "目录签名、跳过与增量收尾的合同"}
-{"file": ".trellis/spec/backend/library-scan-pipeline.md", "reason": "扫描完整性、缺失对账与确认的合同"}
-{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "第 4.2 节稳定确认规则"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "扫描保存路径的语句规则、JIT 与事务"}
-{"file": ".trellis/spec/backend/database-migration-guidelines.md", "reason": "迁移执行器与回退 SQL"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}
-{"file": ".trellis/spec/backend/library-scan-verification.md", "reason": "扫描验证用例的写法"}

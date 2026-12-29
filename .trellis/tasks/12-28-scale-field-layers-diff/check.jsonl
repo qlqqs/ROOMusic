@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/library-scan-projections.md", "reason": "字段层刷新与扫描投影"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "触发器、读取修订号与写入约定"}
-{"file": ".trellis/spec/backend/catalog-summary-contracts.md", "reason": "字段层的读取方"}
-{"file": ".trellis/spec/backend/issue-review-contracts.md", "reason": "提醒依据包含层行"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

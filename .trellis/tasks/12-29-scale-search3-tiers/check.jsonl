@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/search-contracts.md", "reason": "分层取页的成员、等级与同层次序"}
-{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "search3 的参数与三栏"}
-{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "Subsonic 样本与验证要求"}
-{"file": ".trellis/spec/backend/database-verification.md", "reason": "EXPLAIN 与集成测试写法"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端测试要求"}

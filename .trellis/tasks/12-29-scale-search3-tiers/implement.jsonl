@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/search-contracts.md", "reason": "分层取页、探测阈值、规范化标题排序与别名"}
-{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "search3 的参数、三栏与浏览缓存"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "只读快照、jit 与查询写法规则"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码要求"}

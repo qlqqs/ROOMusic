@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/listening-contracts.md", "reason": "播放记录、历史页与最近播放的合同"}
-{"file": ".trellis/spec/backend/database-migration-guidelines.md", "reason": "迁移写法、大库规则、回退用例"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "语句级触发器与转换表写法"}
-{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "getAlbumList2 frequent"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

@@ -1,5 +1,0 @@
-{"file": ".trellis/spec/backend/playback-zone-service-contracts.md", "reason": "播放区命令、锁与摘要读取的合同"}
-{"file": ".trellis/spec/backend/zones-data-contracts.md", "reason": "播放区状态与队列条目的存储合同"}
-{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "savePlayQueue 与 getPlayQueue 的合同"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "读取修订号的域与触发器"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

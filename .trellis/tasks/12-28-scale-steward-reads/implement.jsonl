@@ -1,7 +1,0 @@
-{"file": ".trellis/spec/backend/steward-tool-contracts.md", "reason": "管家分页工具与输出上限"}
-{"file": ".trellis/spec/backend/artist-contracts.md", "reason": "艺人候选列表"}
-{"file": ".trellis/spec/backend/issue-review-contracts.md", "reason": "问题列表"}
-{"file": ".trellis/spec/backend/governance-operation-records.md", "reason": "操作记录列表"}
-{"file": ".trellis/spec/backend/diagnostics-contracts.md", "reason": "诊断页"}
-{"file": ".trellis/spec/backend/insights-contracts.md", "reason": "匿名统计开关"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码要求"}

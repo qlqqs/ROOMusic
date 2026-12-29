@@ -1,4 +1,0 @@
-{"file": ".trellis/spec/backend/core0-runtime-contracts.md", "reason": "HTTP 缓存头、ETag、静态文件与事件流的合同"}
-{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "环境变量与部署说明"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端测试要求"}
-{"file": ".trellis/spec/backend/ci-quality-gates.md", "reason": "合入前门禁"}

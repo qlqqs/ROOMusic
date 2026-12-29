@@ -1,6 +1,0 @@
-{"file": ".trellis/spec/backend/inbox-contracts.md", "reason": "收件箱的项、类别、次序与计数"}
-{"file": ".trellis/spec/backend/claim-contracts.md", "reason": "认领项与待认领集合"}
-{"file": ".trellis/spec/backend/artist-contracts.md", "reason": "艺人候选的种类与键"}
-{"file": ".trellis/spec/backend/steward-tool-contracts.md", "reason": "管家收件箱工具"}
-{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "读取修订号与只读快照"}
-{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}
