@@ -18,18 +18,18 @@ func (s *Service) schedule(ctx context.Context, db *sql.DB) {
 		default:
 		}
 		files, _ := s.listFiles()
-		last := latestDatabaseBackup(files)
+		last, _ := latestDatabaseBackup(files)
 		s.mu.Lock()
 		if s.closing {
 			s.mu.Unlock()
 			return
 		}
-		plan := Plan(PlanInput{Now: s.now(), Location: s.settings.Location, Hour: s.settings.Hour, LastSuccess: last, RetryAt: s.retryAt, Startup: s.startup})
+		plan := Plan(PlanInput{Now: s.now(), Location: s.settings.Location, Hour: s.settings.Hour, LastSuccess: last.CreatedAt, RetryAt: s.retryAt, Startup: s.startup})
 		s.startup = false
 		s.mu.Unlock()
 		delay := plan.Next.Sub(s.now())
 		if plan.Due {
-			_, err := s.runReserved(ctx, db, SourceScheduled, 0, false)
+			_, err := s.runReserved(ctx, db, export{source: SourceScheduled}, false)
 			if !errors.Is(err, ErrBusy) {
 				continue
 			}
