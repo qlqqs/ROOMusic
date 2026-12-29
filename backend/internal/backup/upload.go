@@ -43,12 +43,11 @@ func (s *Service) StartUpload(size int64) (Upload, error) {
 	if s.settings.CreateDirectory && os.MkdirAll(s.settings.Directory, 0700) != nil {
 		return Upload{}, ErrNotWritable
 	}
-	var stat unix.Statfs_t
-	if unix.Statfs(s.settings.Directory, &stat) != nil {
+	enough, err := s.hasSpace(s.settings.Directory, size)
+	if err != nil {
 		return Upload{}, ErrNotWritable
 	}
-	// 向上取整为块数，避免声明大小或磁盘容量乘加时溢出。
-	if uint64((size-1)/int64(stat.Bsize)+1) > stat.Bavail {
+	if !enough {
 		return Upload{}, failure("upload", "insufficient_storage")
 	}
 	id := rand.Text()

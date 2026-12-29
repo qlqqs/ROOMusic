@@ -79,6 +79,7 @@ type RestoreSession struct {
 	username       string
 	used           bool
 	recoverySafety string
+	partialImport  bool // 导入中途失败，目标库里可能留有部分数据。
 }
 
 func (r *RestoreSession) RecoveringBlocked() bool { return r.recoverySafety != "" }
@@ -312,7 +313,7 @@ func (r *RestoreSession) Restore(ctx context.Context) (RestoreResult, error) {
 	r.used = true
 	if r.recoverySafety != "" {
 		at := r.service.now().UTC()
-		result, err := r.rebuild(ctx, r.recoverySafety)
+		result, err := r.rebuildOrEmpty(ctx, r.recoverySafety)
 		if err != nil {
 			return result, err
 		}
@@ -328,11 +329,55 @@ func (r *RestoreSession) Restore(ctx context.Context) (RestoreResult, error) {
 	if err := r.checkConnections(ctx); err != nil {
 		return RestoreResult{}, err
 	}
-	safety, err := r.service.RunNow(ctx, r.db, SourcePreRestore)
+	safety, err := r.safetyBackup(ctx)
 	if err != nil {
 		return RestoreResult{}, &RestoreError{Reason: "safety_backup"}
 	}
-	return r.rebuild(ctx, safety.Name)
+	return r.rebuildOrEmpty(ctx, safety.Name)
+}
+
+// safetyBackup 在改库前导出当前数据库。这次备份失败时恢复不会进行，所以导出前的清理不能删掉正要恢复的文件。
+func (r *RestoreSession) safetyBackup(ctx context.Context) (File, error) {
+	return r.service.runReserved(ctx, r.db, export{
+		source: SourcePreRestore, keep: r.Preview.Name, emptied: r.Preview.CurrentMigrations.Rows == 0,
+	}, true)
+}
+
+// rebuildOrEmpty 供命令行恢复使用：导入失败后没有自动退回，要把目标库清空，
+// 否则应用会在缺少数据、索引或约束的库上启动。网页恢复的退回会再次重建，不需要这一步。
+func (r *RestoreSession) rebuildOrEmpty(ctx context.Context, safety string) (RestoreResult, error) {
+	result, err := r.rebuild(ctx, safety)
+	if r.partialImport {
+		if clearErr := r.emptyDatabase(ctx); clearErr != nil {
+			r.service.logger.Warn("无法清空导入到一半的数据库", "event", "backup.restore.clear_failed")
+		}
+	}
+	return result, err
+}
+
+func (r *RestoreSession) emptyDatabase(ctx context.Context) error {
+	// 用户中断恢复时也要清空。
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+	defer cancel()
+	address, err := restoreURL(r.service.settings.DatabaseURL, "postgres")
+	if err != nil {
+		return err
+	}
+	maintenance, err := postgres.Connect(ctx, address)
+	if err != nil {
+		return err
+	}
+	defer maintenance.Close()
+	// 被中断的并行导入可能还有会话没有退出。
+	if _, err = maintenance.ExecContext(ctx, `DROP DATABASE IF EXISTS `+pgx.Identifier{r.Preview.Database}.Sanitize()+` WITH (FORCE)`); err != nil {
+		return err
+	}
+	return r.createDatabase(ctx, maintenance)
+}
+
+func (r *RestoreSession) createDatabase(ctx context.Context, maintenance *sql.DB) error {
+	_, err := maintenance.ExecContext(ctx, `CREATE DATABASE `+pgx.Identifier{r.Preview.Database}.Sanitize()+` OWNER `+pgx.Identifier{r.username}.Sanitize())
+	return err
 }
 
 func (r *RestoreSession) rebuild(ctx context.Context, safety string) (RestoreResult, error) {
@@ -353,9 +398,7 @@ func (r *RestoreSession) rebuild(ctx context.Context, safety string) (RestoreRes
 		return result, &RestoreError{Reason: "connect"}
 	}
 	defer maintenance.Close()
-	database := pgx.Identifier{r.Preview.Database}.Sanitize()
-	owner := pgx.Identifier{r.username}.Sanitize()
-	if _, err = maintenance.ExecContext(ctx, `DROP DATABASE IF EXISTS `+database); err != nil {
+	if _, err = maintenance.ExecContext(ctx, `DROP DATABASE IF EXISTS `+pgx.Identifier{r.Preview.Database}.Sanitize()); err != nil {
 		// 服务端明确拒绝 DROP 时数据库未改动；连接中断时无法确认结果，需要退回。
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) {
@@ -370,10 +413,11 @@ func (r *RestoreSession) rebuild(ctx context.Context, safety string) (RestoreRes
 		}
 		return fail("rebuild")
 	}
-	if _, err = maintenance.ExecContext(ctx, `CREATE DATABASE `+database+` OWNER `+owner); err != nil {
+	if err = r.createDatabase(ctx, maintenance); err != nil {
 		return fail("rebuild")
 	}
 	if err = r.service.restoreArchive(ctx, r.file); err != nil {
+		r.partialImport = true
 		return fail("restore")
 	}
 	targetURL, err := restoreURL(r.service.settings.DatabaseURL, "")

@@ -202,7 +202,7 @@ func TestPostgreSQLBackupRestoreFailurePreservesSafetyBackup(t *testing.T) {
 	runner := runnerFunc(func(ctx context.Context, c Command) error {
 		if filepath.Base(c.Path) == "pg_restore" {
 			for _, a := range c.Args {
-				if a == "--single-transaction" {
+				if strings.HasPrefix(a, "--jobs=") {
 					return &Error{Reason: "other", ExitCode: 1}
 				}
 			}

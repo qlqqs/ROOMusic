@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -195,13 +197,14 @@ func (s *Service) verify(ctx context.Context, file *os.File, env []string, outpu
 	return s.command(ctx, "verify", "pg_restore", []string{"--list"}, env, file, output)
 }
 
+// restoreArchive 并行导入到目标库。并行的各个进程要各自重开归档，不能从流里读；
+// /proc/self/fd/0 指向已打开的同一个文件，归档在确认后被清理或替换也不影响导入。
+// 导入不在一个事务里，失败时目标库会留下部分数据，由调用方重建。
 func (s *Service) restoreArchive(ctx context.Context, file *os.File) error {
 	address, env, err := connectionArguments(s.settings.DatabaseURL)
 	if err != nil {
 		return err
 	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	return s.command(ctx, "restore", "pg_restore", []string{"--no-owner", "--no-password", "--exit-on-error", "--single-transaction", "--dbname=" + address}, env, file, io.Discard)
+	jobs := min(4, runtime.GOMAXPROCS(0))
+	return s.command(ctx, "restore", "pg_restore", []string{"--no-owner", "--no-password", "--exit-on-error", fmt.Sprintf("--jobs=%d", jobs), "--dbname=" + address, "/proc/self/fd/0"}, env, file, io.Discard)
 }

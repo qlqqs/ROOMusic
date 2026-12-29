@@ -32,6 +32,7 @@ type Service struct {
 	runner                    Runner
 	database                  DatabaseAccess
 	now                       func() time.Time
+	hasSpace                  func(directory string, size int64) (bool, error)
 	onWaiting                 func()
 	mu                        sync.Mutex
 	restoreMu                 sync.Mutex
@@ -60,7 +61,7 @@ func NewService(settings config.Backup, logger *slog.Logger, options ...Option) 
 	}
 	idle := make(chan struct{})
 	close(idle)
-	s := &Service{settings: settings, logger: logger.With("module", "backup"), runner: ExecRunner{}, database: postgresAccess{}, now: time.Now, lifecycle: context.Background(), idle: idle, wake: make(chan struct{}, 1)}
+	s := &Service{settings: settings, logger: logger.With("module", "backup"), runner: ExecRunner{}, database: postgresAccess{}, now: time.Now, hasSpace: directoryHasSpace, lifecycle: context.Background(), idle: idle, wake: make(chan struct{}, 1)}
 	for _, option := range options {
 		option(s)
 	}
@@ -104,8 +105,8 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		files = []File{}
 	}
 	status := Status{Directory: directory}
-	if at := latestDatabaseBackup(files); !at.IsZero() {
-		status.LastSuccessAt = &at
+	if latest, ok := latestDatabaseBackup(files); ok {
+		status.LastSuccessAt = &latest.CreatedAt
 	}
 	s.mu.Lock()
 	if s.running != nil {
@@ -212,11 +213,15 @@ func (s *Service) StartManual(ctx context.Context, db *sql.DB) (Status, bool, er
 	s.mu.Lock()
 	lifecycle := s.lifecycle
 	s.mu.Unlock()
-	go func() { defer s.finish(SourceManual); defer release(); _, _ = s.run(lifecycle, db, SourceManual, 0) }()
+	go func() {
+		defer s.finish(SourceManual)
+		defer release()
+		_, _ = s.run(lifecycle, db, export{source: SourceManual})
+	}()
 	return overview.Status, true, nil
 }
 func (s *Service) RunNow(ctx context.Context, db *sql.DB, source Source) (File, error) {
-	return s.runReserved(ctx, db, source, 0, true)
+	return s.runReserved(ctx, db, export{source: source}, true)
 }
 
 func (s *Service) RedoBackupAvailability() i18n.Text {
@@ -243,10 +248,20 @@ func (s *Service) BackupBeforeRedo(ctx context.Context, db *sql.DB) (string, err
 	return file.Name, err
 }
 func (s *Service) BackupBeforeMigration(ctx context.Context, db *sql.DB, change postgres.MigrationChange) (string, error) {
-	file, err := s.runReserved(ctx, db, SourcePreMigration, change.FromVersion, true)
+	file, err := s.runReserved(ctx, db, export{source: SourcePreMigration, version: change.FromVersion}, true)
 	return file.Name, err
 }
-func (s *Service) runReserved(ctx context.Context, db *sql.DB, source Source, version int64, wait bool) (File, error) {
+
+// export 描述一次导出。
+type export struct {
+	source  Source
+	version int64  // 迁移前备份的原版本，其他来源为 0。
+	keep    string // 导出前清理时不删的文件：正要恢复的那一份。
+	emptied bool   // 库里没有 ROOMusic 的数据，不能按上一份备份估计大小。
+}
+
+func (s *Service) runReserved(ctx context.Context, db *sql.DB, job export, wait bool) (File, error) {
+	source := job.source
 	if !validSource(source) {
 		return File{}, failure("prepare", "invalid_source")
 	}
@@ -262,9 +277,10 @@ func (s *Service) runReserved(ctx context.Context, db *sql.DB, source Source, ve
 		return File{}, err
 	}
 	defer release()
-	return s.run(ctx, db, source, version)
+	return s.run(ctx, db, job)
 }
-func (s *Service) run(ctx context.Context, db *sql.DB, source Source, version int64) (file File, err error) {
+func (s *Service) run(ctx context.Context, db *sql.DB, job export) (file File, err error) {
+	source := job.source
 	started := s.now()
 	s.logger.Info("开始备份", "event", "backup.started", "source", source)
 	defer func() {
@@ -287,6 +303,13 @@ func (s *Service) run(ctx context.Context, db *sql.DB, source Source, version in
 	address, env, err := s.prepare(ctx, serverMajor)
 	if err != nil {
 		return File{}, err
+	}
+	// 磁盘写满时备份不会成功，只在成功后清理就再也腾不出空间。
+	s.retain(job.keep)
+	if !job.emptied {
+		if err = s.checkExportSpace(); err != nil {
+			return File{}, err
+		}
 	}
 	partial, err := os.CreateTemp(s.settings.Directory, fmt.Sprintf(".roomusic-%s-%s-%d.partial.*", started.Format("20060102-150405"), source, os.Getpid()))
 	if err != nil {
@@ -311,7 +334,7 @@ func (s *Service) run(ctx context.Context, db *sql.DB, source Source, version in
 	if os.Chtimes(partial.Name(), now, now) != nil {
 		return File{}, failure("publish", "other")
 	}
-	file, err = s.publish(ctx, partial, source, version)
+	file, err = s.publish(ctx, partial, source, job.version)
 	if err != nil {
 		return File{}, err
 	}

@@ -85,13 +85,47 @@ func (s *Service) listFiles() ([]File, error) {
 	})
 	return files, nil
 }
-func latestDatabaseBackup(files []File) time.Time {
+
+// latestDatabaseBackup 返回最近一份由本库导出的备份；上传的文件可能来自别的库，不算在内。
+func latestDatabaseBackup(files []File) (File, bool) {
 	for _, file := range files {
 		if file.Source != SourceUploaded {
-			return file.CreatedAt
+			return file, true
 		}
 	}
-	return time.Time{}
+	return File{}, false
+}
+
+// directoryHasSpace 判断目录所在文件系统能否再写入 size 字节，size 须为正数。
+func directoryHasSpace(directory string, size int64) (bool, error) {
+	var stat unix.Statfs_t
+	if err := unix.Statfs(directory, &stat); err != nil {
+		return false, err
+	}
+	// 向上取整为块数，避免大小或磁盘容量乘加时溢出。
+	return uint64((size-1)/int64(stat.Bsize)+1) <= stat.Bavail, nil
+}
+
+// checkExportSpace 按最近一份备份估计这次导出的大小，留出半份余量。
+// 与内置数据库同盘时，导出到一半才写满会让数据库也无法写入。
+func (s *Service) checkExportSpace() error {
+	files, err := s.listFiles()
+	if err != nil {
+		return err
+	}
+	latest, ok := latestDatabaseBackup(files)
+	if !ok || latest.SizeBytes == 0 {
+		return nil
+	}
+	enough, err := s.hasSpace(s.settings.Directory, latest.SizeBytes+(latest.SizeBytes+1)/2)
+	if err != nil {
+		return failure("directory", "not_writable")
+	}
+	if !enough {
+		// 与导出中途写满归为同一阶段和原因。
+		return failure("pg_dump", "disk_full")
+	}
+	return nil
 }
 
 func (s *Service) directoryStatus() string {
