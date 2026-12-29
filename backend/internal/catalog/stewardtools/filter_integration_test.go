@@ -162,7 +162,7 @@ func TestPostgreSQLStewardStructuredFilterLegacyOutput(t *testing.T) {
 		tool, args string
 		want       any
 	}{
-		{"list_albums", `{}`, map[string]any{"items": legacyList.Items, "pagination": map[string]int{"page": 1, "page_size": 20, "total": 1}}},
+		{"list_albums", `{}`, map[string]any{"items": legacyList.Items, "pagination": map[string]any{"page": 1, "page_size": 20, "total": 1, "total_relation": "eq", "has_more": false}}},
 		{"search_library", `{"type":"tracks","q":"合成"}`, legacySearch},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {

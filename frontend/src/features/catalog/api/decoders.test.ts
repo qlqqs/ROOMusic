@@ -10,7 +10,7 @@ describe("decodeReleaseGroupPage", () => {
   it("解码空列表与单项列表，总数在 pagination.total", () => {
     const empty = decodeReleaseGroupPage(sampleBody("release-groups/list-empty"));
     expect(empty.items).toEqual([]);
-    expect(empty.pagination).toEqual({ page: 1, page_size: 1, total: 0 });
+    expect(empty.pagination).toEqual({ page: 1, page_size: 1, total: 0, total_relation: "eq", has_more: false });
     const one = decodeReleaseGroupPage(sampleBody("release-groups/list-one"));
     expect(one.pagination.total).toBe(1);
     expect(one.items[0]?.representative.artwork).toBeNull();
@@ -36,6 +36,10 @@ describe("decodeReleaseGroupPage", () => {
 
   it.each([
     ["缺少 pagination", without(page, ["pagination"])],
+    ["缺少 total_relation", without(page, ["pagination", "total_relation"])],
+    ["缺少 has_more", without(page, ["pagination", "has_more"])],
+    ["总数精确却与 has_more 矛盾", withValue(page, ["pagination", "has_more"], true)],
+    ["总数是下界却不是 1,000", withValue(withValue(page, ["pagination", "total_relation"], "gte"), ["pagination", "has_more"], true)],
     ["总数为负", withValue(page, ["pagination", "total"], -1)],
     ["page_size 超过 100", withValue(page, ["pagination", "page_size"], 101)],
     ["page 为 0", withValue(page, ["pagination", "page"], 0)],

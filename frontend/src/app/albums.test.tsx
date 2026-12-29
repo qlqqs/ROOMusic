@@ -67,7 +67,7 @@ describe("专辑列表：浏览", () => {
     expect(await screen.findByRole("status", { name: "" })).toBeTruthy();
     expect(screen.getByText("正在加载专辑…")).toBeTruthy();
     expect(screen.queryByText(/还没有专辑/)).toBeNull();
-    gate.resolve(jsonResponse(200, { items: [], pagination: { page: 1, page_size: 48, total: 0 } }));
+    gate.resolve(jsonResponse(200, { items: [], pagination: { page: 1, page_size: 48, total: 0, total_relation: "eq", has_more: false } }));
     expect(await screen.findByText(/还没有专辑/)).toBeTruthy();
   });
 
@@ -439,6 +439,44 @@ describe("专辑列表：分页与地址", () => {
     expect(history.length).toBe(1);
   });
 
+  /** 筛选命中超过 1,000 张：总数只是下界，实际有 1,060 张，末页是第 23 页。 */
+  const respondCapped = (api: Api) =>
+    api.on("GET", "/api/v1/release-groups", ({ path }) => {
+      const page = Number(new URL(path, "http://localhost").searchParams.get("page"));
+      return jsonResponse(200, { items: page <= 23 ? [albumGroup(page)] : [], pagination: { page, page_size: 48, total: 1000, total_relation: "gte", has_more: page < 23 } });
+    });
+
+  it("筛选命中超过 1,000 张：数量写成下界，按有没有下一页翻页，不受下界推算的 21 页限制", async () => {
+    const { api } = setup();
+    respondCapped(api);
+    const { history } = renderApp({ path: "/albums?q=Album&page=21" });
+    await waitFor(() => expect(titles()).toEqual(["Album 021"]));
+    expect(screen.getByText("找到 1,000+ 张专辑")).toBeTruthy();
+    const nav = () => within(screen.getByRole("navigation", { name: "专辑分页" }));
+    expect(nav().queryByText(/第 \d+ \/ \d+ 页/)).toBeNull();
+    for (const page of ["22", "23"]) {
+      await userEvent.click(nav().getByRole("link", { name: "下一页" }));
+      await waitFor(() => expect(titles()).toEqual([`Album 0${page}`]));
+      expect(nav().getByText(`第 ${page} 页`).parentElement?.getAttribute("aria-current")).toBe("page");
+      expect(Object.fromEntries(searchOf(history))).toEqual({ q: "Album", page });
+    }
+    expect(nav().queryByRole("link", { name: "下一页" })).toBeNull();
+  });
+
+  it("筛选命中超过 1,000 张时越过末页：地址不改，提示此页没有结果，并能回到第一页", async () => {
+    const { api } = setup();
+    respondCapped(api);
+    const { history } = renderApp({ path: "/albums?q=Album&page=99" });
+    expect(await screen.findByText(/此页没有结果/)).toBeTruthy();
+    expect(albumLinks()).toHaveLength(0);
+    expect(screen.queryByText("没有符合条件的专辑")).toBeNull();
+    expect(Object.fromEntries(searchOf(history))).toEqual({ q: "Album", page: "99" });
+    await userEvent.click(screen.getByRole("link", { name: "返回第一页" }));
+    await waitFor(() => expect(titles()).toEqual(["Album 001"]));
+    expect(Object.fromEntries(searchOf(history))).toEqual({ q: "Album" });
+    expect(listRequests(api).map((path) => new URL(path, "http://localhost").searchParams.get("page"))).toEqual(["99", "1"]);
+  });
+
   it("总数缩小到只剩一页：回到第 1 页", async () => {
     setup({ groups: albumGroups(10) });
     const { history } = renderApp({ path: "/albums?page=3" });
@@ -461,7 +499,7 @@ describe("专辑列表：分页与地址", () => {
     const nav = await pagination();
     await waitFor(() => expect(albumLinks()).toHaveLength(48));
     const gate = deferred<Response>();
-    const firstPage = jsonResponse(200, { items: [], pagination: { page: 2, page_size: 48, total: 120 } });
+    const firstPage = jsonResponse(200, { items: [], pagination: { page: 2, page_size: 48, total: 120, total_relation: "eq", has_more: true } });
     api.on("GET", "/api/v1/release-groups?page=2&page_size=48", () => gate.promise);
 
     await userEvent.click(within(nav).getByRole("link", { name: "下一页" }));

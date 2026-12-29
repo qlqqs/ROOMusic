@@ -11,7 +11,8 @@ describe("歌曲列表解码", () => {
   const page = decodeSongPage(sampleBody("tracks/list"));
   it.each([
     ["page_size", { ...page, items: [...page.items, ...page.items] }],
-    ["total", { ...page, pagination: { ...page.pagination, total: 0 } }],
+    ["total", { ...page, pagination: { ...page.pagination, total: 0, has_more: false } }],
+    ["has_more", { ...page, pagination: { ...page.pagination, has_more: !page.pagination.has_more } }],
     ["文件缺失", { ...page, items: page.items.map((item) => ({ ...item, present: false })) }],
   ])("拒绝违反 %s 约束的列表", (message, body) => {
     expect(() => decodeSongPage(body)).toThrow(message);

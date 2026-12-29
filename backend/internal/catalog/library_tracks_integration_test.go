@@ -163,6 +163,7 @@ func TestPostgreSQLLibraryTrackSearch(t *testing.T) {
 	}
 }
 
+// 不带筛选词的总数和播放全部的总数越过 1,000 仍精确；带筛选词的列表只给下界，按多取的一行判断下一页。
 func TestPostgreSQLLibraryTrackExactSearchTotal(t *testing.T) {
 	f := newPlacementFixture(t)
 	release := f.release("Common Edition")
@@ -170,14 +171,25 @@ func TestPostgreSQLLibraryTrackExactSearchTotal(t *testing.T) {
 	f.track(release, "Missing", "missing", 120)
 	publishSearchFixture(t, f)
 
-	for _, q := range []string{"", "Common Edition"} {
-		t.Run("query="+q, func(t *testing.T) {
-			// 同一发行的 1,002 首在场曲目可以越过搜索接口的 1,000 下界。
-			last := requireLibraryTrackPage(t, f, LibraryTrackParams{Query: q, Page: 11, PageSize: 100}, 1002, nil)
-			if len(last) != 2 {
-				t.Errorf("末页有 %d 项，期望 2", len(last))
+	for _, tc := range []struct {
+		query, relation string
+		total           int64
+	}{{"", "eq", 1002}, {"Common Edition", "gte", 1000}} {
+		t.Run("query="+tc.query, func(t *testing.T) {
+			for _, page := range []struct {
+				number, items int
+				more          bool
+			}{{10, 100, true}, {11, 2, false}, {12, 0, false}} {
+				got, err := f.store.ListLibraryTracks(t.Context(), LibraryTrackParams{Query: tc.query, Page: page.number, PageSize: 100})
+				want := SearchPagination{Page: page.number, PageSize: 100, Total: tc.total, TotalRelation: tc.relation, HasMore: page.more}
+				if err != nil || got.SearchPagination != want || got.Items == nil || len(got.Items) != page.items {
+					t.Errorf("第 %d 页分页 %+v、%d 项，期望 %+v、%d 项，错误 %v", page.number, got.SearchPagination, len(got.Items), want, page.items, err)
+				}
 			}
-			requireLibraryTrackPage(t, f, LibraryTrackParams{Query: q, Page: 12, PageSize: 100}, 1002, []string{})
+			queue, err := f.store.LoadLibraryQueue(t.Context(), LibraryQueueParams{Query: tc.query})
+			if err != nil || queue.Total != 1002 || queue.Returned != 1002 || queue.Truncated {
+				t.Errorf("播放全部总数 %d、返回 %d、截断 %v，期望精确的 1,002，错误 %v", queue.Total, queue.Returned, queue.Truncated, err)
+			}
 		})
 	}
 }
