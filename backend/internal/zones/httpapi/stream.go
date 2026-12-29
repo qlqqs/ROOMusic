@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/zones"
 )
 
@@ -119,7 +120,7 @@ func hlsSegmentNumber(file string) (int64, bool) {
 func writeHLSPlaylist(w http.ResponseWriter, r *http.Request, body []byte) {
 	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
 	w.Header().Add("Vary", "Accept-Encoding")
-	if acceptsGzip(r.Header.Values("Accept-Encoding")) {
+	if httpserver.AcceptsGzip(r) {
 		w.Header().Set("Content-Encoding", "gzip")
 		if r.Method == http.MethodHead {
 			return
@@ -135,10 +136,6 @@ func writeHLSPlaylist(w http.ResponseWriter, r *http.Request, body []byte) {
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(body)
 	}
-}
-
-func acceptsGzip(values []string) bool {
-	return strings.Contains(strings.ToLower(strings.Join(values, ",")), "gzip")
 }
 
 type streamRead struct {

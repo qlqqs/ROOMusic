@@ -163,7 +163,7 @@ func newIdentificationFixture(t *testing.T, groups ...string) *identificationFix
 	mock, err := upstreammock.New(upstreammock.Options{})
 	requireCurationOK(t, err)
 	upstream := &identificationUpstream{builtin: mock, groups: groups, pageSize: len(identSongs), status: map[string]int{}}
-	f := newPluginProgramFixture(t, upstream)
+	f := newPluginProgramFixture(t, upstream, WithIndexRefreshGap(0))
 	f.mock = upstream
 	f.addPlugin(t, identFirst, "1.0.0")
 	return f

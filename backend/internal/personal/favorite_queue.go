@@ -55,7 +55,7 @@ func (s *Service) FavoriteQueue(ctx context.Context, userID string) (FavoriteQue
 // 相反方向的时间/UUID排序拆成两个索引范围，避免OR谓词每批重新过滤已遍历的前缀。
 func readFavoriteTrackBatch(ctx context.Context, tx *sql.Tx, userID string, cursor *favoriteTrackRef) ([]favoriteTrackRef, error) {
 	if cursor == nil {
-		return readFavoriteTrackRefs(ctx, tx, `SELECT track_id::text,created_at FROM favorite_tracks WHERE user_id=$1::uuid ORDER BY created_at DESC,favorite_tracks.track_id ASC LIMIT $2`, userID, TrackLimit)
+		return readFavoriteTrackRefs(ctx, tx, favoriteTrackRefsSQL+` LIMIT $2`, userID, TrackLimit)
 	}
 	sameTime, err := readFavoriteTrackRefs(ctx, tx, `SELECT track_id::text,created_at FROM favorite_tracks WHERE user_id=$1::uuid AND created_at=$2 AND track_id>$3::uuid ORDER BY favorite_tracks.track_id ASC LIMIT $4`, userID, cursor.created, cursor.id, TrackLimit)
 	if err != nil || len(sameTime) == TrackLimit {

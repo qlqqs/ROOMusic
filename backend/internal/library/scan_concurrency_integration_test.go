@@ -207,7 +207,7 @@ func TestPostgreSQLScanPipelineCancelDiscardsInflightAndJoinsWorkers(t *testing.
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	stats := &incrementalStats{}
-	cache := &parseCache{service: service, executor: connection, scanID: scanID, rootID: root.ID, mode: ScanModeIncremental, stats: stats}
+	cache := newParseCache(service, connection, scanID, root.ID, StartOptions{Mode: ScanModeIncremental}, stats)
 	pipeline := newScanPipeline(ctx, service, connection, scanID, root, cache, nil, func(err error) { t.Errorf("暂存失败：%v", err) })
 	defer pipeline.pool.Close()
 	// 解析器不接受 context：用受控读取屏障表示正在读取的一个文件，不借助真实磁盘耗时猜测取消时机。

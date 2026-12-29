@@ -52,10 +52,10 @@ jq -e '
     .environment.ROOMUSIC_HTTP_ADDR == "0.0.0.0:38988" and
     .environment.ROOMUSIC_DATABASE_URL == null and
     .environment.ROOMUSIC_DB_PASSWORD_FILE == "/run/secrets/postgres_password" and
-    .environment.ROOMUSIC_PG_SHARED_BUFFERS == "512MB" and
+    .environment.ROOMUSIC_PG_SHARED_BUFFERS == "" and
     .environment.ROOMUSIC_PG_WORK_MEM == "16MB" and
     .environment.ROOMUSIC_PG_MAINTENANCE_WORK_MEM == "256MB" and
-    .environment.ROOMUSIC_PG_MAX_WAL_SIZE == "2GB" and
+    .environment.ROOMUSIC_PG_MAX_WAL_SIZE == "4GB" and
     .shm_size == "268435456" and .stop_grace_period == "1m0s" and
     .read_only and (.security_opt | index("no-new-privileges:true") != null) and
     .cap_drop == ["ALL"] and

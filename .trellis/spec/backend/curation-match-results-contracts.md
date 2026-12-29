@@ -30,6 +30,8 @@
 
 每项含 `release_id,group_id,title,artist,directory,artwork,source,status,checked_at,snapshot_id,file_digest,dismissal`。本地曲表给出 `track_count,disc_count,discs:[{position,track_count}]`，按碟号列出在库曲数。版本信息取本地字段层的 `barcode,catalog_number` 和在库文件标签的 `has_disc_id`。查询经过取工作结论的 `method,mode,fingerprint`，历史结论缺少的字段为 null。声纹状态沿用 `not_reached,unavailable,used`。确认信息和封面形状与冲突列表相同。
 
+两个列表都分两段读：先只取发行、来源、查询时间和忽略操作做筛选、计数与分页，再为当前页读候选、快照页、标题和封面，新增的重列放在第二段。忽略记录用 `joinMatchDismissal` 逐行按发行查找，不直接连接 `activeDismissals`，否则每条结论都会与全部忽略记录比一遍并重算文件摘要。
+
 `GET /api/v1/admin/curation/releases/{id}/match-results` 返回 `results`、`sources` 数组，以及 `recheckable`、`dismissible` 两个布尔值。`dismissible` 表示现在能不能确认整张都不匹配，与忽略入口用同一个判断 `loadOpenMatches`。`sources` 先按识别顺序（0157 起 MusicBrainz 可移动）列出已安装的识别来源，每项含 `id,name,enabled,active,inactive_reason,unresolved`。有该发行结论的已删除插件按来源编号升序追加，`enabled` 和 `active` 均为 false，`inactive_reason` 为 `removed`，名称取结论的 `source_name`（插件搜索快照名称），缺少名称时用来源编号。
 
 `unresolved` 说明来源为什么还没有结论，取 null 或 `{state,source,source_name,reason,failed_at,retry_at}`。来源已匹配、有冲突、已忽略、已停用、正在排队或还没查时为 null；旧结论是未匹配，而最近一次重查出错或在等重试时照样给出。取值定义在 `apicontract.UnresolvedStates()` 和 `UnresolvedReasons()`。

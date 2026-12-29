@@ -95,7 +95,7 @@ export function FullscreenPlayer({ renderCurrentTrackActions, renderQueueActions
 function Backdrop({ track }: { track: PlayerTrack }) {
   const [failedId, setFailedId] = useState<string | null>(null);
   if (track.artworkId === null || failedId === track.artworkId) return null;
-  return <div className={styles.backdrop} aria-hidden="true"><img src={artworkPath(track.artworkId)} alt="" onError={() => setFailedId(track.artworkId)} /></div>;
+  return <div className={styles.backdrop} aria-hidden="true"><img src={artworkPath(track.artworkId, 128)} alt="" onError={() => setFailedId(track.artworkId)} /></div>;
 }
 
 type LayoutProps = {
@@ -225,7 +225,7 @@ function VinylDeck({ track }: { track: PlayerTrack }) {
   const playing = usePlayerSelector((snapshot) => snapshot.status === "playing");
   const active = usePlayerSelector((snapshot) => isPlaybackActive(snapshot.status));
   return <div className={styles.deck} data-playing={playing ? "" : undefined} data-active={active ? "" : undefined}>
-    <div className={styles.disc}><div className={styles.label}><PlayerArtwork track={track} /></div></div>
+    <div className={styles.disc}><div className={styles.label}><PlayerArtwork track={track} size={1024} /></div></div>
     <svg className={styles.arm} viewBox="0 0 100 200" aria-hidden="true">
       <circle cx="75" cy="18" r="13" className={styles.armBase} />
       <polyline points="75,18 62,150 40,178" className={styles.armRod} />

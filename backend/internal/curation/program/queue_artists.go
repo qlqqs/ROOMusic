@@ -3,6 +3,8 @@ package program
 import (
 	"context"
 	"database/sql"
+	"maps"
+	"slices"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/curation"
@@ -13,30 +15,34 @@ func (w *Worker) creditedTargets(ctx context.Context, field string, ids []string
 	if field == "release_id" {
 		query = "WITH " + catalog.CurationReleaseCreditsCTE("SELECT unnest($1::uuid[])") + `SELECT DISTINCT artist_id FROM credits ORDER BY artist_id`
 	}
-	rows, err := w.db.QueryContext(ctx, query, ids)
+	return queueIDs(w.db.QueryContext(ctx, query, ids))
+}
+
+func queueIDs(rows *sql.Rows, err error) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var targets []string
+	var ids []string
 	for rows.Next() {
 		var id string
-		if err = rows.Scan(&id); err != nil {
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		targets = append(targets, id)
+		ids = append(ids, id)
 	}
-	return targets, rows.Err()
+	return ids, rows.Err()
 }
 
-func (w *Worker) refreshLinkPriorities(ctx context.Context, artists []string) error {
+// refreshLinkPriorities 更新艺人署名涉及的发行是否缺艺人对应，返回结果有变化的发行。
+func (w *Worker) refreshLinkPriorities(ctx context.Context, artists []string) ([]string, error) {
 	ids, err := w.creditedTargets(ctx, "artist_id", artists)
 	if err != nil || len(ids) == 0 {
-		return err
+		return nil, err
 	}
 	missing, err := catalog.CurationMissingArtistLinks(ctx, w.db, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var unlinked []string
 	for _, id := range ids {
@@ -44,17 +50,49 @@ func (w *Worker) refreshLinkPriorities(ctx context.Context, artists []string) er
 			unlinked = append(unlinked, id)
 		}
 	}
-	_, err = w.db.ExecContext(ctx, `UPDATE curation_work_states SET queue_artist_unlinked=target_id=ANY(COALESCE($2::uuid[],'{}'))
- WHERE subject='release' AND target_id=ANY($1::uuid[]) AND queue_artist_unlinked IS DISTINCT FROM (target_id=ANY(COALESCE($2::uuid[],'{}')))`, ids, unlinked)
-	return err
+	return queueIDs(w.db.QueryContext(ctx, `UPDATE curation_work_states SET queue_artist_unlinked=target_id=ANY(COALESCE($2::uuid[],'{}'))
+ WHERE subject='release' AND target_id=ANY($1::uuid[]) AND queue_artist_unlinked IS DISTINCT FROM (target_id=ANY(COALESCE($2::uuid[],'{}')))
+ RETURNING target_id`, ids, unlinked))
 }
 
 func (w *Worker) refreshArtistQueue(ctx context.Context, artistID string) error {
 	ids := []string{artistID}
-	if err := w.refreshLinkPriorities(ctx, ids); err != nil {
+	changed, err := w.refreshLinkPriorities(ctx, ids)
+	if err != nil {
 		return err
 	}
+	w.touchCandidates(changed...)
 	return w.refreshArtists(ctx, ids)
+}
+
+func (w *Worker) touchArtists(ids []string) {
+	for _, id := range ids {
+		w.pendingArtists[id] = true
+	}
+}
+
+// refreshPendingArtists 统一刷新攒下的署名艺人。多张发行署名同一艺人时只刷新一次，
+// 在领取会用到这些结果之前调用，领取次序与逐张刷新相同。
+func (w *Worker) refreshPendingArtists(ctx context.Context) error {
+	for page := range slices.Chunk(slices.Sorted(maps.Keys(w.pendingArtists)), pageSize) {
+		if err := w.refreshArtists(ctx, page); err != nil {
+			return err
+		}
+		var changed []string
+		err := retryProjection(ctx, func(ctx context.Context) (err error) {
+			changed, err = w.refreshLinkPriorities(ctx, page)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		w.touchCandidates(page...)
+		w.touchCandidates(changed...)
+		for _, id := range page {
+			delete(w.pendingArtists, id)
+		}
+	}
+	return nil
 }
 
 func (w *Worker) refreshArtists(ctx context.Context, selected []string) error {

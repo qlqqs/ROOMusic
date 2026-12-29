@@ -20,9 +20,12 @@ func addSimilarTrack(idx *Index, id, album, artist, title string, components ...
 func selectSimilarTracks(t *testing.T, idx *Index, start Start, count int, seed uint64) []string {
 	t.Helper()
 	rng := rand.New(rand.NewPCG(seed, 7))
-	got, ok := idx.Select(start, count, rng.Float64)
-	if !ok {
-		t.Fatalf("起点没有可用向量：%+v", start)
+	got, ok, err := idx.Select(t.Context(), withTestIDs(start), count, rng.Float64)
+	if !ok || err != nil {
+		t.Fatalf("起点没有可用向量：%+v，错误 %v", start, err)
+	}
+	for i, id := range got {
+		got[i] = testNames[id]
 	}
 	return got
 }

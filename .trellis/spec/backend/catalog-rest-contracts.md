@@ -21,10 +21,10 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 - `GET /api/v1/release-groups/recently-added`：所有登录成员，固定最近八张，无查询参数，返回 `{items:[组摘要]}`。
 - `GET /api/v1/release-groups/{id}`
 - `GET /api/v1/release-groups/{id}/comparison`：版本对比（M4，所有登录成员），响应与规则见[默认版本与版本对比合同](./default-version-contracts.md)第 6 节。
-- `GET /api/v1/artworks/{resource_id}`：认证后读取受管封面；响应带 `ETag`，支持 `If-None-Match` 的 `304`（见第 3 节）。
+- `GET /api/v1/artworks/{resource_id}?size=64|128|256|512|1024`：认证后读取受管封面，`size` 是缩略图最长边的档位，省略时返回原图；响应带 `ETag`，支持 `If-None-Match` 的 `304`（见第 3 节）。
 - `GET /api/v1/tracks/{id}/lyrics`：认证后读取曲目的内嵌歌词（所有登录成员；非 UUID 400、不存在或非 `present` 404；没有歌词是 200 加 `lyrics: null`）。
   它与发行接口同属 catalog 的只读投影，提取、保存、解析规则与响应形状见[内嵌歌词合同](./lyrics-contracts.md)。
-- `GET /api/v1/tracks?q=<string>&sort=title|added_at_desc|artist&page=<int>&page_size=<int>`：歌曲页（2026-12-17，所有登录成员）。返回 `{items:[TrackSummary], pagination:{page,page_size,total}}`，同一首歌的各版本各占一行，只列 `present` 曲目；`q` 沿用全局搜索的解析与命中规则（含版本说明），有 `q` 且排序为 `title` 时按相关度。`title` 走标题投影索引；`added_at_desc` 取 `COALESCE(t.source_created_at, r.created_at) DESC`（文件建立时间，缺值退回所在发行的 `created_at`），同值按发行与曲序；`artist` 取曲目第一位艺人的归一值，缺投影时退回有效艺人文本，同值再按发行与曲序。这两种排序键跨表，查询拆成两路各取前 offset+limit 行再合并排序取页（2026-12-20，迁移 0193）：加入时间按有无文件建立时间分走 `tracks_present_created_idx` 与 `releases_created_idx`；艺人按有无首位艺人投影分走 `catalog_search_track_artist_order_idx`（归一值前 128 字，C 排序规则下与按全文排序等价）与缺投影曲目的反连接。非法 `q` 400 `invalid_query`，非法排序 400 `invalid_sort`，数据库不可用 503。
+- `GET /api/v1/tracks?q=<string>&sort=title|added_at_desc|artist&page=<int>&page_size=<int>`：歌曲页（2026-12-17，所有登录成员）。返回 `{items:[TrackSummary], pagination}`（分页字段见第 3 节“列表分页”），同一首歌的各版本各占一行，只列 `present` 曲目；`q` 沿用全局搜索的解析与命中规则（含版本说明），有 `q` 且排序为 `title` 时按相关度。没有 `q` 时 `total` 在打开快照之前从[按修订号的缓存](./subsonic-endpoints-contracts.md#411-浏览缓存)取得，写入期间可能滞后；播放队列的 `total` 用来判断截断，仍在快照内现算，带 `q` 时也精确。`title` 走标题投影索引；`added_at_desc` 取 `COALESCE(t.source_created_at, r.created_at) DESC`（文件建立时间，缺值退回所在发行的 `created_at`），同值按发行与曲序；`artist` 取曲目第一位艺人的归一值，缺投影时退回有效艺人文本，同值再按发行与曲序。这两种排序键跨表，无 `q` 时查询拆成两路各取前 offset+limit 行再合并排序取页（2026-12-20，迁移 0193）：加入时间按有无文件建立时间分走 `tracks_present_created_idx` 与 `releases_created_idx`；艺人按有无首位艺人投影分走 `catalog_search_track_artist_order_idx`（归一值前 128 字，C 排序规则下与按全文排序等价）与缺投影曲目的反连接。带 `q` 时的两路见[搜索合同](./search-contracts.md#已实装的查询策略内部细节)。非法 `q` 400 `invalid_query`，非法排序 400 `invalid_sort`，数据库不可用 503。
 - `GET /api/v1/tracks/queue?q&sort&order=list|random&seed=<uuid>`：歌曲页“播放全部 / 随机播放”。筛选与排序同列表；返回 `{order,seed,items,total,returned,limit:10000,truncated}`，`random` 按 `md5(seed:id)` 排序、同种子结果稳定，`list` 的 `seed` 为 `null`。参数校验与艺人队列共用（`parseTrackQueue`）。两条路由注册在 `/tracks/{id}` 之前。10 万曲目规模下各排序首页与第 1000 页的列表查询各不超过 500ms（`TestPostgreSQLLibraryTracksExplain`）。
 - 历史、收藏与歌单消费的批量安全摘要、上限、缺失语义和同快照约定见[目录批量摘要合同](./catalog-summary-contracts.md)。
 - 管理员写接口（M3，合同见[受治理操作合同](./governance-contracts.md)）：`GET|PATCH /api/v1/releases/{id}/corrections`、
@@ -105,11 +105,16 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 
 ### 封面响应与缓存（F3）
 
-- 200 响应：`Content-Type` 为记录的 MIME，`Cache-Control: private, no-cache`，`ETag: "<resource_id>"`。资源 ID 是内容
-  SHA-256 加扩展名，同一个 ID 的字节永不改变，所以它本身就是强校验值。
-- 处理顺序固定：未登录 `401` → `artwork.Lookup` 只查记录并校验存储键（不存在或不安全 `404`）→ `If-None-Match` 命中则 `304`，
-  同一个 `ETag`、没有响应体、**不读文件** → `artwork.Read` 读文件，返回 `200`。所以未登录时即使 `If-None-Match` 匹配也不是 304，
+- 200 响应：`Content-Type` 为所返回图片的 MIME，`Cache-Control: private, no-cache`，`ETag` 不带 `size` 时是 `"<resource_id>"`，
+  带 `size` 时是 `"<resource_id>-<档位>"`。资源 ID 是内容 SHA-256 加扩展名，同一个 ID 的字节永不改变，所以它本身就是强校验值。
+- 处理顺序固定：未登录 `401` → `size` 不是档位本身或重复给出 `400 invalid_size` → `artwork.Lookup` 只查记录并校验存储键（不存在或不安全 `404`）
+  → `If-None-Match` 命中则 `304`，同一个 `ETag`、没有响应体、**不读文件** → 读原图或缩略图，返回 `200`。所以未登录时即使 `If-None-Match` 匹配也不是 304，
   不存在的资源即使带着看似匹配的标签也是 404；删除文件之后，带匹配标签的请求仍是 304，没有标签的请求才发现文件不见了（`404`）。
+- 304 快路径：`artwork.Store` 在进程内有界地记住 `Lookup` 确认过的资源（约 6 万项），标签匹配且记得时不再查库；会话校验照旧。
+  `Discard` 删除封面时删掉对应项，查库期间有删除发生时这次结果不记。
+- 缩略图由 `artwork.Store` 生成并缓存，与 Subsonic 共用（见 [Subsonic 合同](./subsonic-endpoints-contracts.md#43-封面-getcoverart)），原图不大于该档时返回原图。
+  网页经 `Store.Display` 取图：GIF、带透明的 WebP、EXIF 方向不是正向的 JPEG，以及超出解码预算或解码不了的图仍返回原图，
+  因为缩略图不带动画与方向、除 PNG 外不带透明，换成缩略图会与原图看起来不同。
 - `If-None-Match` 按 RFC 9110 的弱比较：忽略 `W/` 前缀，逐个比较逗号分隔的标签，`*` 命中任何存在的资源，无法解析的值视为不命中并按
   正常的 `200` 处理。标签不匹配时返回完整响应。
 - 存储键只接受字母、数字、点、下划线与连字符，非空、不超过 255 字节、不是 `.` 或 `..`（`artwork.safeStorageKey`）：既不会逃出数据目录，
@@ -132,7 +137,9 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 
 - **共同参数与错误码**与 `/releases` 相同，组另有独立的 `sort` 白名单：`page`、`page_size`（默认 1/50，最大 100）、`q`（最多 200 字节）、
   `attention=required`，错误码 `invalid_pagination`、`invalid_query`、`invalid_attention`；详情的非 UUID 为
-  `400 invalid_id`。响应是 `{items:[组摘要], pagination:{page,page_size,total}}`，`total` 是满足条件的组数。
+  `400 invalid_id`。响应是 `{items:[组摘要], pagination}`。
+- **列表分页**：`/releases`、`/release-groups`、`/tracks` 的 `pagination` 都是 `{page,page_size,total,total_relation,has_more}`。不带 `q` 时 `total` 精确、`total_relation=eq`。
+  带 `q` 时最多数到第 1,001 个：不超过 1,000 为精确值与 `eq`，超过为 `total=1000`、`gte`，此时 `total` 是下界，翻页只看 `has_more`（取页多取一行得出）。超过末页返回空 `items`，其余字段照常。
 - **可见性**：成员 Release 的可见条件与 `/releases` 相同（至少一条 `present` 曲目）。组至少有一个可见成员才出现；
   `release_count` 只数可见成员；只有不可见成员的组、不存在的组，详情返回 `404 not_found`。
 - **代表版本**：管理员指定的默认版本（M4）排在最前，但只在它是这个组的可见成员时生效，否则静默失效、回到自动规则；其余是可见成员中年份最早者
@@ -148,6 +155,8 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
   标题浏览下没有人工归组时每组恰好一个版本，
   此时 `/release-groups` 与 `/releases` 的总数、顺序与代表版本逐项对应，`release_count` 为 1，
   `attention_count` 等于该版本的 `attention_count`。
+- **读法**：不带 q、也不带 `attention=required` 时，顺序与 `total` 取自进程内的[浏览缓存](./subsonic-endpoints-contracts.md#411-浏览缓存)，只为页内的组查摘要；目录写入期间最多滞后一个重建周期，
+  缓存之后已不可见的组从页内略去。带 q 或 `attention=required` 的列表按当前目录查询。两条读法的排序键必须相同：`releaseGroupOrder` 与 `browseLibrary` 的 `byWebTitle`、`newest` 一起改。
 - 摘要投影、封面 `LEFT JOIN` 与搜索谓词复用 `/releases` 的同一批 SQL 常量，不逐组查询。
 
 ### 最近新增与扫描新增项（M5 扫描反馈）
@@ -156,10 +165,9 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
   不是组创建时间或代表版本创建时间；先计算窗口 `MIN`，再筛选搜索，命中较新成员不会改写组加入时间。
 - 可见性继续复用 `ReleaseVisiblePredicate`，不额外按 root 是否禁用过滤；默认版本仍只控制代表版本。
   归组、认领、撤销或最早成员不可见可改变加入时间；恢复旧成员采用原创建时间，不当作新加入。
-- 最近新增固定 `added_at DESC, group_id DESC LIMIT 8`，不执行 COUNT；空列表必须是 `[]`，不可见组不返回。
+- 最近新增固定 `added_at DESC, group_id DESC LIMIT 8`，取浏览缓存最新顺序的前八组再补摘要；空列表必须是 `[]`，不可见组不返回。
   任何查询参数（包括 sort/limit/page/page_size/q/attention）均为 `400 invalid_query`；认证先于参数检查。
-  读取失败为 `503 database_unavailable`，不能假装成空列表。索引 `releases(group_id, created_at, id)` 在迁移 0024 建立，
-  不能覆盖跨表可见性与全组时间聚合；性能需以实际 EXPLAIN 为准。
+  读取失败为 `503 database_unavailable`，不能假装成空列表。写入期间的滞后同组列表。
 - `catalog.NewStore(queryer).ListScanAddedAlbums(ctx, scanID, page, pageSize)` 是 library 管理员报告的公开读取入口。
   返回 `ScanAddedAlbumPage{Items,Total}`；页大小 1–100，页码正数，检查 offset 溢出。
   历史来源是 `scan_added_releases`，按 `added_at DESC, release_id DESC` 分页，total 按历史关联计数，不因当前状态过滤或归组去重。

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog"
 	"github.com/qlqq/roomusic/backend/internal/platform/config"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 	"github.com/qlqq/roomusic/backend/internal/similar"
@@ -56,6 +58,7 @@ func openSonicAnalysis(ctx context.Context, settings config.Server, hasDatabase 
 
 type zoneAutoplay struct {
 	service *similar.Service
+	store   *catalog.Store
 }
 
 func (a zoneAutoplay) tracks(ctx context.Context, recent []zones.WeightedTrack, exclude []string, count int) ([]string, error) {
@@ -67,5 +70,13 @@ func (a zoneAutoplay) tracks(ctx context.Context, recent []zones.WeightedTrack, 
 	if errors.Is(err, similar.ErrPending) || errors.Is(err, similar.ErrUnavailable) {
 		return nil, nil
 	}
-	return ids, err
+	if err != nil {
+		return nil, err
+	}
+	// 声音索引在后台刷新，结果里可能有刚移除的曲目，而播放区入队遇到不存在的曲目会整批拒绝。
+	summaries, err := a.store.LoadTrackSummaries(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return !summaries[id].Present }), nil
 }

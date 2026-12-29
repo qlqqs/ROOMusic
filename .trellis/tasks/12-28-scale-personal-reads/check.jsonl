@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/subsonic-endpoints-contracts.md", "reason": "getStarred2、getPlaylists、getCoverArt、stream 的合同"}
+{"file": ".trellis/spec/backend/personal-contracts.md", "reason": "收藏、歌单读取与封面规则的合同"}
+{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "Subsonic 通用约定与测试项"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "只读快照与查询写法"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

@@ -140,9 +140,11 @@ func processArtistBatch(ctx context.Context, conn *sql.Conn, state artistState, 
 	}
 	selection := artistReleaseSelection{}
 	if result.Kind == "release" {
-		selection, err = selectArtistReleaseWork(candidates, workload.Budget, func(id string, remaining artistReleaseBudget) (artistReleaseCost, error) {
-			return estimateArtistReleaseWork(ctx, tx, id, remaining)
-		})
+		estimate, err := loadArtistReleaseEstimates(ctx, tx, candidates, workload.Budget)
+		if err != nil {
+			return result, err
+		}
+		selection, err = selectArtistReleaseWork(candidates, workload.Budget, estimate)
 		if err != nil {
 			return result, err
 		}
@@ -257,24 +259,25 @@ func selectArtistReleaseWork(candidates []artistReleaseCandidate, budget artistR
 	return selected, nil
 }
 
-// 参数化逐发行/逐track索引入口；不依赖尚未生成的effective，也不全库聚合轨数或署名。
-const artistReleaseTrackCountSQL = `SELECT count(*) FROM media m
+// 从候选发行沿逐发行/逐 track 索引入口计数；不依赖尚未生成的 effective，也不全库聚合轨数或署名。
+const artistReleaseTrackCountSQL = `SELECT r.id::text,(SELECT count(*) FROM media m
  CROSS JOIN LATERAL (SELECT t.id FROM tracks t WHERE t.medium_id=m.id OFFSET 0) t
- WHERE m.release_id=$1::uuid`
+ WHERE m.release_id=r.id) FROM unnest($1::uuid[]) AS r(id)`
 
 // 原始展示、可信观察、重复标签证据和四角色credit都计入输入成本。
 // 有意保守地重复计算可能被证据替代的展示串；不在maintenance复制graph的事实选择/归属语义。
-const artistReleaseNameInputsSQL = `WITH scoped_tracks AS MATERIALIZED (
+const artistReleaseNameInputsSQL = `SELECT r.id::text,i.raw FROM unnest($1::uuid[]) WITH ORDINALITY AS r(id,ordinal) CROSS JOIN LATERAL (
+WITH scoped_tracks AS MATERIALIZED (
  SELECT t.id,t.artist FROM media m
  CROSS JOIN LATERAL (SELECT t.id,t.artist FROM tracks t WHERE t.medium_id=m.id OFFSET 0) t
- WHERE m.release_id=$1::uuid
+ WHERE m.release_id=r.id
 ), inputs(raw) AS (
- SELECT artist FROM releases WHERE id=$1::uuid
- UNION ALL SELECT album_artist FROM releases WHERE id=$1::uuid
- UNION ALL SELECT value #>> '{}' FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
- UNION ALL SELECT value #>> '{}' FROM release_corrections WHERE release_id=$1::uuid AND field='album_artist'
- UNION ALL SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE track_id IS NULL AND shown AND layer IN ('model','external') AND release_id=$1::uuid AND field='album_artist'
- UNION ALL SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE track_id IS NULL AND shown AND layer IN ('model','external') AND release_id=$1::uuid AND field='album_artist'
+ SELECT artist FROM releases WHERE id=r.id
+ UNION ALL SELECT album_artist FROM releases WHERE id=r.id
+ UNION ALL SELECT value #>> '{}' FROM release_corrections WHERE release_id=r.id AND field='album_artist'
+ UNION ALL SELECT value #>> '{}' FROM release_corrections WHERE release_id=r.id AND field='album_artist'
+ UNION ALL SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE track_id IS NULL AND shown AND layer IN ('model','external') AND release_id=r.id AND field='album_artist'
+ UNION ALL SELECT value #>> '{}' AS text_value FROM catalog_field_layers WHERE track_id IS NULL AND shown AND layer IN ('model','external') AND release_id=r.id AND field='album_artist'
  UNION ALL SELECT c.text_value FROM scoped_tracks t CROSS JOIN LATERAL (
  SELECT value #>> '{}' AS text_value FROM track_corrections WHERE track_id=t.id AND field='artist' OFFSET 0) c
  UNION ALL SELECT a.text_value FROM scoped_tracks t CROSS JOIN LATERAL (
@@ -286,33 +289,76 @@ const artistReleaseNameInputsSQL = `WITH scoped_tracks AS MATERIALIZED (
  SELECT raw_value FROM artist_tag_evidence WHERE track_id=t.id OFFSET 0) e
  UNION ALL SELECT c.name FROM scoped_tracks t CROSS JOIN LATERAL (
  SELECT name FROM track_credits WHERE track_id=t.id OFFSET 0) c
-) SELECT raw FROM inputs WHERE raw IS NOT NULL AND btrim(raw)<>'' LIMIT $2`
+) SELECT raw FROM inputs WHERE raw IS NOT NULL AND btrim(raw)<>'' LIMIT $2
+) i ORDER BY r.ordinal`
 
-func estimateArtistReleaseWork(ctx context.Context, tx *sql.Tx, releaseID string, budget artistReleaseBudget) (artistReleaseCost, error) {
-	cost := artistReleaseCost{EstimateComplete: true}
-	if err := tx.QueryRowContext(ctx, artistReleaseTrackCountSQL, releaseID).Scan(&cost.Tracks); err != nil {
-		return cost, err
-	}
-	if cost.Tracks > budget.Tracks {
-		// 已足以判定超额，避免为巨大subject预读所有标签；日志明确署名估计未完成。
-		cost.EstimateComplete = false
-		return cost, nil
-	}
-	rows, err := tx.QueryContext(ctx, artistReleaseNameInputsSQL, releaseID, budget.Names+1)
-	if err != nil {
-		return cost, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var raw string
-		if err = rows.Scan(&raw); err != nil {
-			return cost, err
+// loadArtistReleaseEstimates 一次读出候选的轨数和轨数预算内那段前缀的署名成本，返回按剩余预算估算单个发行的函数。
+func loadArtistReleaseEstimates(ctx context.Context, tx *sql.Tx, candidates []artistReleaseCandidate, budget artistReleaseBudget) (func(string, artistReleaseBudget) (artistReleaseCost, error), error) {
+	var stale []string
+	for _, candidate := range candidates {
+		if candidate.Stale {
+			stale = append(stale, candidate.ID)
 		}
-		cost.Names += artistgraph.ArtistInputNameCost(raw)
-		if cost.Names > budget.Names {
+	}
+	tracks := make(map[string]int, len(stale))
+	names := make(map[string][]int, len(stale))
+	estimate := func(id string, remaining artistReleaseBudget) (artistReleaseCost, error) {
+		cost := artistReleaseCost{Tracks: tracks[id], EstimateComplete: true}
+		if cost.Tracks > remaining.Tracks {
+			// 已足以判定超额，没有为巨大 subject 预读标签；日志明确署名估计未完成。
 			cost.EstimateComplete = false
 			return cost, nil
 		}
+		for _, name := range names[id] {
+			cost.Names += name
+			if cost.Names > remaining.Names {
+				cost.EstimateComplete = false
+				break
+			}
+		}
+		return cost, nil
 	}
-	return cost, rows.Err()
+	if len(stale) == 0 {
+		return estimate, nil
+	}
+	rows, err := tx.QueryContext(ctx, artistReleaseTrackCountSQL, stale)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var count int
+		if err := rows.Scan(&id, &count); err != nil {
+			return nil, err
+		}
+		tracks[id] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 选择在第一个轨数超额的发行处停止，之后的署名不会用到。
+	total, within := 0, 0
+	for _, id := range stale {
+		if total += tracks[id]; total > budget.Tracks {
+			break
+		}
+		within++
+	}
+	if within == 0 {
+		return estimate, nil
+	}
+	inputs, err := tx.QueryContext(ctx, artistReleaseNameInputsSQL, stale[:within], budget.Names+1)
+	if err != nil {
+		return nil, err
+	}
+	defer inputs.Close()
+	for inputs.Next() {
+		var id, raw string
+		if err := inputs.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		names[id] = append(names[id], artistgraph.ArtistInputNameCost(raw))
+	}
+	return estimate, inputs.Err()
 }

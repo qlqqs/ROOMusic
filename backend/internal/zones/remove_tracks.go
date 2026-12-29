@@ -60,19 +60,19 @@ func (s *Service) RemoveTrackEntries(ctx context.Context, tx *sql.Tx, trackIDs [
 	for i := range changes {
 		change := &changes[i]
 		state := &change.state
-		before := state.Queue.CurrentEntryID
+		before := *state
 		q, err := store.queueWithoutTracks(ctx, state.ZoneID, state.Queue, removed, s.env())
 		if err != nil {
 			return nil, err
 		}
 		state.Queue = q
-		if q.CurrentEntryID != before {
+		if q.CurrentEntryID != before.Queue.CurrentEntryID {
 			state.PositionSeconds = 0
 			state.PositionSavedAt = s.Now()
 		}
 		state.Revision++
 		state.QueueRevision++
-		if err := store.writeZoneState(ctx, change.userID, *state, state.QueueRevision-1, ""); err != nil {
+		if err := store.writeZoneState(ctx, change.userID, before, *state, ""); err != nil {
 			return nil, err
 		}
 	}
@@ -111,8 +111,8 @@ func (s *Store) queueWithoutTracks(ctx context.Context, zoneID string, q queue.S
 	if err := rows.Err(); err != nil {
 		return q, err
 	}
-	q.History = slices.DeleteFunc(q.History, func(id string) bool { return deleted[id] })
-	q.Bag = slices.DeleteFunc(q.Bag, func(id string) bool { return deleted[id] })
+	q.History = slices.DeleteFunc(slices.Clone(q.History), func(id string) bool { return deleted[id] })
+	q.Bag = slices.DeleteFunc(slices.Clone(q.Bag), func(id string) bool { return deleted[id] })
 	// 其余待删条目已过滤，当前项只按队列命令的规则选择一次后继。
 	if deleted[q.CurrentEntryID] {
 		q = queue.RemoveEntry(q, q.CurrentEntryID, env).State

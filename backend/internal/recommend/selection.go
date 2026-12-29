@@ -3,7 +3,9 @@ package recommend
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strconv"
@@ -14,29 +16,38 @@ import (
 const familiarTarget, freshTarget = 30, 20
 const mixSize = familiarTarget + freshTarget
 
+// 不足这么多首时不成一批。
+const minimumMix = 10
+
+// candidate 是有个人记录的曲目，indexed 为真时 at 是它在声音索引内的下标。
 type candidate struct {
 	similar.TrackIdentity
-	sound                 similar.SoundTrack
+	at                    int32
 	indexed               bool
 	weight, daysSincePlay float64
 	plays                 int
 	blocked               bool
 	lastMix               string
-	center                int
-	similarity            float64
 }
 
+// 少听部分限累计计次不超过 2 且有声音向量的曲目。
+func (t *candidate) fresh() bool { return t.indexed && !t.blocked && t.plays <= 2 }
+
 type selection struct {
-	familiar, fresh []*candidate
+	familiar, fresh []similar.TrackIdentity
 	artists, albums map[string]int
 	titles          map[[2]string]bool
 }
 
-func (s *selection) allowed(t *candidate) bool {
+func newSelection() *selection {
+	return &selection{artists: map[string]int{}, albums: map[string]int{}, titles: map[[2]string]bool{}}
+}
+
+func (s *selection) allowed(t similar.TrackIdentity) bool {
 	return s.artists[t.Artist] < 2 && s.albums[t.Album] < 2 && !s.titles[[2]string{t.Artist, t.Title}]
 }
 
-func (s *selection) take(t *candidate, fresh bool) {
+func (s *selection) take(t similar.TrackIdentity, fresh bool) {
 	s.artists[t.Artist]++
 	s.albums[t.Album]++
 	s.titles[[2]string{t.Artist, t.Title}] = true
@@ -50,7 +61,7 @@ func (s *selection) take(t *candidate, fresh bool) {
 func (s *selection) remaining() int { return mixSize - len(s.familiar) - len(s.fresh) }
 
 type weighted struct {
-	t     *candidate
+	t     similar.TrackIdentity
 	score float64
 }
 
@@ -74,42 +85,40 @@ func draw(pool []weighted, n int, fresh bool, s *selection, rng *rand.Rand) {
 	}
 }
 
-func generate(tracks []*candidate, user, date string, generation int) ([]string, []string) {
+// generate 从个人记录 listed 与声音索引的全部曲目中选出一批推荐。
+func generate(ctx context.Context, idx *similar.Index, listed []*candidate, user, date string, generation int) ([]string, []string, error) {
 	seed := sha256.Sum256([]byte(user + "/" + date + "/" + strconv.Itoa(generation)))
 	rng := rand.New(rand.NewChaCha8(seed))
-	// 固定同权重及同相似度的次序，使随机序列不依赖数据库或 map 的迭代顺序。
-	slices.SortFunc(tracks, func(a, b *candidate) int { return cmp.Compare(a.ID, b.ID) })
-	taste := make([]*candidate, 0)
+	// 固定同权重及同相似度的次序，使随机序列不依赖数据库或 map 的迭代顺序。索引下标也按曲目 ID 升序。
+	slices.SortFunc(listed, func(a, b *candidate) int { return cmp.Compare(a.ID, b.ID) })
+	var liked []*candidate
 	var hasTaste bool
-	for _, t := range tracks {
+	for _, t := range listed {
 		if t.blocked || t.weight <= 0 {
 			continue
 		}
 		hasTaste = true
 		if t.indexed {
-			taste = append(taste, t)
+			liked = append(liked, t)
 		}
 	}
-	centers := cluster(taste)
-	if len(centers) > 0 {
-		for _, t := range tracks {
-			if t.indexed && !t.blocked && t.plays <= 2 {
-				t.center, t.similarity = nearest(t.sound, centers)
-			}
-		}
+	taste, err := tasteSounds(ctx, idx, liked)
+	if err != nil {
+		return nil, nil, err
 	}
-	s := selection{artists: map[string]int{}, albums: map[string]int{}, titles: map[[2]string]bool{}}
-	groups := map[string][]*candidate{}
-	for _, t := range tracks {
+	pools, err := newFreshPools(ctx, idx, listed, cluster(taste), !hasTaste)
+	if err != nil {
+		return nil, nil, err
+	}
+	// 没有个人记录的曲目都在空日期一组。
+	groups := map[string][]*candidate{"": nil}
+	for _, t := range listed {
 		if !t.blocked && t.lastMix != date {
 			groups[t.lastMix] = append(groups[t.lastMix], t)
 		}
 	}
-	dates := make([]string, 0, len(groups))
-	for d := range groups {
-		dates = append(dates, d)
-	}
-	slices.Sort(dates)
+	dates := slices.Sorted(maps.Keys(groups))
+	s := newSelection()
 	// 空日期（未推荐）优先；历史推荐按日期由早到晚补。最后才允许熟悉部分使用近期播放。
 	for _, allowRecent := range []bool{false, true} {
 		for _, d := range dates {
@@ -117,34 +126,32 @@ func generate(tracks []*candidate, user, date string, generation int) ([]string,
 				break
 			}
 			if !hasTaste {
-				drawGenres(groups[d], &s, rng)
+				drawGenres(idx, pools.genreBuckets(d, groups[d], s), s, rng)
 				continue
 			}
-			selectGroup(groups[d], centers, allowRecent, &s, rng)
+			selectGroup(groups[d], pools.ranked(d, groups[d]), pools.centers, allowRecent, s, rng)
 		}
 	}
-	if s.remaining() > mixSize-10 {
-		return nil, nil
+	if s.remaining() > mixSize-minimumMix {
+		return nil, nil, nil
 	}
-	return interleave(s.familiar, s.fresh)
+	ids, fresh := interleave(s.familiar, s.fresh)
+	return ids, fresh, nil
 }
 
-func selectGroup(group []*candidate, centers []center, allowRecent bool, s *selection, rng *rand.Rand) {
+func selectGroup(group []*candidate, fresh []*freshPool, centers []center, allowRecent bool, s *selection, rng *rand.Rand) {
 	familiar := func(n int) {
 		pool := make([]weighted, 0)
 		for _, t := range group {
-			if t.weight > 0 && (allowRecent || t.daysSincePlay >= 14) && s.allowed(t) {
-				pool = append(pool, weighted{t, t.weight * (0.5 + min(t.daysSincePlay, 90)/90)})
+			if t.weight > 0 && (allowRecent || t.daysSincePlay >= 14) && s.allowed(t.TrackIdentity) {
+				pool = append(pool, weighted{t.TrackIdentity, t.weight * (0.5 + min(t.daysSincePlay, 90)/90)})
 			}
 		}
 		draw(pool, n, false, s, rng)
 	}
 	familiar(max(0, familiarTarget-len(s.familiar)))
-	fresh := make([][]weighted, len(centers))
-	for _, t := range group {
-		if len(centers) > 0 && t.indexed && t.plays <= 2 && s.allowed(t) {
-			fresh[t.center] = append(fresh[t.center], weighted{t, t.similarity})
-		}
+	for _, pool := range fresh {
+		pool.measure(s)
 	}
 	fillFresh(fresh, centers, max(0, freshTarget-len(s.fresh)), s, rng)
 	if s.remaining() > 0 {
@@ -153,7 +160,7 @@ func selectGroup(group []*candidate, centers []center, allowRecent bool, s *sele
 	}
 }
 
-func fillFresh(groups [][]weighted, centers []center, n int, s *selection, rng *rand.Rand) {
+func fillFresh(pools []*freshPool, centers []center, n int, s *selection, rng *rand.Rand) {
 	if n <= 0 || len(centers) == 0 {
 		return
 	}
@@ -163,7 +170,7 @@ func fillFresh(groups [][]weighted, centers []center, n int, s *selection, rng *
 		winner := -1
 		best := -1.0
 		for i, c := range centers {
-			if len(groups[i]) <= quotas[i] {
+			if pools[i].size <= quotas[i] {
 				continue
 			}
 			priority := c.weight / float64(quotas[i]+1)
@@ -176,69 +183,61 @@ func fillFresh(groups [][]weighted, centers []center, n int, s *selection, rng *
 		}
 		quotas[winner]++
 	}
-	var reserves []weighted
-	for i, pool := range groups {
-		slices.SortStableFunc(pool, func(a, b weighted) int { return cmp.Compare(b.score, a.score) })
-		eligible := make([]weighted, 0, len(pool))
-		for _, w := range pool {
-			if s.allowed(w.t) {
-				eligible = append(eligible, w)
-			}
-		}
-		size := min(len(eligible), 3*quotas[i])
+	for i, pool := range pools {
 		// 负余弦时平移抽样权重，仍优先接近中心的歌。
-		if size > 0 {
-			top := slices.Clone(eligible[:size])
-			offset := min(0, top[size-1].score)
-			for j := range top {
-				top[j].score -= offset
-			}
-			before := len(s.fresh)
-			draw(top, quotas[i], true, s, rng)
-			n -= len(s.fresh) - before
-		}
-		reserves = append(reserves, eligible...)
+		at := 0
+		top := takeAllowed(3*quotas[i], s, func() (weighted, bool) {
+			at++
+			return pool.at(at - 1)
+		})
+		before := len(s.fresh)
+		drawShifted(top, quotas[i], s, rng)
+		n -= len(s.fresh) - before
 	}
-	if n > 0 && s.remaining() > 0 {
-		slices.SortStableFunc(reserves, func(a, b weighted) int { return cmp.Compare(b.score, a.score) })
-		for len(reserves) > 0 && n > 0 && s.remaining() > 0 {
-			pool := make([]weighted, 0, 3*n)
-			for len(reserves) > 0 && len(pool) < 3*n {
-				w := reserves[0]
-				reserves = reserves[1:]
-				if s.allowed(w.t) {
-					pool = append(pool, w)
-				}
-			}
-			if len(pool) == 0 {
-				break
-			}
-			offset := min(0, pool[len(pool)-1].score)
-			for i := range pool {
-				pool[i].score -= offset
-			}
-			before := len(s.fresh)
-			draw(pool, n, true, s, rng)
-			n -= len(s.fresh) - before
+	if n <= 0 || s.remaining() == 0 {
+		return
+	}
+	next := mergePools(pools)
+	for n > 0 && s.remaining() > 0 {
+		pool := takeAllowed(3*n, s, next)
+		if len(pool) == 0 {
+			break
 		}
+		before := len(s.fresh)
+		drawShifted(pool, n, s, rng)
+		n -= len(s.fresh) - before
 	}
 }
 
-func drawGenres(tracks []*candidate, s *selection, rng *rand.Rand) {
-	buckets := map[string][]*candidate{}
-	for _, t := range tracks {
-		if !t.indexed || t.plays > 2 || !s.allowed(t) {
-			continue
+// takeAllowed 从 next 依次取出仍满足配额的候选，至多 n 首。
+func takeAllowed(n int, s *selection, next func() (weighted, bool)) []weighted {
+	out := make([]weighted, 0, n)
+	for len(out) < n {
+		w, ok := next()
+		if !ok {
+			break
 		}
-		if genre := t.sound.MainGenre(); genre != "" {
-			buckets[genre] = append(buckets[genre], t)
+		if s.allowed(w.t) {
+			out = append(out, w)
 		}
 	}
-	keys := make([]string, 0, len(buckets))
-	for k := range buckets {
-		keys = append(keys, k)
+	return out
+}
+
+// drawShifted 按相似度抽取少听曲目，pool 按相似度降序，最低分为负时整体平移。
+func drawShifted(pool []weighted, n int, s *selection, rng *rand.Rand) {
+	if len(pool) == 0 {
+		return
 	}
-	slices.Sort(keys)
+	offset := min(0, pool[len(pool)-1].score)
+	for i := range pool {
+		pool[i].score -= offset
+	}
+	draw(pool, n, true, s, rng)
+}
+
+func drawGenres(idx *similar.Index, buckets map[string][]int32, s *selection, rng *rand.Rand) {
+	keys := slices.Sorted(maps.Keys(buckets))
 	rng.Shuffle(len(keys), func(i, j int) { keys[i], keys[j] = keys[j], keys[i] })
 	for _, k := range keys {
 		b := buckets[k]
@@ -248,11 +247,11 @@ func drawGenres(tracks []*candidate, s *selection, rng *rand.Rand) {
 		active := keys[:0]
 		for _, k := range keys {
 			b := buckets[k]
-			for len(b) > 0 && !s.allowed(b[0]) {
+			for len(b) > 0 && !s.allowed(idx.Identity(b[0])) {
 				b = b[1:]
 			}
 			if len(b) > 0 && s.remaining() > 0 {
-				s.take(b[0], true)
+				s.take(idx.Identity(b[0]), true)
 				buckets[k] = b[1:]
 				if len(b) > 1 {
 					active = append(active, k)
@@ -263,13 +262,13 @@ func drawGenres(tracks []*candidate, s *selection, rng *rand.Rand) {
 	}
 }
 
-func interleave(familiar, fresh []*candidate) ([]string, []string) {
+func interleave(familiar, fresh []similar.TrackIdentity) ([]string, []string) {
 	freshIDs := make([]string, 0, len(fresh))
 	for _, t := range fresh {
 		freshIDs = append(freshIDs, t.ID)
 	}
-	pools := [2][]*candidate{familiar, fresh}
-	var ordered []*candidate
+	pools := [2][]similar.TrackIdentity{familiar, fresh}
+	var ordered []similar.TrackIdentity
 	prev := ""
 	for len(pools[0])+len(pools[1]) > 0 {
 		prefer := 0
@@ -277,17 +276,18 @@ func interleave(familiar, fresh []*candidate) ([]string, []string) {
 		if len(pools[1])*len(familiar) > len(pools[0])*len(fresh) {
 			prefer = 1
 		}
-		var pick *candidate
+		var pick similar.TrackIdentity
+		picked := false
 		for _, part := range []int{prefer, 1 - prefer} {
 			pool := pools[part]
-			i := slices.IndexFunc(pool, func(t *candidate) bool { return t.Artist != prev })
+			i := slices.IndexFunc(pool, func(t similar.TrackIdentity) bool { return t.Artist != prev })
 			if i >= 0 {
-				pick = pool[i]
+				pick, picked = pool[i], true
 				pools[part] = slices.Delete(pool, i, i+1)
 				break
 			}
 		}
-		if pick == nil {
+		if !picked {
 			// 只剩与末首相同的艺人时，插到此前两侧艺人都不同的位置。
 			part := 0
 			if len(pools[0]) == 0 {

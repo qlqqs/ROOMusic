@@ -21,7 +21,7 @@ func (s *Service) scheduleNextRebuild(userID string, z *zoneRuntime, h *renderHa
 		p := z.persisted
 		p.Revision++
 		if err == nil {
-			err = s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, p) })
+			err = s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, z.persisted, p) })
 		}
 		if err != nil {
 			s.reportAsync("next_rebuild", userID, p.ZoneID, err)

@@ -1,11 +1,13 @@
 // 系统媒体键与“正在播放”信息的绑定：把本机播放区的命令登记成媒体键的处理，把正在出声的曲目、播放状态与位置告诉系统。
 // 何时同步由输出端决定（按渲染流的分段在曲目边界换信息）；这里只负责翻译与位置上报的节流。
+import type { ArtworkSize } from "../../catalog";
 import type { MediaSessionActionName, MediaSessionPort } from "../engine/media-session";
 import type { PlayerTrack } from "../engine/queue";
 import type { PlayerStatus } from "../zones/model";
 
 const POSITION_STATE_INTERVAL_MS = 1_000;
 const SEEK_STEP_SECONDS = 10;
+const ARTWORK_SIZES: readonly ArtworkSize[] = [512, 1024];
 
 const mediaSessionActions: readonly MediaSessionActionName[] = ["play", "pause", "previoustrack", "nexttrack", "stop", "seekto", "seekbackward", "seekforward"];
 
@@ -23,11 +25,11 @@ export type MediaSessionCommands = {
 export class MediaSessionBinding {
   private readonly session: MediaSessionPort | null;
   /** 封面资源 ID 对应的绝对地址（给系统媒体信息用）。 */
-  private readonly artworkUrl: (artworkId: string) => string;
+  private readonly artworkUrl: (artworkId: string, size: ArtworkSize) => string;
   private readonly now: () => number;
   private lastPositionStateAt = Number.NEGATIVE_INFINITY;
 
-  constructor(session: MediaSessionPort | null, artworkUrl: (artworkId: string) => string, now: () => number) {
+  constructor(session: MediaSessionPort | null, artworkUrl: (artworkId: string, size: ArtworkSize) => string, now: () => number) {
     this.session = session;
     this.artworkUrl = artworkUrl;
     this.now = now;
@@ -69,11 +71,12 @@ export class MediaSessionBinding {
     if (track === null) {
       session.setMetadata(null);
     } else {
+      const { artworkId } = track;
       session.setMetadata({
         title: track.title,
         artist: track.artist,
         album: track.albumTitle,
-        artwork: track.artworkId === null ? [] : [{ src: this.artworkUrl(track.artworkId) }],
+        artwork: artworkId === null ? [] : ARTWORK_SIZES.map((size) => ({ src: this.artworkUrl(artworkId, size), sizes: `${size}x${size}` })),
       });
     }
     session.setPositionState(null);

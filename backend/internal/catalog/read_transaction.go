@@ -11,29 +11,6 @@ type ReadTransactionBeginner interface {
 	BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
 }
 
-// ReadRecentlyAddedReleaseGroups 是概览最近新增入口；使用只读快照。
-func ReadRecentlyAddedReleaseGroups(ctx context.Context, database ReadTransactionBeginner) ([]ReleaseGroupSummary, error) {
-	return readWithLocalJITOff(ctx, database, func(tx *sql.Tx) ([]ReleaseGroupSummary, error) {
-		return NewStore(tx).ListRecentlyAddedReleaseGroups(ctx)
-	})
-}
-
-// ReadReleaseGroupsByAddedAt 在同一个只读快照中读取计数与当前页；其它排序仍使用原入口。
-func ReadReleaseGroupsByAddedAt(ctx context.Context, database ReadTransactionBeginner, params ListParams) (ReleaseGroupPage, error) {
-	params.Sort = ReleaseGroupSortAddedAtDesc
-	return readWithLocalJITOff(ctx, database, func(tx *sql.Tx) (ReleaseGroupPage, error) {
-		snapshot := NewStore(tx)
-		if params.Search == "" {
-			return snapshot.listReleaseGroupsLegacy(ctx, params)
-		}
-		state, generation, err := snapshot.searchState(ctx)
-		if err != nil {
-			return ReleaseGroupPage{}, err
-		}
-		return snapshot.listReleaseGroupsSearch(ctx, params, state, generation)
-	})
-}
-
 func readWithLocalJITOff[T any](ctx context.Context, database ReadTransactionBeginner, read func(*sql.Tx) (T, error)) (T, error) {
 	var zero T
 	tx, err := database.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})

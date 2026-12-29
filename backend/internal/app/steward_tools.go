@@ -40,6 +40,7 @@ type stewardToolServices struct {
 	logger          *slog.Logger
 	scans           *library.Service
 	kinds           []operations.Kind
+	records         *operations.Reader
 	zones           *zones.Service
 	history         *listening.Service
 	personalLibrary *personal.Service
@@ -51,11 +52,15 @@ type stewardToolServices struct {
 func (services stewardToolServices) definitions(configuration *stewardConfig, reads *governance.Store) []tool.Definition {
 	var artwork governancetools.ArtworkStore
 	names := stewardPreviewNames{db: services.database}
+	catalogStore := catalog.NewStore(services.database)
 	if configuration != nil {
+		if configuration.catalog != nil {
+			catalogStore = configuration.catalog
+		}
 		artwork = configuration.artwork
 		names.devices, names.backups = configuration.devices, configuration.backups
 	}
-	definitions := catalogtools.StewardTools(catalog.NewStore(services.database), reads)
+	definitions := catalogtools.StewardTools(catalogStore, reads)
 	definitions = append(definitions, governancetools.StewardToolsWithArtwork(services.database, artistResolutionAdapter{}, artwork)...)
 	definitions = append(definitions, operationtools.RevertTools(services.database, services.kinds...)...)
 	definitions = append(definitions, librarytools.StewardTools(services.scans)...)
@@ -65,7 +70,7 @@ func (services stewardToolServices) definitions(configuration *stewardConfig, re
 		definitions = append(definitions, services.configuredTools(configuration)...)
 	}
 	definitions = append(definitions, apitools.Definitions(services.mux, services.logger, catalogtools.NameAdoptionPreview(catalog.NewStore(services.database)), names)...)
-	definitions = append(definitions, operationtools.StewardTools(services.database, services.kinds...)...)
+	definitions = append(definitions, operationtools.StewardTools(services.database, services.records, services.kinds...)...)
 	definitions = append(definitions, zonestools.StewardTools(services.zones, catalog.NewStore(services.database))...)
 	definitions = append(definitions, listeningtools.StewardTools(services.history)...)
 	definitions = append(definitions, personaltools.StewardTools(services.personalLibrary)...)

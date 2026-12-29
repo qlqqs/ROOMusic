@@ -35,7 +35,7 @@ type operationItem struct {
 }
 
 // StewardTools 提供管理员操作记录查询，使用与 HTTP 相同的操作类型展示器，不返回操作者或内部状态。
-func StewardTools(database operations.Queryer, kinds ...operations.Kind) []tool.Definition {
+func StewardTools(database operations.Queryer, records *operations.Reader, kinds ...operations.Kind) []tool.Definition {
 	registered := make(map[string]operations.Kind, len(kinds))
 	for _, kind := range kinds {
 		registered[kind.Type()] = kind
@@ -71,7 +71,7 @@ func StewardTools(database operations.Queryer, kinds ...operations.Kind) []tool.
 					params.Sources = append(params.Sources, target.ID)
 				}
 			}
-			listed, err := operations.List(ctx, database, params)
+			listed, err := records.List(ctx, params)
 			if err != nil {
 				return nil, err
 			}

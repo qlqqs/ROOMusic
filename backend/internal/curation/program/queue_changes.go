@@ -10,12 +10,13 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/curation"
 )
 
-// 扫描记账保存了曲目改挂时的新旧发行；修正成员来自已提交的范围。
+// 扫描记账保存了曲目改挂时的新旧发行；修正成员来自已提交的范围，用户与管家的写入来自操作和忽略记录的目标。
 func (w *Worker) refreshChangedReleases(ctx context.Context, from, to sql.NullTime, corrected []string) error {
 	opts, err := w.projectionOptions(ctx)
 	if err != nil {
 		return err
 	}
+	w.requeueCandidates()
 	var after string
 	for {
 		if err := w.ready(ctx); err != nil {
@@ -53,9 +54,13 @@ func (w *Worker) refreshChangedReleases(ctx context.Context, from, to sql.NullTi
 			}
 		}
 		rows.Close()
-		if err := rows.Err(); err != nil || len(ids) == 0 {
+		if err := rows.Err(); err != nil {
 			return err
 		}
+		if len(ids) == 0 {
+			return w.refreshPendingArtists(ctx)
+		}
+		w.touchCandidates(ids...)
 		err = w.refreshChangedPage(ctx, ids, page, removed, opts)
 		if retrySnapshot(err) {
 			continue
@@ -100,28 +105,35 @@ func (w *Worker) refreshChangedPage(ctx context.Context, ids []string, page []ca
 	if err := w.writer.RefreshLocalAlbumGroups(ctx, ids); err != nil {
 		return err
 	}
-	rows, err := w.db.QueryContext(ctx, "WITH "+catalog.CurationReleaseCreditsCTE("SELECT unnest($1::uuid[])")+`
- SELECT artist_id FROM credits UNION SELECT target_id FROM curation_work_states WHERE subject='artist_media' AND queue_release_id=ANY($1::uuid[])`, ids)
-	if err != nil {
-		return err
+	artists, err := queueIDs(w.db.QueryContext(ctx, "WITH "+catalog.CurationReleaseCreditsCTE("SELECT unnest($1::uuid[])")+`
+ SELECT artist_id FROM credits UNION SELECT target_id FROM curation_work_states WHERE subject='artist_media' AND queue_release_id=ANY($1::uuid[])`, ids))
+	w.touchArtists(artists)
+	return err
+}
+
+// addedSuppressions 列出还没投影过的忽略记录。条数与新增对不上时 mismatch 写明原因，只能整轮投影：
+// 少了是有记录被删除，多了是有记录的时间早于回看范围（提交太晚，或撤销认领时按原时间写回）。
+func addedSuppressions(window curation.SuppressionWindow, previousTotal int64, projected map[string]bool) (added []string, mismatch string) {
+	added = unprojected(window.IDs, projected)
+	switch expected := previousTotal + int64(len(added)); {
+	case window.Total < expected:
+		mismatch = "suppression_removed"
+	case window.Total > expected:
+		mismatch = "suppression_unseen"
 	}
-	var artists []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		artists = append(artists, id)
+	return added, mismatch
+}
+
+func unprojected(ids []string, projected map[string]bool) []string {
+	return slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return projected[id] })
+}
+
+func idSet(ids []string) map[string]bool {
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil || len(artists) == 0 {
-		return err
-	}
-	if err := w.refreshArtists(ctx, artists); err != nil {
-		return err
-	}
-	return w.refreshLinkPriorities(ctx, artists)
+	return set
 }
 
 func (w *Worker) trackReleaseStability(page []catalog.CurationCursor) {
@@ -140,22 +152,10 @@ func (w *Worker) confirmedReleases(ctx context.Context) ([]string, error) {
 	if len(w.unstableReleases) == 0 || now.Before(w.nextStabilityCheck) {
 		return nil, nil
 	}
-	rows, err := w.db.QueryContext(ctx, `SELECT waiting.id FROM unnest($1::uuid[]) waiting(id)
+	ids, err := queueIDs(w.db.QueryContext(ctx, `SELECT waiting.id FROM unnest($1::uuid[]) waiting(id)
  WHERE EXISTS (SELECT FROM curation_stable_releases s WHERE s.id=waiting.id)
- OR NOT EXISTS (SELECT FROM curation_eligible_releases e WHERE e.id=waiting.id)`, slices.Collect(maps.Keys(w.unstableReleases)))
+ OR NOT EXISTS (SELECT FROM curation_eligible_releases e WHERE e.id=waiting.id)`, slices.Collect(maps.Keys(w.unstableReleases))))
 	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	w.nextStabilityCheck = now.Add(w.opts.PollInterval)

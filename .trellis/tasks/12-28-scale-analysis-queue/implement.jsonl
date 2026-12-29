@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/audio-analysis-contracts.md", "reason": "分析调度、候选、重试、进度缓存的合同"}
+{"file": ".trellis/spec/backend/database-migration-guidelines.md", "reason": "迁移写法、大库规则、回退用例"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "触发器、读取修订号与事务规则"}
+{"file": ".trellis/spec/backend/release-merge-contracts.md", "reason": "合并比较读取显示时长的口径"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码要求"}

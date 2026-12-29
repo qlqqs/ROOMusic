@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -63,6 +64,35 @@ func TestConnectionArgumentsUnixSocket(t *testing.T) {
 		t.Fatal("没有主机名的 URL 应拒绝相对套接字路径")
 	}
 }
+
+func TestRestoreArchiveArguments(t *testing.T) {
+	previous := runtime.GOMAXPROCS(0)
+	t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+	file, err := os.Create(filepath.Join(t.TempDir(), "archive.dump"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	for processors, jobs := range map[int]string{1: "--jobs=1", 3: "--jobs=3", 4: "--jobs=4", 8: "--jobs=4"} {
+		runtime.GOMAXPROCS(processors)
+		var got Command
+		s := NewService(testSettings(t.TempDir()), nil, WithRunner(runnerFunc(func(_ context.Context, c Command) error {
+			got = c
+			return nil
+		})))
+		if err := s.restoreArchive(context.Background(), file); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"--no-owner", "--no-password", "--exit-on-error", jobs, "--dbname=postgres://test@localhost/test?sslmode=disable", "/proc/self/fd/0"}
+		if !slices.Equal(got.Args, want) {
+			t.Errorf("GOMAXPROCS=%d 的参数 %q，期望 %q", processors, got.Args, want)
+		}
+		if got.Stdin != io.Reader(file) {
+			t.Error("标准输入必须就是确认时打开的文件，否则子进程拿到的是管道")
+		}
+	}
+}
+
 func TestServiceFailureLogsNeverContainToolOutputOrCredentials(t *testing.T) {
 	var logs strings.Builder
 	secret := "password authentication failed: secret-pg-error"

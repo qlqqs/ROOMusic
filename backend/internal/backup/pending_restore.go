@@ -229,7 +229,7 @@ func (s *Service) RunPendingRestore(ctx context.Context) error {
 	if err != nil {
 		return s.finishRestore(st, "failed", restoreFailureReason(err))
 	}
-	safety, err := s.RunNow(ctx, r.db, SourcePreRestore)
+	safety, err := r.safetyBackup(ctx)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

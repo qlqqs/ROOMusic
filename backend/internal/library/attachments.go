@@ -27,6 +27,7 @@ type attachmentFile struct {
 }
 
 type attachmentDirectory struct {
+	path  string
 	files []attachmentFile
 	err   error
 }
@@ -35,9 +36,9 @@ func listAttachments(root registeredRoot, dir string) attachmentDirectory {
 	var files []attachmentFile
 	dirs := []string{dir}
 	for i := 0; i < len(dirs); i++ {
-		entries, err := os.ReadDir(filepath.Join(root.Path, dirs[i]))
+		entries, err := root.readDirectory(filepath.Join(root.Path, dirs[i]))
 		if err != nil {
-			return attachmentDirectory{err: err}
+			return attachmentDirectory{path: dir, err: err}
 		}
 		for _, entry := range entries {
 			name := entry.Name()
@@ -54,14 +55,14 @@ func listAttachments(root registeredRoot, dir string) attachmentDirectory {
 			if isAttachmentExtension(strings.ToLower(filepath.Ext(name))) {
 				info, err := entry.Info()
 				if err != nil {
-					return attachmentDirectory{err: err}
+					return attachmentDirectory{path: dir, err: err}
 				}
 				files = append(files, attachmentFile{relative, info})
 			}
 		}
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].path < files[j].path })
-	return attachmentDirectory{files: files}
+	return attachmentDirectory{path: dir, files: files}
 }
 
 func isAttachmentExtension(ext string) bool {
@@ -72,19 +73,12 @@ func isAttachmentExtension(ext string) bool {
 	return false
 }
 
-func candidateAttachments(root registeredRoot, c ingest.OrganizedCandidate, cache map[string]attachmentDirectory) attachmentDirectory {
+func candidateAttachments(root registeredRoot, c ingest.OrganizedCandidate) attachmentDirectory {
 	dir := c.Anchor.Scope
 	if dir == "" && c.Anchor.Kind != ingest.CandidateMultiDisc && c.OriginalKind != ingest.CandidateMultiDisc {
 		return attachmentDirectory{}
 	}
-	if d, ok := cache[dir]; ok {
-		return d
-	}
-	d := listAttachments(root, dir)
-	if cache != nil {
-		cache[dir] = d
-	}
-	return d
+	return root.listAttachments(dir)
 }
 
 func (d attachmentDirectory) read(root registeredRoot) ([]ingest.Attachment, error) {

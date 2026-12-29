@@ -116,8 +116,8 @@ M5 新增全根预计数、逐根加权进度与事务内变更记账；候选/�
 
 ### 保住登记
 
-- `catalog/ingest/held_sources.go` 拥有 `HoldSource(ctx, db, scanID, rootID, kind, relativePath)`、`TouchHeldSources(ctx, db, scanID, rootID) (int64,error)`、`RootHasPresentTracks(ctx, db, rootID) (bool,error)`。
+- `catalog/ingest/held_sources.go` 拥有 `HoldSource(ctx, db, scanID, rootID, kind, relativePath)`、`TouchHeldSources(ctx, db, scanID, rootID) (mediumIDs []string,error)`、`RootHasPresentTracks(ctx, db, rootID) (bool,error)`。
 - `scan_held_sources` 以 scan/root/kind/path 唯一登记失败范围：`file` 使用现有入库的 `ingest.NormalizedPath` 规范后精确匹配 `tracks.relative_path`（不做 Unicode 或大小写合并）；`directory` 用 `left(t.relative_path,length(h.relative_path)+1)=h.relative_path||'/'` 匹配子树（含 CUE 虚拟路径）；`cue_sheet` 精确匹配 `tracks.cue_sheet_path`。三类共用 SQL 谓词，同时用于 `vanishedTracksCTE` 排除与 touch，保住曲目不被其它同指纹文件抢走 UUID。保住 `cue_sheet` 时，库里已有这张 sheet 的分轨，其父音频一并按 `file` 保住、不再暂存，避免同一音频又成一首整轨；没有分轨时父音频照常按一首歌入库。
-- 候选保存之后、暂存清理之前且未取消时，touch 只把命中的 present 曲目的 `observed_at` 更新为 NOW()，不改事实、状态、指纹或搜索投影，不恢复原本 missing 的曲目；观察时间不算报告更新。来源读取失败不缓存，下轮自然重读。
+- 候选保存之后、暂存清理之前且未取消时，touch 只把命中的 present 曲目的 `observed_at` 更新为 NOW()，不改事实、状态、指纹或搜索投影，不恢复原本 missing 的曲目；观察时间不算报告更新。返回命中曲目的碟，读不了的子树可能在本轮读过的目录之外，稳定确认据此把它们的发行算进来。来源读取失败不缓存，下轮自然重读。
 - Hold 写失败为 `staging_write_failure`；touch 失败为 `catalog_write_failure`，root 不完整。`ClearStagedObservations` 与 `ClearScansStaging` 同时清理 observation 和 held；取消与恢复继续沿用原协调合同。
 - 迁移 `0034_scan_file_filter.sql` / `.down.sql`：增加 `library_root_exclusions`、`scan_held_sources`、可空 `scan_runs.skipped_files` 和操作类型；历史不回填。下行先删除新操作类型的记录，再收回约束并删除两表一列。

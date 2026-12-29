@@ -530,7 +530,6 @@ var apiEnums = map[string]enumEntry{
 			enumAssigned{pkg: "catalog", field: "Field", typ: "SearchMatch"},
 			enumAssigned{pkg: "catalog", field: "Field", receiver: `^match$`},
 		},
-		covered: map[string]string{"catalog/internal/searchindex.loadValues: field": "从索引行读回的字段名，由 appendValue 的第 2 个参数补上"},
 	},
 
 	// ---- 系统 ----
@@ -674,17 +673,17 @@ var apiEnums = map[string]enumEntry{
 	"inbox_done_category": {
 		sources: []enumSource{
 			enumSQL{pkg: "curation", function: "InboxHandledSQL", alias: "category"},
-			enumSQL{pkg: "inbox", function: "indexCTE", alias: "category"},
+			enumSQL{pkg: "inbox", function: "releaseCTE", alias: "category"},
 		},
 	},
 	"inbox_source_state": {
 		sources: []enumSource{
 			enumSQL{pkg: "curation", function: "InboxOpenSourcesSQL", alias: "state"},
-			enumSQL{pkg: "inbox", function: "indexCTE", alias: "state"},
+			enumSQL{pkg: "inbox", function: "releaseCTE", alias: "state"},
 		},
 	},
-	"inbox_artwork_state": {sources: []enumSource{enumSQL{pkg: "inbox", function: "indexCTE", alias: "artwork"}}},
-	// 种类写在 indexCTE 各段 UNION ALL 的第 3 列，每段的字面量都写了 AS kind（列名由 queue(…) 的列表给出，别名只供这里收集）。
+	"inbox_artwork_state": {sources: []enumSource{enumSQL{pkg: "inbox", function: "releaseCTE", alias: "artwork"}}},
+	// 种类写在 indexCTE 各段 UNION ALL 的第 2 列，每段的字面量都写了 AS kind（列名由第一段给出，别名只供这里收集）。
 	"inbox_item_kind": {sources: []enumSource{enumSQL{pkg: "inbox", function: "indexCTE", alias: "kind"}}},
 
 	// ---- 管家方案与报告（模型按工具合同填写，后端按合同校验）----

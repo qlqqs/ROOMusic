@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"golang.org/x/sync/singleflight"
-
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
@@ -21,7 +19,6 @@ type Handlers struct {
 	indexVersions     indexVersions
 	nowPlaying        nowPlayingStore
 	browse            Browse
-	artworkFlights    singleflight.Group
 	binaryEndpoints   map[string]func(http.ResponseWriter, *http.Request) error
 	service           *auth.Service
 	guard             *identity.Guard

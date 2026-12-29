@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // progressQueryCounter 记录全库分析进度聚合实际执行的次数。
@@ -22,7 +23,7 @@ func (c *progressQueryCounter) QueryRowContext(ctx context.Context, query string
 	return c.Queryer.QueryRowContext(ctx, query, args...)
 }
 
-// L8：进度缓存进程内共享。并发读取只聚合一次；30 秒内复用旧计数；过期或参数变化后重查。
+// L8：进度缓存进程内共享。并发读取只聚合一次；2 分钟内复用旧计数；过期或参数变化后重查。
 func TestPostgreSQLAnalysisProgressCacheSharesOneAggregate(t *testing.T) {
 	f := newPlacementFixture(t)
 	release := f.release("进度专辑")
@@ -65,13 +66,17 @@ func TestPostgreSQLAnalysisProgressCacheSharesOneAggregate(t *testing.T) {
 		}
 	}
 
-	// 30 秒内新增曲目仍复用上次计数，不再聚合。
+	// 2 分钟内新增曲目仍复用上次计数，不再聚合。
 	eligible(f.track(release, "第二首", "present", 120))
 	if got := load(false); got.Total != 1 || counter.aggregates.Load() != 1 {
 		t.Fatalf("缓存期内读到 %+v，聚合 %d 次，期望复用总数 1", got, counter.aggregates.Load())
 	}
-	// 过期后重查（把上次查询时间拨回一个有效期，不实际等待）。
-	cache.at = cache.at.Add(-analysisProgressTTL)
+	// 把上次查询时间往回拨，不实际等待：将近两分钟时仍复用，满两分钟后重查。
+	cache.at = cache.at.Add(-110 * time.Second)
+	if got := load(false); got.Total != 1 || counter.aggregates.Load() != 1 {
+		t.Fatalf("将近两分钟时读到 %+v，聚合 %d 次，期望仍复用总数 1", got, counter.aggregates.Load())
+	}
+	cache.at = cache.at.Add(-10 * time.Second)
 	if got := load(false); got.Total != 2 || counter.aggregates.Load() != 2 {
 		t.Fatalf("过期后读到 %+v，聚合 %d 次，期望重查得到总数 2", got, counter.aggregates.Load())
 	}

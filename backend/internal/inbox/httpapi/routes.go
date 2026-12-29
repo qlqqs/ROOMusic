@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"database/sql"
 	"log/slog"
 	"net/http"
 
@@ -11,8 +10,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
 
-func Register(mux *http.ServeMux, guard *identity.Guard, db *sql.DB, rule int16, logger *slog.Logger) {
-	reader := inbox.Reader{DB: db, Rule: rule}
+func Register(mux *http.ServeMux, guard *identity.Guard, reader *inbox.Reader, logger *slog.Logger) {
 	mux.HandleFunc("GET /api/v1/admin/inbox", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := guard.RequireAdmin(w, r); !ok {
 			return

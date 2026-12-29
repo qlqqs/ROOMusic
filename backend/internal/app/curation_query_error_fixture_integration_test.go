@@ -187,7 +187,7 @@ func newLookupFixture(t *testing.T, plugins ...string) *lookupFixture {
 		if !answers.serve(w, r) {
 			catalog.ServeHTTP(w, r)
 		}
-	}), WithCurationSources(sources.Options{Limiter: sources.NewLimiter(0, nil, nil)}, coverartarchive.Options{}, sources.Options{}))
+	}), WithIndexRefreshGap(0), WithCurationSources(sources.Options{Limiter: sources.NewLimiter(0, nil, nil)}, coverartarchive.Options{}, sources.Options{}))
 	f.mock = catalog
 	// 数据库的时间只到微秒。时钟带着更细的零头停在到期那一刻，工作者会认为还差一点而反复空转。
 	f.clock.now.Store(time.Now().Add(time.Second).Truncate(time.Microsecond).UnixNano())
@@ -322,7 +322,7 @@ func (f *lookupFixture) sourceQueue(t *testing.T) map[string]string {
 	return states
 }
 
-// progress 直接读曲库页的统计，不经过接口的 5 秒缓存。
+// progress 直接读曲库页的统计，不经过接口的缓存。
 func (f *lookupFixture) progress(t *testing.T) curation.ReleaseProgress {
 	t.Helper()
 	progress, err := curation.NewWriter(f.database, f.dataDirectory, nil).Progress(t.Context(), program.MatchRuleVersion, nil)

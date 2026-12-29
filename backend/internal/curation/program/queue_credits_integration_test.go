@@ -105,7 +105,7 @@ func TestPostgreSQLQueueCreditedTargetsParityAndExplain(t *testing.T) {
 
 	_, err = curation.LoadProgramProjectionChanges(traced, db)
 	requirePendingRefreshOK(t, err)
-	_, err = w.queueCandidateIDs(traced, "release")
+	_, err = w.queryCandidates(traced, "release", nil)
 	requirePendingRefreshOK(t, err)
 
 	if len(calls) != 6 {

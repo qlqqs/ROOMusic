@@ -23,11 +23,16 @@ type ArtistGovernanceHandlers struct {
 	commands *governance.ArtistGovernance
 }
 
-func NewArtistGovernance(database *sql.DB, guard *identity.Guard, logger *slog.Logger, resolution governance.ArtistResolutionRefresher) *ArtistGovernanceHandlers {
+// NewArtistGovernance 返回艺人治理 handler；候选列表经 WithGovernance 传入的 Store 读取，没有传入时自建。
+func NewArtistGovernance(database *sql.DB, guard *identity.Guard, logger *slog.Logger, resolution governance.ArtistResolutionRefresher, options ...Option) *ArtistGovernanceHandlers {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &ArtistGovernanceHandlers{base: &Handlers{database: database, guard: guard, logger: logger}, commands: governance.NewArtistGovernance(resolution)}
+	base := &Handlers{database: database, guard: guard, governance: governance.NewStore(database), logger: logger}
+	for _, option := range options {
+		option(base)
+	}
+	return &ArtistGovernanceHandlers{base: base, commands: governance.NewArtistGovernance(resolution)}
 }
 func (h *ArtistGovernanceHandlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/artists/{id}/merge", h.merge)
@@ -218,7 +223,7 @@ func (h *ArtistGovernanceHandlers) candidates(w http.ResponseWriter, r *http.Req
 		httpserver.WriteError(w, r, 400, "invalid_pagination", i18n.T("分页参数无效。", "The pagination parameters are invalid."))
 		return
 	}
-	result, err := governance.ReadArtistCandidateQueue(r.Context(), h.base.database, kind, ignored == "true", page, size)
+	result, err := h.base.governance.ReadArtistCandidateQueue(r.Context(), kind, ignored == "true", page, size)
 	if err != nil {
 		h.readError(w, r, err)
 		return

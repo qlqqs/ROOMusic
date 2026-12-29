@@ -19,6 +19,7 @@
   `BatchSummaryCountsCTE` 仅聚合本批去重发行的 present 介质数与曲目数。批量及单发行摘要的 `attention_count` 读取同一发行在 `catalog_attention_reviews` 中尚未核对的条目数。整理中的发行计零，组计数为可见成员之和。具体规则见[元数据问题与核对合同](./issue-review-contracts.md)。
   **缺失摘要例外**：历史保留 missing 曲目的当前发行/组和上次扫描事实，即使该发行全部 missing、present 计数为 0；只在此批量函数不加发行可见性谓词，
   不扩大列表/详情可见性（详情仍可能 404）。缺少历史引用对象或安全投影失败时 listening 整体 503，不静默丢项。
+- `Store.PresentTrackAudio(ctx, trackID) (TrackAudioFacts, error)` 供 Subsonic 播放流的每个分段请求使用：按主键读一行，与 `LoadTrackSummaries` 共用曲目来源、在场判定与音频列常量（`track_summary.go`），音频事实的校验也同一处；来源类型为空先报错，不存在或不在场返回 `ErrTrackNotFound`，不读发行摘要。测试 `TestPostgreSQLPresentTrackAudio`（与 `LoadTrackSummaries` 的 `Source` 相同）。
 - 收藏与歌单（M5）的新增公开批量读取位于 `personal_reads.go`、`track_collection_stats.go`，消费者不联表 catalog 私表：
   - `Store.LoadTrackCollectionStats(ctx context.Context, trackIDs []string) (TrackCollectionStats, error)`：至多 10,000 个不同有效 UUID；与 facts 相同地跳过无效 ID、小写去重，空输入不查库，超限先失败。返回 `MatchedCount,MissingCount,UnknownDurationCount int64; KnownDurationSeconds float64`，不存在身份不计入匹配数，调用方与强引用数核对并 fail closed。missing 保留上次正有限时长；NULL/非正/NaN/±Inf 计未知，累计溢出报错。仅对所请求 tracks 做一条计数/时长聚合，依靠既有强 FK 保证目录身份完整，不加载逐曲行、发行摘要或封面；支持 `NewStore(tx)` 共享调用方快照，无跨请求缓存。使用 PostgreSQL DOUBLE PRECISION 聚合，数值等价测试对小数采用容差，不承诺与逐项 Go 累加逐位相同。
   - `Store.LoadTrackFacts(ctx context.Context, trackIDs []string) (map[string]TrackFact, error)`：至多 10,000 个不同有效 UUID；
@@ -62,16 +63,16 @@
 ## 资料库统计接口（2026-11-08）
 
 `GET /api/v1/catalog/stats`，注册在 `catalog/httpapi`，所有登录用户只读：401 `unauthorized` → 503 `database_unavailable` → 200；`Cache-Control: no-store`。
-实现 `catalog.ReadCatalogStats` 在一个只读可重复读事务里读完四个数，口径与各列表页一致：
+接口与诊断都经 `Store.CatalogStats` 读取，按修订号 `catalog+indexes` 缓存，规则见 [Subsonic 接口合同 §4.1.1](./subsonic-endpoints-contracts.md#411-浏览缓存)。重建时 `readCatalogStats` 在一个只读可重复读快照里用一条语句算出四个数，口径与各列表页一致：
 
 | 字段 | 口径 |
 | --- | --- |
-| `albums` | 与 `GET /release-groups` 不带筛选的 `pagination.total` 相同：`WITH releaseGroupRankedCTE(false) SELECT COUNT(*) FROM ranked WHERE member_rank = 1` |
-| `tracks` | `count(*) FROM tracks WHERE source_status = 'present'`：跨版本不去重，CUE 虚拟轨也算（present 曲目所在发行必然可见） |
-| `artists` | 与 `GET /artists` 不带筛选的 `total` 相同：`ListArtists` 与本接口共用 `Store.artistListCount(ctx, query, initial, role)`，此处传空参数 |
-| `composers` | 同上，`role = 'composer'`，等于 `/artists?role=composer` 的总数 |
+| `albums` | 有 present 曲目的发行所在的组数，与 `GET /release-groups` 不带筛选的 `pagination.total` 相同 |
+| `tracks` | present 曲目数：跨版本不去重，CUE 虚拟轨也算（present 曲目所在发行必然可见） |
+| `artists` | 有 present 参与（曲目署名，或可见发行的发行级署名）且未重定向的艺人数，与 `GET /artists` 不带筛选的 `total` 相同 |
+| `composers` | 同上，只计 `role='composer'` 的署名，等于 `/artists?role=composer` 的总数 |
 
-艺人数据未就绪（`ErrArtistCatalogPreparing`）时 `artists`、`composers` 为 null，不报错。样本 `internal/app/testdata/api-samples/catalog/stats.json` 与 `stats-artists-preparing.json`；
+艺人数据未就绪（`artistgraph.Ready` 为假）时 `artists`、`composers` 为 null，不报错。样本 `internal/app/testdata/api-samples/catalog/stats.json` 与 `stats-artists-preparing.json`；
 测试 `go test ./internal/app/ -run 'TestPostgreSQL(CatalogStats|APIResponseSamples)' -count=1`（四个数与对应列表总数相等、艺人未就绪为 null）。
 
 ## 曲库计数接口（2026-12-09）
@@ -96,4 +97,4 @@
 
 比较显示值与外部值调用 `Registry.Field(objectType, field)` 返回声明上的 `Equal`。日期按双方共有精度比较；流派和 ISRC 按集合比较；碟片格式按碟序比较。人名和标题按统一宽度的名字键比较，编号保留前导零。比较不改写原始行。扩展时在自己的注册表中用 `RegisterLayer` 登记有效条件或同层择优，用 `RegisterField` 添加或替换声明；推导字段排在依赖字段之后。
 
-`internal/fieldlayers.RefreshReleases` 在调用者的写事务中取得目录写锁，再按编号升序锁定本批发行行，随后读取公共视图、调用推导并替换发行和所属曲目的全部行。可重复读事务的快照可能早于取得目录写锁，插入时快照外的冲突以 `40001` 返回并由调用方重试，插入行数与待写入行数不符时返回取值行重复错误。扫描原值作为当前依据，保留数组、数字和 JSON null。归组操作先登记操作记录，再重算新旧入口的成员。需要同步下游的写入路径由 `internal/projections.Refresh` 依次刷新取值表、受影响的艺人和搜索对象。取值表版本参与搜索及艺人投影版本，搜索和艺人各自的发行回填阶段在写下游投影前重算字段。
+`internal/fieldlayers.RefreshReleases` 在调用者的写事务中取得目录写锁，再按编号升序锁定本批发行行，随后读取公共视图、调用推导，按差异写入发行和所属曲目的行，写法与快照过期时的 `40001` 见[扫描批末投影](./library-scan-projections.md)。扫描原值作为当前依据，保留数组、数字和 JSON null。归组操作先登记操作记录，再重算新旧入口的成员。需要同步下游的写入路径由 `internal/projections.Refresh` 依次刷新取值表、受影响的艺人和搜索对象。取值表版本参与搜索及艺人投影版本，搜索和艺人各自的发行回填阶段在写下游投影前重算字段。

@@ -15,6 +15,12 @@ for tool in pg_dump pg_restore; do
   staged="$(mktemp "$TARGET_DIR/.${tool}.XXXXXX")"
   cat >"$staged" <<SCRIPT
 #!/bin/sh
+for last; do :; done
+# 容器里的标准输入是管道，并行恢复要能重开归档，先落成容器内的文件。
+if [ "\$last" = /proc/self/fd/0 ]; then
+  exec docker run --rm -i --network host -e PGPASSWORD -e PGAPPNAME -e PGCONNECT_TIMEOUT '$PG_IMAGE' \\
+    sh -c 'cat >/tmp/archive && exec "\$0" "\$@" </tmp/archive' '$tool' "\$@" </proc/self/fd/0
+fi
 exec docker run --rm -i --network host -e PGPASSWORD -e PGAPPNAME -e PGCONNECT_TIMEOUT '$PG_IMAGE' '$tool' "\$@"
 SCRIPT
   chmod 0755 "$staged"

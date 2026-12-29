@@ -76,6 +76,9 @@ func (d *rejectStore) QueryContext(_ context.Context, q string, args []driver.Na
 			})
 		}
 		return rows, nil
+	// 播放区按目录读取修订号复用曲目摘要；夹具的目录不变，修订号固定。
+	case strings.Contains(q, "FROM catalog_read_versions"):
+		return &rejectRows{rows: [][]driver.Value{{int64(1)}}}, nil
 	case strings.Contains(q, "SELECT id FROM playback_zones"):
 		return &rejectRows{rows: [][]driver.Value{{args[1].Value}}}, nil
 	case strings.Contains(q, "FROM playback_"):

@@ -34,7 +34,7 @@
   再让 `playlists` 前缀整体失效（列表、各歌单、`containing-track`）；删除先移除该歌单的查询。
 - “播放全部”的候选用 `fetchQuery(staleTime: 0, gcTime: 0)` 在按下时读取，不后台预取、不留在缓存里。
 - 跨标签页：`PersonalSync` 挂在已登录布局里，用 `BroadcastChannel("roomusic:personal")` 只发 `{scope: "favorites" | "playlists"}`，
-  收到后只让自己当前代次的对应前缀失效、不再转发；窗口聚焦或页面重新可见时让 `personal` 前缀失效（不受 30 秒新鲜期限制）。
+  收到后只让自己当前代次的对应前缀失效、不再转发；窗口聚焦或页面重新可见时让 `personal` 前缀失效（不受 30 秒新鲜期限制）；同一次切回会先后触发这两个事件，1 秒内只失效一次。
   不传用户、内容或请求载荷；数据库的版本号仍是并发权威。
 
 ## 艺人收藏（M5 ⑤）

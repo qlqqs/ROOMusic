@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { History, Search, Trash2, X } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { cx } from "../../../shared/lib/class-names";
+import { boundedTotalText } from "../../../shared/lib/pagination";
 import { Button, type LinkSegment, LinkSegments, LoadFailure, Page, type PaginationLinkProps, Skeleton, useShelf } from "../../../shared/ui";
 import { useViewerScope } from "../../auth";
 import { AlbumGridSkeleton, type ArtistSummaryDTO, type ReleaseGroupSummaryDTO, useCatalogState } from "../../catalog";
@@ -14,7 +15,7 @@ import { AlbumResults } from "./album-results";
 import { ArtistResults } from "./artist-results";
 import { BestMatchCard } from "./best-match-card";
 import { GlobalSearchBox } from "./global-search-box";
-import { CategorySection, MoreLink, OverviewSection, resultTotalText } from "./result-section";
+import { CategorySection, MoreLink, OverviewSection } from "./result-section";
 import { TrackResults } from "./track-results";
 import styles from "./search-results-view.module.css";
 import { useMessages } from "../../../shared/i18n";
@@ -139,7 +140,7 @@ function Results(props: SearchResultsViewProps & { q: string }) {
   const segment = (key: SearchCategory | "all"): LinkSegment => {
     if (key === "all") return { key, label: m.all, current: type === undefined, accessibleName: m.all };
     const data = overview[key].data;
-    const count = data === undefined ? null : resultTotalText(data.pagination);
+    const count = data === undefined ? null : boundedTotalText(data.pagination);
     const label = categoryLabel(key, m);
     return {
       key,

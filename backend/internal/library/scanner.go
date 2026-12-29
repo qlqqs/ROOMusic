@@ -45,6 +45,7 @@ type registeredRoot struct {
 	ID, Path            string
 	Exclusions          []string
 	filter              scanFilter
+	files               *scopeFiles
 }
 
 type scanExecutor interface {
@@ -444,7 +445,10 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 	executor := uncancelableScanExecutor{connection}
 	stats := &incrementalStats{}
 	defer service.logIncrementalSummary(scanID, root.ID, options.Mode, stats)
-	cache := &parseCache{service: service, executor: executor, scanID: scanID, rootID: root.ID, mode: options.Mode, stats: stats, fileIDKeys: options.fileIDKeys}
+	cache := newParseCache(service, executor, scanID, root.ID, options, stats)
+	if root.state != nil {
+		cache.unchanged = root.state.unchanged
+	}
 	feedback := feedbackArg(feedbacks)
 	// 遍历前必须清理同一扫描重试留下的旧行，否则旧 observation 会混入本次候选。
 	if err := ingest.ClearStagedObservations(ctx, executor, scanID, root.ID); err != nil {
@@ -586,6 +590,11 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 	} else {
 		pipeline.pool.Close()
 	}
+	// 遍历中断时也写入：已经应用的观察和解析结果不因攒批而丢失。
+	if flushErr := pipeline.staged.flush(ctx); flushErr != nil {
+		err = errors.Join(err, flushErr)
+	}
+	cache.flushWrites(ctx)
 	if err == nil {
 		err = pipeline.flushWritebackChanges()
 	}
@@ -609,7 +618,7 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 			return err
 		}
 		if root.scope.wholeRequest() && !pipeline.walkErrorSeen {
-			cache.cleanup(ctx, root.directories)
+			cache.cleanup(ctx, root.directories, root.state.unchangedFiles())
 		}
 		// 整理语句可被取消中断，中断不是数据库故障：不记诊断，也不再继续整理，由末尾的 ctx.Err() 分支收口。
 		organizingFailed := func(err error, message string) {
@@ -682,9 +691,13 @@ func (service *Service) scanRootWithOptions(ctx context.Context, connection scan
 				}
 			}
 			if ctx.Err() == nil {
-				if _, err := ingest.TouchHeldSources(ctx, executor, scanID, root.ID); err != nil {
+				media, err := ingest.TouchHeldSources(ctx, executor, scanID, root.ID)
+				if err != nil {
 					captureProcessingError(err)
 					captureProcessingError(service.recordDiagnosticWith(ctx, executor, scanID, "", "catalog_write_failure", "无法更新保住来源的观察时间"))
+				}
+				if feedback != nil {
+					feedback.heldMedia = append(feedback.heldMedia, media...)
 				}
 			}
 			if ctx.Err() == nil {
@@ -978,17 +991,11 @@ const (
 	maxRipLogDiagnostics = 20
 )
 
-func stageFileObservation(ctx context.Context, executor scanExecutor, scanID, rootID string, observation ingest.SourceObservation) error {
-	return withAsyncCommit(ctx, executor, func(txCtx context.Context, tx *sql.Tx) error {
-		return stageObservation(txCtx, tx, scanID, rootID, observation)
-	})
-}
-
-// stageObservation 先校验并规范化观察里的相对路径与 CUE 引用（路径安全属于 library），再交给 catalog 写入暂存表。
-func stageObservation(ctx context.Context, database ingest.StagingDB, scanID, rootID string, observation ingest.SourceObservation) error {
+// encodeStagedObservation 先校验并规范化观察里的相对路径与 CUE 引用（路径安全属于 library），再交给 catalog 编码。
+func encodeStagedObservation(rootID string, observation ingest.SourceObservation) (ingest.StagedObservation, error) {
 	identity, err := createTrackSourceIdentity(rootID, observation.RelativePath)
 	if err != nil {
-		return err
+		return ingest.StagedObservation{}, err
 	}
 	observation.RelativePath = identity.RelativePath
 	for _, reference := range []string{observation.CueSheetPath, observation.CueParentRelativePath, observation.ArtworkRelativePath} {
@@ -996,10 +1003,10 @@ func stageObservation(ctx context.Context, database ingest.StagingDB, scanID, ro
 			continue
 		}
 		if _, err := createTrackSourceIdentity(rootID, reference); err != nil {
-			return fmt.Errorf("invalid staged CUE reference: %w", err)
+			return ingest.StagedObservation{}, fmt.Errorf("invalid staged CUE reference: %w", err)
 		}
 	}
-	return ingest.StageObservation(ctx, database, scanID, rootID, observation)
+	return ingest.EncodeObservation(rootID, observation)
 }
 
 func (service *Service) persistStagedCandidates(ctx context.Context, executor scanExecutor, scanID string, root registeredRoot, stats *incrementalStats, feedbacks ...*scanFeedback) error {
@@ -1041,7 +1048,7 @@ func discoverCandidateRipLogEvidence(root registeredRoot, candidate ingest.Organ
 		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() || !isWithin(root.Path, fullDirectory) {
 			continue
 		}
-		entries, err := os.ReadDir(fullDirectory)
+		entries, err := root.readLogEntries(fullDirectory)
 		if err != nil {
 			appendDiagnostic(directory, "rip_log_unreadable", "无法读取抓轨日志所在目录")
 			continue
@@ -1049,9 +1056,6 @@ func discoverCandidateRipLogEvidence(root registeredRoot, candidate ingest.Organ
 		for _, entry := range entries {
 			if len(references) == ingest.MaxGroupingEvidenceRefs {
 				break
-			}
-			if !strings.EqualFold(filepath.Ext(entry.Name()), ".log") || entry.IsDir() || entry.Type()&os.ModeSymlink != 0 {
-				continue
 			}
 			relativePath := ingest.NormalizedPath(filepath.ToSlash(filepath.Join(directory, entry.Name())))
 			if _, err := createTrackSourceIdentity(root.ID, relativePath); err != nil {
@@ -1066,7 +1070,7 @@ func discoverCandidateRipLogEvidence(root registeredRoot, candidate ingest.Organ
 			if logInfo.Mode()&os.ModeSymlink != 0 || !logInfo.Mode().IsRegular() || !isWithin(root.Path, logPath) {
 				continue
 			}
-			matched, err := hasExplicitRipLogSignature(logPath)
+			matched, err := root.checkRipLog(logPath)
 			if err != nil {
 				appendDiagnostic(relativePath, "rip_log_unreadable", "无法读取抓轨日志")
 				continue
@@ -1303,7 +1307,7 @@ func discoverFolderArtwork(rootPath string, directories []string, filter scanFil
 // discoverFolderArtworkWithReader 按候选顺序读取封面，全部失败时报告第一个错误。
 func discoverFolderArtworkWithReader(rootPath string, directories []string, readFile func(string) ([]byte, error), filter scanFilter) ([]byte, string, error) {
 	var firstErr error
-	for candidate, err := range listDirectoryArtworkCandidates(rootPath, directories, filter, nil) {
+	for candidate, err := range listDirectoryArtworkCandidates(registeredRoot{Path: rootPath, filter: filter}, directories, nil) {
 		if err == nil {
 			var data []byte
 			var mimeType string
@@ -1352,7 +1356,7 @@ func listFolderArtworkCandidates(root registeredRoot, candidate ingest.Organized
 				titleKeys = append(titleKeys, artist+" - "+title)
 			}
 		}
-		for item, err := range listDirectoryArtworkCandidates(root.Path, candidate.ArtworkDirectories(), root.filter, titleKeys) {
+		for item, err := range listDirectoryArtworkCandidates(root, candidate.ArtworkDirectories(), titleKeys) {
 			if !yield(item, err) {
 				return
 			}
@@ -1361,7 +1365,7 @@ func listFolderArtworkCandidates(root registeredRoot, candidate ingest.Organized
 }
 
 // listDirectoryArtworkCandidates 每个目录只读一次，先产出已有命名候选，再按发行标题和唯一图片补充候选。
-func listDirectoryArtworkCandidates(rootPath string, directories []string, filter scanFilter, titleKeys []string) iter.Seq2[folderArtworkCandidate, error] {
+func listDirectoryArtworkCandidates(root registeredRoot, directories []string, titleKeys []string) iter.Seq2[folderArtworkCandidate, error] {
 	return func(yield func(folderArtworkCandidate, error) bool) {
 		tier := artworkTierExact
 		type artworkDirectory struct {
@@ -1369,7 +1373,7 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 			entries      []os.DirEntry
 		}
 		readDirectory := func(relativePath string) (artworkDirectory, error) {
-			entries, err := os.ReadDir(filepath.Join(rootPath, filepath.FromSlash(relativePath)))
+			entries, err := root.readDirectory(filepath.Join(root.Path, filepath.FromSlash(relativePath)))
 			return artworkDirectory{relativePath: relativePath, entries: entries}, err
 		}
 		emit := func(directory artworkDirectory, name string) bool {
@@ -1389,7 +1393,7 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 				}
 			}
 			for _, name := range names {
-				if !filter.skipFile(name) && !emit(directory, name) {
+				if !root.filter.skipFile(name) && !emit(directory, name) {
 					return false
 				}
 			}
@@ -1422,7 +1426,7 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 					continue
 				}
 				relativePath := pathpkg.Join(directory.relativePath, entry.Name())
-				if filter.skipDir(relativePath, entry.Name()) {
+				if root.filter.skipDir(relativePath, entry.Name()) {
 					continue
 				}
 				loaded, err := readDirectory(relativePath)
@@ -1454,7 +1458,7 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 			for _, entry := range directory.entries {
 				name := entry.Name()
 				stem := folderArtworkStem(name)
-				if stem == "" || !entry.Type().IsRegular() || filter.skipFile(name) {
+				if stem == "" || !entry.Type().IsRegular() || root.filter.skipFile(name) {
 					continue
 				}
 				matchedTitle := false
@@ -1481,7 +1485,7 @@ func listDirectoryArtworkCandidates(rootPath string, directories []string, filte
 		}
 		tier = artworkTierNumbered
 		for _, directory := range subsidiaries {
-			if name := firstNumberedArtwork(directory.entries, filter); name != "" && !emit(directory, name) {
+			if name := firstNumberedArtwork(directory.entries, root.filter); name != "" && !emit(directory, name) {
 				return
 			}
 		}

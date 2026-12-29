@@ -57,14 +57,15 @@ func (s *Service) Queue(ctx context.Context, userID string) (HistoryQueue, error
 	return HistoryQueue{Items: items, Total: total, Limit: HistoryQueueLimit, Truncated: total > HistoryQueueLimit, HasHistory: total > 0}, nil
 }
 
+// 总数与页行在同一条语句里读；左连接让超末页仍返回带总数的一行。
 const historySQL = `WITH page_rows AS (
-	SELECT track_id,played_at FROM (` + latestTrackPlaysSQL + `) latest` + lastPlayOrder + ` LIMIT $2 OFFSET $3
+	SELECT track_id,last_played_at,play_count FROM play_history_track_stats
+	WHERE user_id=$1::uuid` + lastPlayOrder + ` LIMIT $2 OFFSET $3
 )
-SELECT totals.total,p.track_id,p.played_at,
-	(SELECT count(*) FROM play_history h WHERE h.user_id=$1 AND h.track_id=p.track_id)
-FROM (SELECT count(DISTINCT track_id) AS total FROM play_history WHERE user_id=$1) totals
+SELECT totals.total,p.track_id,p.last_played_at,p.play_count
+FROM (SELECT count(*) AS total FROM play_history_track_stats WHERE user_id=$1::uuid) totals
 LEFT JOIN page_rows p ON TRUE
-ORDER BY p.played_at DESC,p.track_id ASC`
+ORDER BY p.last_played_at DESC,p.track_id ASC`
 
 func (s *Service) history(ctx context.Context, userID string, limit, offset int) ([]HistoryItem, int64, error) {
 	items, total, err := s.historyRows(ctx, userID, limit, offset)

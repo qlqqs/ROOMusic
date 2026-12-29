@@ -118,15 +118,12 @@ func RefreshScan(ctx context.Context, tx *sql.Tx, releaseIDs, checkRoles, mainCo
 	if len(releaseIDs) == 0 {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers WHERE release_id=ANY($1::uuid[])`, releaseIDs); err != nil {
-		return err
-	}
 	// 曲目移入其他发行后，旧发行上的取值也须在本次替换中删除。
 	if _, err := tx.ExecContext(ctx, `DELETE FROM catalog_field_layers f USING tracks t,media m
-		WHERE f.track_id=t.id AND t.medium_id=m.id AND m.release_id=ANY($1::uuid[])`, releaseIDs); err != nil {
+		WHERE f.track_id=t.id AND t.medium_id=m.id AND m.release_id=ANY($1::uuid[]) AND f.release_id<>ALL($1::uuid[])`, releaseIDs); err != nil {
 		return err
 	}
-	if err := insertRows(ctx, tx, batch); err != nil {
+	if err := replaceRows(ctx, tx, `f.release_id=ANY($1::uuid[])`, releaseIDs, batch); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `SELECT catalog_refresh_attention($1::uuid[])`, releaseIDs)
@@ -163,28 +160,51 @@ func resolveObjects(objects map[objectKey]*fieldObject, checkRoles []string) ([]
 	return batch, roles
 }
 
-func insertRows(ctx context.Context, tx *sql.Tx, batch []projected) error {
+// wantedRows 展开 $2 里的新取值行，sameRow 按唯一键对应表中的行 f。
+// 唯一键合成一个数组比较：空的曲目编号视为相同，规划器也无法只按发行编号归并，避免同一发行的行两两比较。
+const (
+	wantedRows = `wanted AS MATERIALIZED (
+ SELECT ARRAY[release_id::text,track_id::text,field,layer,source] AS key,release_id,track_id,field,layer,source,rank,coalesce(value,'null'::jsonb) AS value,valid,shown,evidence,operation_id,equals_shown
+ FROM jsonb_to_recordset($2::jsonb) r(release_id uuid,track_id uuid,field text,layer text,source text,
+ rank integer,value jsonb,valid boolean,shown boolean,evidence jsonb,operation_id uuid,equals_shown boolean))`
+	sameRow       = `ARRAY[f.release_id::text,f.track_id::text,f.field,f.layer,f.source]=n.key`
+	updateChanged = `UPDATE catalog_field_layers f SET rank=n.rank,value=n.value,valid=n.valid,shown=n.shown,
+ evidence=n.evidence,operation_id=n.operation_id,equals_shown=n.equals_shown FROM wanted n
+ WHERE ` + sameRow + ` AND (f.rank,f.value,f.valid,f.shown,f.evidence,f.operation_id,f.equals_shown)
+ IS DISTINCT FROM (n.rank,n.value,n.valid,n.shown,n.evidence,n.operation_id,n.equals_shown)`
+)
+
+// replaceRows 让范围内的取值行与 batch 相同，只写有差异的行。scope 是对表 f 的条件，以 $1 引用 owner。
+func replaceRows(ctx context.Context, tx *sql.Tx, scope string, owner any, batch []projected) error {
 	data, err := json.Marshal(batch)
 	if err != nil {
 		return err
 	}
-	// 可重复读事务的快照可能早于取得目录写锁，快照外的冲突以 40001 返回，由调用方重试。
-	result, err := tx.ExecContext(ctx, `INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id,equals_shown)
-		SELECT release_id,track_id,field,layer,source,rank,coalesce(value,'null'::jsonb),valid,shown,evidence,operation_id,equals_shown
-		FROM jsonb_to_recordset($1::jsonb) r(release_id uuid,track_id uuid,field text,layer text,source text,
-		rank integer,value jsonb,valid boolean,shown boolean,evidence jsonb,operation_id uuid,equals_shown boolean)
-		ON CONFLICT (release_id,track_id,field,layer,source) DO NOTHING`, data)
-	if err != nil {
+	// 显示行的唯一索引逐行检查，先删除和隐藏旧的显示行，下一条语句再写入新的显示行。
+	if _, err = tx.ExecContext(ctx, `WITH `+wantedRows+`,removed AS (
+ DELETE FROM catalog_field_layers f WHERE `+scope+` AND NOT EXISTS (SELECT FROM wanted n WHERE `+sameRow+`))
+ `+updateChanged+` AND NOT n.shown AND `+scope, owner, data); err != nil {
 		return err
 	}
-	inserted, err := result.RowsAffected()
-	if err != nil {
+	// 可重复读事务的快照可能早于取得目录写锁。全部新行都参与插入，由唯一索引核对快照外的改动，
+	// 遇到冲突以 40001 返回，由调用方重试；已有的行不会重写。
+	var rows int
+	if err = tx.QueryRowContext(ctx, `WITH `+wantedRows+`,updated AS (
+ `+updateChanged+` AND n.shown AND `+scope+`),added AS (
+ INSERT INTO catalog_field_layers(release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id,equals_shown)
+ SELECT release_id,track_id,field,layer,source,rank,value,valid,shown,evidence,operation_id,equals_shown FROM wanted
+ ON CONFLICT DO NOTHING RETURNING 1)
+ SELECT (SELECT count(*) FROM catalog_field_layers f WHERE `+scope+`)+(SELECT count(*) FROM added)`, owner, data).Scan(&rows); err != nil {
 		return err
 	}
-	if inserted != int64(len(batch)) {
-		return fmt.Errorf("取值行重复，预期写入 %d 行，实际写入 %d 行", len(batch), inserted)
+	if rows == len(batch) {
+		return nil
 	}
-	return nil
+	// 快照里的旧行已被其他事务删除时，上面会把它当作新行插入。锁定旧行，让数据库报出 40001。
+	if _, err = tx.ExecContext(ctx, `SELECT FROM catalog_field_layers f WHERE `+scope+` FOR KEY SHARE`, owner); err != nil {
+		return err
+	}
+	return fmt.Errorf("取值行重复，预期 %d 行，实际 %d 行", len(batch), rows)
 }
 
 // RefreshLyrics 调用方已锁住曲目所属发行，只替换该曲目的歌词取值。
@@ -199,10 +219,7 @@ func RefreshLyrics(ctx context.Context, tx *sql.Tx, release, track string) error
 	}
 	batch, _ := resolveObjects(objects, nil)
 	batch = slices.DeleteFunc(batch, func(r projected) bool { return r.Field != "lyrics" })
-	if _, err = tx.ExecContext(ctx, `DELETE FROM catalog_field_layers WHERE track_id=$1 AND field='lyrics'`, track); err != nil {
-		return err
-	}
-	if err = insertRows(ctx, tx, batch); err != nil {
+	if err = replaceRows(ctx, tx, `f.track_id=$1::uuid AND f.field='lyrics'`, track, batch); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `SELECT catalog_refresh_attention(ARRAY[$1::uuid])`, release)

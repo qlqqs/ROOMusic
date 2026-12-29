@@ -29,7 +29,7 @@ func (s *Store) ArtistArtwork(ctx context.Context, id string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		summaries, err := snapshot.loadArtistSummaries(ctx, []string{canonical})
+		summaries, err := snapshot.loadArtistSummaries(ctx, []string{canonical}, nil)
 		if err != nil {
 			return "", err
 		}

@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
@@ -164,39 +166,68 @@ func issueFilter(status, category string) string {
 	return prefix + "all > 0"
 }
 
+// issueSummarySQL 从 issue_counts 汇总两种状态下各类别的发行数，结果与 IssueSummary 同形。
+func issueSummarySQL() string {
+	counts := func(status string) string {
+		fields := []string{"'all',COUNT(*) FILTER (WHERE " + issueFilter(status, "") + ")"}
+		for _, category := range apicontract.IssueListCategories() {
+			fields = append(fields, "'"+category+"',COUNT(*) FILTER (WHERE "+issueFilter(status, category)+")")
+		}
+		return "jsonb_build_object(" + strings.Join(fields, ",") + ")"
+	}
+	return "SELECT jsonb_build_object('processing',COUNT(*) FILTER (WHERE processing),'open'," + counts(IssueStatusOpen) +
+		",'reviewed'," + counts(IssueStatusReviewed) + ") AS counts FROM issue_counts"
+}
+
 // ListIssues 返回有问题的可见版本的一页，按有效标题、艺人与 ID 排序（与专辑列表一致）。查询执行失败时错误包含 ErrQuery。
+// 汇总与当前页在同一条语句里读同一份 issue_counts，全库只聚合一次。
 func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePage, error) {
 	page := IssuePage{Items: []IssueListItem{}}
-	summaryQuery := `WITH ` + issueCountsCTE + ` SELECT
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, "") + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryFields) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryUncertain) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryModelRejected) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryModelUnverified) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryPluginUnverified) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryUnidentified) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryArtworkUnselected) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryArtworkMissing) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryCorrectionShelved) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryGrouping) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusOpen, IssueCategoryMissingTracks) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, "") + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryFields) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryUncertain) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryModelRejected) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryModelUnverified) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryPluginUnverified) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryUnidentified) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryArtworkUnselected) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryArtworkMissing) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryCorrectionShelved) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryGrouping) + `),
-		COUNT(*) FILTER (WHERE ` + issueFilter(IssueStatusReviewed, IssueCategoryMissingTracks) + `), COUNT(*) FILTER (WHERE processing)
-		FROM issue_counts`
-	open, reviewed := &page.Summary.Open, &page.Summary.Reviewed
-	if err := s.database.QueryRowContext(ctx, summaryQuery).Scan(&open.All, &open.Fields, &open.Uncertain, &open.ModelRejected, &open.ModelUnverified, &open.PluginUnverified, &open.Unidentified, &open.ArtworkUnselected, &open.ArtworkMissing, &open.CorrectionShelved, &open.Grouping, &open.MissingTracks,
-		&reviewed.All, &reviewed.Fields, &reviewed.Uncertain, &reviewed.ModelRejected, &reviewed.ModelUnverified, &reviewed.PluginUnverified, &reviewed.Unidentified, &reviewed.ArtworkUnselected, &reviewed.ArtworkMissing, &reviewed.CorrectionShelved, &reviewed.Grouping, &reviewed.MissingTracks, &page.Summary.Processing); err != nil {
-		return IssuePage{}, fmt.Errorf("%w: count issues: %w", catalog.ErrQuery, err)
+	rows, err := s.database.QueryContext(ctx, `WITH `+issueCountsCTE+`, summary AS (`+issueSummarySQL()+`), page AS (
+		SELECT releases.id AS order_id, LOWER(releases.title) AS order_title, LOWER(releases.artist) AS order_artist, `+releasesql.ReleaseSummaryProjection+`,
+			releases.group_id::text,
+          (SELECT coalesce(jsonb_agg(jsonb_build_object('kind',a.kind,'issue',a.issue,'field',a.field,
+           'track_id',a.track_id,'reviewed',a.reviewed,'shown_value',coalesce(a.basis->'shown',a.basis->'value'),
+           'candidates',a.basis->'candidates','reason',a.basis->'reason',
+           'basis',CASE WHEN a.kind='missing' THEN jsonb_build_object('last_seen_at',to_timestamp((a.basis->>'seen_at')::numeric/1000000))
+             ELSE a.basis-ARRAY['source_refs','layers','decisions','candidates','value','shown','reason'] END,
+           'track_title',t.title) || CASE WHEN a.kind='plugin_unverified' THEN jsonb_build_object('plugin',`+issuePluginSQL("$5")+`) ELSE '{}'::jsonb END
+           ORDER BY a.kind,a.field,a.track_id),'[]') FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
+           WHERE a.release_id=releases.id AND a.reviewed=$3 AND ($4='' OR a.kind=$4 OR
+           ($4='fields' AND a.`+fieldIssueKindsSQL+`)
+           OR ($4='missing_tracks' AND a.kind='missing'))) AS issues,
+            issue_counts.open_fields, issue_counts.open_uncertain, issue_counts.open_model_rejected, issue_counts.open_model_unverified, issue_counts.open_plugin_unverified,
+			issue_counts.open_unidentified, issue_counts.open_artwork_unselected, issue_counts.open_artwork_missing, issue_counts.open_correction_shelved, issue_counts.open_grouping, issue_counts.open_missing,
+			issue_counts.reviewed_fields, issue_counts.reviewed_uncertain, issue_counts.reviewed_model_rejected, issue_counts.reviewed_model_unverified, issue_counts.reviewed_plugin_unverified,
+			issue_counts.reviewed_unidentified, issue_counts.reviewed_artwork_unselected, issue_counts.reviewed_artwork_missing, issue_counts.reviewed_correction_shelved, issue_counts.reviewed_grouping, issue_counts.reviewed_missing
+		FROM issue_counts JOIN `+releasesql.ReleaseSource+` ON releases.id = issue_counts.id`+releasesql.ReleaseSummaryArtworkJoin+`
+		WHERE `+issueFilter(params.Status, params.Category)+`
+		ORDER BY LOWER(releases.title), LOWER(releases.artist), releases.id
+		LIMIT $1 OFFSET $2)
+		SELECT summary.counts, page.* FROM summary LEFT JOIN page ON TRUE
+		ORDER BY page.order_title, page.order_artist, page.order_id`, params.PageSize, (params.Page-1)*params.PageSize, params.Status == IssueStatusReviewed, params.Category, removedPluginName.In(i18n.FromContext(ctx)))
+	if err != nil {
+		return IssuePage{}, fmt.Errorf("%w: list issues: %w", catalog.ErrQuery, err)
+	}
+	defer rows.Close()
+	names, err := rows.Columns()
+	if err != nil {
+		return IssuePage{}, err
+	}
+	if !rows.Next() {
+		return IssuePage{}, fmt.Errorf("%w: list issues: %w", catalog.ErrQuery, rows.Err())
+	}
+	// 汇总写在每一行的第一列。没有符合条件的版本时只有一行，其余各列为空，所以先只读汇总与版本 ID。
+	var summary []byte
+	var firstID *string
+	skip := new(any)
+	header := slices.Repeat([]any{skip}, len(names))
+	header[0], header[1] = &summary, &firstID
+	if err := rows.Scan(header...); err != nil {
+		return IssuePage{}, err
+	}
+	if err := json.Unmarshal(summary, &page.Summary); err != nil {
+		return IssuePage{}, err
 	}
 	counts := page.Summary.Open
 	if params.Status == IssueStatusReviewed {
@@ -228,35 +259,10 @@ func (s *Store) ListIssues(ctx context.Context, params IssueListParams) (IssuePa
 	default:
 		page.Total = counts.All
 	}
-
-	rows, err := s.database.QueryContext(ctx, `WITH `+issueCountsCTE+` SELECT `+releasesql.ReleaseSummaryProjection+`,
-			releases.group_id::text,
-          (SELECT coalesce(jsonb_agg(jsonb_build_object('kind',a.kind,'issue',a.issue,'field',a.field,
-           'track_id',a.track_id,'reviewed',a.reviewed,'shown_value',coalesce(a.basis->'shown',a.basis->'value'),
-           'candidates',a.basis->'candidates','reason',a.basis->'reason',
-           'basis',CASE WHEN a.kind='missing' THEN jsonb_build_object('last_seen_at',to_timestamp((a.basis->>'seen_at')::numeric/1000000))
-             ELSE a.basis-ARRAY['source_refs','layers','decisions','candidates','value','shown','reason'] END,
-           'track_title',t.title) || CASE WHEN a.kind='plugin_unverified' THEN jsonb_build_object('plugin',`+issuePluginSQL("$5")+`) ELSE '{}'::jsonb END
-           ORDER BY a.kind,a.field,a.track_id),'[]') FROM catalog_attention_reviews a LEFT JOIN track_effective t ON t.id=a.track_id
-           WHERE a.release_id=releases.id AND a.reviewed=$3 AND ($4='' OR a.kind=$4 OR
-           ($4='fields' AND a.`+fieldIssueKindsSQL+`)
-           OR ($4='missing_tracks' AND a.kind='missing'))) AS issues,
-            issue_counts.open_fields, issue_counts.open_uncertain, issue_counts.open_model_rejected, issue_counts.open_model_unverified, issue_counts.open_plugin_unverified,
-			issue_counts.open_unidentified, issue_counts.open_artwork_unselected, issue_counts.open_artwork_missing, issue_counts.open_correction_shelved, issue_counts.open_grouping, issue_counts.open_missing,
-			issue_counts.reviewed_fields, issue_counts.reviewed_uncertain, issue_counts.reviewed_model_rejected, issue_counts.reviewed_model_unverified, issue_counts.reviewed_plugin_unverified,
-			issue_counts.reviewed_unidentified, issue_counts.reviewed_artwork_unselected, issue_counts.reviewed_artwork_missing, issue_counts.reviewed_correction_shelved, issue_counts.reviewed_grouping, issue_counts.reviewed_missing
-		FROM issue_counts JOIN `+releasesql.ReleaseSource+` ON releases.id = issue_counts.id`+releasesql.ReleaseSummaryArtworkJoin+`
-		WHERE `+issueFilter(params.Status, params.Category)+`
-		ORDER BY LOWER(releases.title), LOWER(releases.artist), releases.id
-		LIMIT $1 OFFSET $2`, params.PageSize, (params.Page-1)*params.PageSize, params.Status == IssueStatusReviewed, params.Category, removedPluginName.In(i18n.FromContext(ctx)))
-	if err != nil {
-		return IssuePage{}, fmt.Errorf("%w: list issues: %w", catalog.ErrQuery, err)
-	}
-	defer rows.Close()
-	for rows.Next() {
+	for listed := firstID != nil; listed; listed = rows.Next() {
 		var columns catalog.ReleaseSummaryColumns
 		var item IssueListItem
-		if err := rows.Scan(append(columns.ScanTargets(), &item.GroupID, &item.Issues,
+		if err := rows.Scan(append(append([]any{skip, skip, skip, skip}, columns.ScanTargets()...), &item.GroupID, &item.Issues,
 			&item.Open.Fields, &item.Open.Uncertain, &item.Open.ModelRejected, &item.Open.ModelUnverified, &item.Open.PluginUnverified, &item.Open.Unidentified, &item.Open.ArtworkUnselected, &item.Open.ArtworkMissing, &item.Open.CorrectionShelved, &item.Open.Grouping, &item.Open.MissingTracks,
 			&item.Reviewed.Fields, &item.Reviewed.Uncertain, &item.Reviewed.ModelRejected, &item.Reviewed.ModelUnverified, &item.Reviewed.PluginUnverified, &item.Reviewed.Unidentified, &item.Reviewed.ArtworkUnselected, &item.Reviewed.ArtworkMissing, &item.Reviewed.CorrectionShelved, &item.Reviewed.Grouping, &item.Reviewed.MissingTracks)...); err != nil {
 			return IssuePage{}, err
@@ -687,7 +693,7 @@ func (s *Store) loadMissingTracksIssue(ctx context.Context, result *ReleaseIssue
 		return fmt.Errorf("%w: count open missing tracks: %w", catalog.ErrQuery, err)
 	}
 	issue.Status = issueStatus(open > 0)
-	rows, err := s.database.QueryContext(ctx, `SELECT t.id::text,t.title,m.position,t.position,t.relative_path,t.observed_at,a.reviewed,count(*) OVER ()
+	rows, err := s.database.QueryContext(ctx, `SELECT t.id::text,t.title,m.position,t.position,t.relative_path,`+ingest.TrackObservedAtSQL+`,a.reviewed,count(*) OVER ()
      FROM catalog_attention_reviews a JOIN tracks t ON t.id=a.track_id JOIN media m ON m.id=t.medium_id
      WHERE a.release_id=$1 AND a.kind='missing'
      ORDER BY m.position,coalesce(t.sort_position,t.position),t.id

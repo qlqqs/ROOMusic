@@ -8,7 +8,39 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/apicontract"
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
+
+// ProgressCacheTTL 是整理进度与后台队列结果的复用时间。计数要扫全部待做行，页面又定时轮询，数字晚半分钟不影响使用。
+const ProgressCacheTTL = 30 * time.Second
+
+// 决定各队列状态的设置类输入：整理设置、开启者账号与管家设置、来源开关与密钥、已装插件、扫描起止。
+// 来源和插件取全部行而不是最近更新时间，删除密钥、卸载插件也要能看出变化。
+const progressInputsSQL = `SELECT jsonb_build_array(
+ (SELECT to_jsonb(c)-'queue_baseline_at' FROM curation_settings c WHERE id=1),
+ (SELECT jsonb_build_array(u.role,u.disabled_at,s.updated_at) FROM curation_settings c JOIN users u ON u.id=c.enabled_by
+  LEFT JOIN steward_user_settings s ON s.user_id=u.id WHERE c.id=1),
+ (SELECT jsonb_agg(jsonb_build_array(source,enabled) ORDER BY source) FROM curation_source_settings),
+ (SELECT jsonb_agg(jsonb_build_array(source,name,updated_at) ORDER BY source,name) FROM curation_source_keys),
+ (SELECT jsonb_agg(jsonb_build_array(id,sha256,disabled_reason) ORDER BY id) FROM source_plugins),
+ (SELECT max(finished_at) FROM scan_runs),
+ (SELECT jsonb_agg(id ORDER BY id) FROM scan_runs WHERE status='running'))::text`
+
+// ProgressCacheKey 是整理进度与后台队列缓存的键：语言加上决定状态的输入，用户在任何入口改了这些输入都立即重新读取。
+// 队列进度还依赖进程内的两项，它们比数据库晚一点更新，也要进键，否则刚改完时读到的旧状态会留满有效期：
+// 后台程序察觉到的停用、暂停和扫描，以及已登记的插件。
+func (w *Writer) ProgressCacheKey(ctx context.Context, status ProgramStatus, sources *Sources) (string, error) {
+	key := string(i18n.FromContext(ctx))
+	if status != nil {
+		if state := status.State(); state == "disabled" || state == "paused" || state == "waiting_for_scan" {
+			key += "/" + state
+		}
+		key += "/" + sources.pluginVersions()
+	}
+	var inputs string
+	err := w.db.QueryRowContext(ctx, progressInputsSQL).Scan(&inputs)
+	return key + "/" + inputs, err
+}
 
 type ProgramStatus interface {
 	State() string

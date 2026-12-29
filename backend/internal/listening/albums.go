@@ -29,12 +29,11 @@ func (s *Service) AlbumIDs(ctx context.Context, userID string, frequent bool, li
 	})
 }
 
-// frequentAlbumIDs 的次数要数全部记录：先在 play_history_user_track_idx 上按曲目计数，再连到所在组聚合，排序与分页都在库里完成。
+// frequentAlbumIDs 从汇总表取本人每首曲目的次数与最后播放时间，再连到所在组聚合，排序与分页都在库里完成。
 func frequentAlbumIDs(ctx context.Context, tx *sql.Tx, userID string, limit, offset int) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, albumPlayFacts+`, plays AS (
- SELECT track_id,count(*) AS plays,max(played_at) AS last FROM play_history WHERE user_id=$1::uuid GROUP BY track_id
-) SELECT f.group_id::text FROM plays p JOIN facts f ON f.track_id=p.track_id WHERE f.present
- GROUP BY f.group_id ORDER BY sum(p.plays) DESC,max(p.last) DESC,f.group_id LIMIT $2 OFFSET $3`, userID, limit, offset)
+	rows, err := tx.QueryContext(ctx, albumPlayFacts+` SELECT f.group_id::text FROM play_history_track_stats p JOIN facts f ON f.track_id=p.track_id
+ WHERE p.user_id=$1::uuid AND f.present
+ GROUP BY f.group_id ORDER BY sum(p.play_count) DESC,max(p.last_played_at) DESC,f.group_id LIMIT $2 OFFSET $3`, userID, limit, offset)
 	if err != nil {
 		return nil, err
 	}

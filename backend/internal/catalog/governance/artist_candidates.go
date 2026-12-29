@@ -40,7 +40,10 @@ const artistCandidateCoCreditExclusionSQL = ` AND NOT EXISTS (
  JOIN tracks t ON t.id=a.track_id AND t.source_status='present'
  WHERE a.artist_id=r.left_artist_id AND b.artist_id=r.right_artist_id)`
 
-const artistCandidatesGroupedSQL = artistCandidateResolvedSQL + `, visible AS MATERIALIZED (
+var artistCandidatesGroupedSQL = artistCandidateResolvedSQL + artistCandidateGroupsSQL
+
+// artistCandidateGroupsSQL 把解析好的信号按艺人对与名字对汇总、分块，接在 resolved 之后。
+const artistCandidateGroupsSQL = `, visible AS MATERIALIZED (
  SELECT r.*,LEAST(left_artist_id,right_artist_id) AS first_artist,GREATEST(left_artist_id,right_artist_id) AS second_artist
  FROM resolved r WHERE left_artist_id<>right_artist_id AND NOT EXISTS (
  SELECT 1 FROM artist_candidate_ignores i WHERE i.left_key_id=r.left_key_id AND i.right_key_id=r.right_key_id)` + artistCandidateCoCreditExclusionSQL + `
@@ -56,7 +59,9 @@ const artistCandidatesGroupedSQL = artistCandidateResolvedSQL + `, visible AS MA
 )`
 
 // 已忽略分支沿用相同的解析与分块规则，忽略时间来自受治理操作的提交记录。
-const ignoredArtistCandidatesGroupedSQL = artistCandidateResolvedSQL + `, visible AS MATERIALIZED (
+var ignoredArtistCandidatesGroupedSQL = artistCandidateResolvedSQL + ignoredArtistCandidateGroupsSQL
+
+const ignoredArtistCandidateGroupsSQL = `, visible AS MATERIALIZED (
  SELECT r.*,LEAST(left_artist_id,right_artist_id) AS first_artist,GREATEST(left_artist_id,right_artist_id) AS second_artist,
  (SELECT o.created_at FROM artist_candidate_ignores i JOIN operations o ON o.id=i.operation_id
  WHERE i.left_key_id=r.left_key_id AND i.right_key_id=r.right_key_id) AS ignored_at
@@ -75,6 +80,11 @@ const ignoredArtistCandidatesGroupedSQL = artistCandidateResolvedSQL + `, visibl
 
 const nameOrder = "g.evidence_count DESC,g.first_artist,g.second_artist,g.chunk"
 const ignoredNameOrder = "g.ignored_at DESC," + nameOrder
+
+// 名字候选在收件箱里的时间：证据发行的归组观测时间，缺少归组证据时用发行创建时间。
+const nameObservedAt = "max(coalesce(ev.observed_at,r.created_at))"
+const nameObservedSource = " FROM visible v JOIN releases r ON r.id=v.release_id LEFT JOIN release_grouping_evidence ev ON ev.release_id=r.id"
+
 const ignoredNameInfo = `(SELECT jsonb_build_object('at',o.created_at,'operation_id',o.id,'by',` + operations.HandledBySQL + `)
  FROM jsonb_to_recordset(g.key_pairs) k(left_key_id uuid,right_key_id uuid)
  JOIN artist_candidate_ignores i USING(left_key_id,right_key_id) JOIN operations o ON o.id=i.operation_id
@@ -120,23 +130,40 @@ func checkCandidateReady(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-func readNameCandidates(ctx context.Context, tx *sql.Tx, result *catalog.ArtistPage[ArtistCandidate], ignored bool, positions ...int) error {
-	page, size := result.Pagination.Page, result.Pagination.PageSize
-	groupedSQL := artistCandidatesGroupedSQL
-	orderSQL := nameOrder
-	ignoredInfo := "NULL::jsonb"
+// nameCandidateList 是名字候选的一个列表。
+type nameCandidateList struct {
+	groups, order string
+	// ignored 与 at 是一个分块的忽略详情和它在收件箱里的时间。
+	ignored, at string
+}
+
+func nameCandidates(ignored bool) nameCandidateList {
 	if ignored {
-		groupedSQL = ignoredArtistCandidatesGroupedSQL
-		orderSQL = ignoredNameOrder
-		ignoredInfo = ignoredNameInfo
+		return nameCandidateList{groups: ignoredArtistCandidateGroupsSQL, order: ignoredNameOrder, ignored: ignoredNameInfo, at: "g.ignored_at"}
 	}
-	if len(positions) == 0 {
-		if err := tx.QueryRowContext(ctx, groupedSQL+` SELECT count(*) FROM grouped`).Scan(&result.Pagination.Total); err != nil {
-			return err
-		}
+	return nameCandidateList{groups: artistCandidateGroupsSQL, order: nameOrder, ignored: "NULL::jsonb",
+		at: "(SELECT " + nameObservedAt + nameObservedSource + " WHERE v.first_artist=g.first_artist AND v.second_artist=g.second_artist)"}
+}
+
+func readNameCandidates(ctx context.Context, tx *sql.Tx, result *catalog.ArtistPage[ArtistCandidate], ignored bool) error {
+	list := nameCandidates(ignored)
+	if err := tx.QueryRowContext(ctx, artistCandidateResolvedSQL+list.groups+` SELECT count(*) FROM grouped`).Scan(&result.Pagination.Total); err != nil {
+		return err
 	}
-	window, args := candidateWindow("grouped g", orderSQL, page, size, positions)
-	rows, err := tx.QueryContext(ctx, groupedSQL+` SELECT g.first_artist::text,g.second_artist::text,g.evidence_count,g.key_pairs,`+ignoredInfo+`,
+	// 列表项不带收件箱的时间，不必计算。
+	list.at = "NULL::timestamptz"
+	window, args := candidateWindow("grouped g", list.order, result.Pagination.Page, result.Pagination.PageSize)
+	items, _, err := loadNameCandidates(ctx, tx, artistCandidateResolvedSQL, list, window, args...)
+	if err != nil {
+		return err
+	}
+	result.Items = items
+	return nil
+}
+
+// loadNameCandidates 读取 window 从 grouped 中选出的分块，resolved 给出参与汇总的信号。
+func loadNameCandidates(ctx context.Context, tx *sql.Tx, resolved string, list nameCandidateList, window string, args ...any) ([]ArtistCandidate, []candidatePlace, error) {
+	rows, err := tx.QueryContext(ctx, resolved+list.groups+` SELECT g.first_artist||':'||g.second_artist,to_jsonb(`+list.at+`),g.first_artist::text,g.second_artist::text,g.evidence_count,g.key_pairs,`+list.ignored+`,
  COALESCE((SELECT jsonb_agg(reason ORDER BY id) FROM (
  SELECT DISTINCT ON (detail) v.id,detail || jsonb_build_object('release_id',v.release_id) AS reason
  FROM visible v JOIN ranked r ON r.first_artist=v.first_artist AND r.second_artist=v.second_artist
@@ -151,47 +178,46 @@ func readNameCandidates(ctx context.Context, tx *sql.Tx, result *catalog.ArtistP
  'alias_part',v.alias_part)) AS detail) rendered
  WHERE r.first_artist=g.first_artist AND r.second_artist=g.second_artist AND r.chunk=g.chunk
  ORDER BY detail,v.id LIMIT 3) samples),'[]'::jsonb)
- FROM (`+window+`) g ORDER BY `+orderSQL, args...)
+ FROM (`+window+`) g ORDER BY `+list.order, args...)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
+	defer rows.Close()
 	ids := []string{}
+	items, places := []ArtistCandidate{}, []candidatePlace{}
 	for rows.Next() {
+		var place candidatePlace
 		c := ArtistCandidate{Kind: "name"}
 		var keys, reasons, ignoredData []byte
-		if err := rows.Scan(&c.Left.ID, &c.Right.ID, &c.EvidenceCount, &keys, &ignoredData, &reasons); err != nil {
-			rows.Close()
-			return err
+		if err := rows.Scan(&place.key, &place.at, &c.Left.ID, &c.Right.ID, &c.EvidenceCount, &keys, &ignoredData, &reasons); err != nil {
+			return nil, nil, err
 		}
 		c.Ignored = ignoredData
 		if err := json.Unmarshal(keys, &c.KeyPairs); err != nil {
-			rows.Close()
-			return err
+			return nil, nil, err
 		}
 		if err := json.Unmarshal(reasons, &c.Reasons); err != nil {
-			rows.Close()
-			return err
+			return nil, nil, err
 		}
 		ids = append(ids, c.Left.ID, c.Right.ID)
-		result.Items = append(result.Items, c)
+		items, places = append(items, c), append(places, place)
 	}
-	err = rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
 	rows.Close()
-	if err != nil {
-		return err
-	}
 	summaries, err := catalog.NewStore(tx).LoadArtistSummaries(ctx, ids)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	for i := range result.Items {
-		c := &result.Items[i]
+	for i := range items {
+		c := &items[i]
 		left, lok := summaries[c.Left.ID]
 		right, rok := summaries[c.Right.ID]
 		if !lok || !rok {
-			return fmt.Errorf("candidate missing artist summary")
+			return nil, nil, fmt.Errorf("candidate missing artist summary")
 		}
 		c.Left, c.Right = left, right
 	}
-	return nil
+	return items, places, nil
 }

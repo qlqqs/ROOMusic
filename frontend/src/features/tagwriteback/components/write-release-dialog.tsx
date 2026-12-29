@@ -215,7 +215,7 @@ function NewCover({ present, artworkId }: { present: boolean; artworkId: string 
   const m = useMessages(tagWritebackMessages);
   if (!present) return <span className={styles.muted}>—</span>;
   if (artworkId === null) return <span>{m.trackCover}</span>;
-  return <img className={styles.thumb} src={artworkPath(artworkId)} alt={m.newCover} />;
+  return <img className={styles.thumb} src={artworkPath(artworkId, 128)} alt={m.newCover} />;
 }
 
 /** 保持原样：待核实的标签、旁边已有歌词文件的曲目、写不了的文件（按原因计数）。 */

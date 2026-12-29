@@ -48,7 +48,9 @@ func completeVersionClueCorrection(t *testing.T, f pendingRefreshFixture, id str
 	f.exec(t, `UPDATE tracks SET scan_tags=jsonb_build_object('comments',$2::jsonb)
 		WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, id, jsonValue(comments))
 	projectVersionClueScopes(t, f, id)
-	claims, err := f.writer.ReadyCorrections(ctx, time.Now(), nil)
+	others, err := queueIDs(f.db.QueryContext(ctx, `SELECT 'release/'||id FROM releases WHERE id<>$1`, id))
+	requirePendingRefreshOK(t, err)
+	claims, err := f.writer.ReadyCorrections(ctx, time.Now(), others)
 	requirePendingRefreshOK(t, err)
 	if len(claims) != 1 || !slices.Contains(claims[0].Releases, id) {
 		t.Fatalf("应领取合成发行所属的修正范围：%+v", claims)

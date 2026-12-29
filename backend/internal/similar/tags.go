@@ -49,27 +49,41 @@ func (s *Service) TagMatches(ctx context.Context, conditions []TagCondition) ([]
 		}
 		columns[i] = col
 	}
-	idx, err := s.snapshot(ctx)
+	var matches []TagMatch
+	err := s.read(ctx, func(idx *Index) (err error) {
+		matches, err = idx.tagMatches(ctx, conditions, columns)
+		return err
+	})
+	return matches, err
+}
+
+func (idx *Index) hasTags(at int32) bool { return idx.tagged[at] }
+
+func (idx *Index) tagMatches(ctx context.Context, conditions []TagCondition, columns []int) ([]TagMatch, error) {
+	var parts []*[]TagMatch
+	err := idx.scan(ctx, tagSection, idx.hasTags, func() func(int32, []byte) {
+		part := new([]TagMatch)
+		parts = append(parts, part)
+		return func(at int32, tags []byte) {
+			for i, c := range conditions {
+				value := probability(tags[columns[i]])
+				if c.Min != nil && value < *c.Min || c.Max != nil && value > *c.Max {
+					return
+				}
+			}
+			m := TagMatch{TrackID: idx.ids[at].String(), Scores: make([]float64, len(columns))}
+			for i, col := range columns {
+				m.Scores[i] = probability(tags[col])
+			}
+			*part = append(*part, m)
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
 	matches := []TagMatch{}
-tracks:
-	for _, t := range idx.tracks {
-		if t.tags == nil {
-			continue
-		}
-		for i, c := range conditions {
-			value := probability(t.tags[columns[i]])
-			if c.Min != nil && value < *c.Min || c.Max != nil && value > *c.Max {
-				continue tracks
-			}
-		}
-		m := TagMatch{TrackID: t.id, Scores: make([]float64, len(columns))}
-		for i, col := range columns {
-			m.Scores[i] = probability(t.tags[col])
-		}
-		matches = append(matches, m)
+	for _, part := range parts {
+		matches = append(matches, *part...)
 	}
 	sort.Slice(matches, func(i, j int) bool {
 		if matches[i].Scores[0] == matches[j].Scores[0] {
@@ -85,24 +99,56 @@ func (s *Service) TagCounts(ctx context.Context, threshold float64) (map[string]
 	if !validProbability(threshold) {
 		return nil, fmt.Errorf("invalid tag threshold %g", threshold)
 	}
-	idx, err := s.snapshot(ctx)
+	var counts [sonic.TagCount]int
+	err := s.read(ctx, func(idx *Index) (err error) {
+		counts, err = idx.tagCounts(ctx, threshold)
+		return err
+	})
 	if err != nil {
 		return nil, err
-	}
-	var counts [sonic.TagCount]int
-	for _, t := range idx.tracks {
-		if t.tags == nil {
-			continue
-		}
-		for i, v := range t.tags {
-			if probability(v) >= threshold {
-				counts[i]++
-			}
-		}
 	}
 	result := make(map[string]int, len(counts))
 	for i, n := range counts {
 		result[tagKeys[i]] = n
 	}
 	return result, nil
+}
+
+// tagCounts 把结果随索引缓存，换上新索引后重算。分数只有 256 级，达到阈值的最低一级就是缓存键。
+func (idx *Index) tagCounts(ctx context.Context, threshold float64) ([sonic.TagCount]int, error) {
+	lowest := 0
+	for probability(uint8(lowest)) < threshold {
+		lowest++
+	}
+	idx.countsMu.Lock()
+	defer idx.countsMu.Unlock()
+	if counts, ok := idx.counts[lowest]; ok {
+		return counts, nil
+	}
+	var parts []*[sonic.TagCount]int
+	err := idx.scan(ctx, tagSection, idx.hasTags, func() func(int32, []byte) {
+		part := new([sonic.TagCount]int)
+		parts = append(parts, part)
+		return func(_ int32, tags []byte) {
+			for i, v := range tags {
+				if int(v) >= lowest {
+					part[i]++
+				}
+			}
+		}
+	})
+	var counts [sonic.TagCount]int
+	if err != nil {
+		return counts, err
+	}
+	for _, part := range parts {
+		for i, n := range part {
+			counts[i] += n
+		}
+	}
+	if idx.counts == nil {
+		idx.counts = map[int][sonic.TagCount]int{}
+	}
+	idx.counts[lowest] = counts
+	return counts, nil
 }

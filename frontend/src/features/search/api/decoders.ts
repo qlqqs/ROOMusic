@@ -1,7 +1,7 @@
 import { decode as d } from "../../../shared/api";
 import { utf8ByteLength } from "../../../shared/lib/bytes";
 import { artistSummaryDecoder } from "../../catalog/api/artist-summary";
-import { catalogStateDecoder, releaseGroupSummaryDecoder } from "../../catalog/api/decoders";
+import { BOUNDED_COUNT_LIMIT, boundedPaginationDecoder, type BoundedPaginationDTO, catalogStateDecoder, releaseGroupSummaryDecoder } from "../../catalog/api/decoders";
 import { trackSummaryDecoder, type TrackSummaryDTO } from "../../catalog/api/track-summary";
 
 // 全局搜索（GET /search/suggestions 与 GET /search）的响应。上限与后端合同一致，超界的响应整体拒绝，而不是截断后显示。
@@ -11,8 +11,6 @@ import { trackSummaryDecoder, type TrackSummaryDTO } from "../../catalog/api/tra
 export const MAX_SUGGESTION_LIMIT = 8;
 /** 结果每页最多几条（page_size 的上限）。 */
 export const MAX_RESULT_PAGE_SIZE = 100;
-/** 计数探测的阈值：超过时 total 固定为 1,000，total_relation 为 gte，页面显示“1,000+”。 */
-export const SEARCH_COUNT_LIMIT = 1000;
 /** 回显的查询词：去掉首尾空白后不超过 200 个 UTF-8 字节（与后端的上限一样按字节，不按字符）。 */
 const MAX_QUERY_BYTES = 200;
 /** 命中说明里的原文与别名：不超过 4,096 个 UTF-8 字节。 */
@@ -95,26 +93,10 @@ const artistItemDecoder = d.object({
   match: matchDecoder,
 });
 
-// 搜索专用的分页：total 不超过 1,000；total_relation 为 gte 时 total 是下界（固定为 1,000），不能据此算末页，翻页只看 has_more。
-// 计数与页查询来自同一快照，三者不能互相矛盾：
-// - eq：has_more 恰好等于“本页之后还有结果”（page × page_size < total）；
-// - gte：实际至少 1,001 条，本页结束位置不到 1,001 时一定还有下一页，has_more 不能是 false。
-const searchPaginationShape = d.object({
-  page: d.integer({ min: 1 }),
-  page_size: d.integer({ min: 1, max: MAX_RESULT_PAGE_SIZE }),
-  total: d.integer({ min: 0, max: SEARCH_COUNT_LIMIT }),
-  total_relation: d.oneOf(["eq", "gte"]),
-  has_more: d.boolean(),
-});
-const searchPaginationDecoder: d.Decoder<d.Infer<typeof searchPaginationShape>> = (input, path) => {
-  const pagination = searchPaginationShape(input, path);
-  const pageEnd = pagination.page * pagination.page_size;
-  if (pagination.total_relation === "gte") {
-    if (pagination.total !== SEARCH_COUNT_LIMIT) throw new d.DecodeError(`${path}.total`, `total_relation 为 gte 时 total 应为 ${SEARCH_COUNT_LIMIT}`);
-    if (!pagination.has_more && pageEnd <= SEARCH_COUNT_LIMIT) throw new d.DecodeError(`${path}.has_more`, "结果超过 1,000 条时，这一页之后一定还有结果");
-  } else if (pagination.has_more !== pageEnd < pagination.total) {
-    throw new d.DecodeError(`${path}.has_more`, "与精确总数矛盾");
-  }
+// 搜索结果的分页与带筛选词的列表同一规则；搜索总是有界计数，精确总数也不会超过 1,000。
+const searchPaginationDecoder: d.Decoder<BoundedPaginationDTO> = (input, path) => {
+  const pagination = boundedPaginationDecoder(input, path);
+  if (pagination.total > BOUNDED_COUNT_LIMIT) throw new d.DecodeError(`${path}.total`, `不应超过 ${BOUNDED_COUNT_LIMIT}`);
   return pagination;
 };
 

@@ -1,5 +1,5 @@
 import { decode as d } from "../../../../shared/api";
-import { paginationDecoder } from "../decoders";
+import { boundedPaginationDecoder } from "../decoders";
 import { trackSummaryDecoder } from "../track-summary";
 
 // 歌曲列表（GET /api/v1/tracks）与它的播放全部 / 随机播放候选（GET /api/v1/tracks/queue）。
@@ -20,7 +20,7 @@ function checked<T>(decoder: d.Decoder<T>, check: (value: T) => string | null): 
 const songPageDecoder = checked(
   d.object({
     items: d.array(trackSummaryDecoder, { max: 100 }),
-    pagination: paginationDecoder,
+    pagination: boundedPaginationDecoder,
   }),
   (page) => {
     if (page.items.length > page.pagination.page_size) return "items 多于 page_size";

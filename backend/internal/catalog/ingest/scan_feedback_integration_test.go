@@ -83,21 +83,9 @@ func feedbackPersist(t *testing.T, db *sql.DB, f *ScanFeedback, root string, c O
 	}
 	return id
 }
-func feedbackSummary(t *testing.T, db *sql.DB, f *ScanFeedback) ScanChangeSummary {
+func feedbackSummary(t *testing.T, _ *sql.DB, f *ScanFeedback) ScanChangeSummary {
 	t.Helper()
-	tx, err := db.BeginTx(context.Background(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	result, err := SummarizeScanChanges(context.Background(), tx, f.scanID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	return result
+	return f.Summary()
 }
 func feedbackTracks(t *testing.T, db *sql.DB, releaseID string) []string {
 	t.Helper()
@@ -224,15 +212,15 @@ func TestPostgreSQLScanFeedbackMissingBatchesAtomic(t *testing.T) {
 	feedbackExec(t, db, `INSERT INTO tracks(id,medium_id,position,title,artist,source_root_id,relative_path,observed_at)
 		SELECT gen_random_uuid(),$1,n,'A','Artist',$2,n||'.flac',now()-interval '1 hour' FROM generate_series(1,1000) n`, medium, root)
 	testsupport.RefreshFieldLayers(t, db, release)
-	// 按删除了发行字段的语句计数，跳过只清理旧曲目归属的 DELETE。
-	feedbackExec(t, db, `CREATE TABLE test_missing_refreshes(release_id uuid NOT NULL);
+	// 每次刷新恰好执行一条插入语句，没有新行时语句级触发器照样触发。库里只有这一张发行。
+	feedbackExec(t, db, `CREATE TABLE test_missing_refreshes(n integer NOT NULL);
 		CREATE FUNCTION test_count_missing_refresh() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
-			INSERT INTO test_missing_refreshes SELECT DISTINCT release_id FROM removed_fields WHERE track_id IS NULL;
+			INSERT INTO test_missing_refreshes VALUES(1);
 			RETURN NULL;
 		END $$;
-		CREATE TRIGGER test_count_missing_refresh AFTER DELETE ON catalog_field_layers
-		REFERENCING OLD TABLE AS removed_fields FOR EACH STATEMENT EXECUTE FUNCTION test_count_missing_refresh();`)
+		CREATE TRIGGER test_count_missing_refresh AFTER INSERT ON catalog_field_layers
+		FOR EACH STATEMENT EXECUTE FUNCTION test_count_missing_refresh();`)
 	f := NewScanFeedback(feedbackRun(t, db))
 	tx, err := db.BeginTx(context.Background(), nil)
 	if err != nil {
@@ -267,7 +255,7 @@ func TestPostgreSQLScanFeedbackMissingBatchesAtomic(t *testing.T) {
 	if got := feedbackSummary(t, db, f); got != (ScanChangeSummary{Albums: ChangeCounts{Missing: 1}, Tracks: ChangeCounts{Missing: 1000}}) {
 		t.Fatalf("batch: %+v", got)
 	}
-	if got := searchFeedbackCount(t, db, `SELECT count(*) FROM test_missing_refreshes WHERE release_id=$1`, release); got != 1 {
+	if got := searchFeedbackCount(t, db, `SELECT count(*) FROM test_missing_refreshes`); got != 1 {
 		t.Fatalf("同一发行的 1,000 首缺失曲目应合并刷新一次，实际 %d 次", got)
 	}
 	f = NewScanFeedback(feedbackRun(t, db))
@@ -580,7 +568,7 @@ func TestPostgreSQLScanFeedbackGovernanceDoesNotRewriteEarlierVisibility(t *test
 		if f.Broken() {
 			t.Fatal(f.Err())
 		}
-		if err := tx.Commit(); err != nil {
+		if err := batch.Finish(context.Background()); err != nil {
 			t.Fatal(err)
 		}
 	}

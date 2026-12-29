@@ -253,7 +253,7 @@ func borrowFingerprints(ctx context.Context, database StagingDB, scanID, rootID 
         FROM tracks t
         WHERE t.source_root_id=$2::uuid AND t.source_status='present'
           AND t.content_fingerprint IS NOT NULL AND t.source_size IS NOT NULL AND t.source_modified_at IS NOT NULL
-          AND ($3::text[] IS NULL OR `+TrackDirectorySQL+`=ANY($3))
+          AND `+trackInScanScopeSQL("$3", directories)+`
           AND NOT `+heldSourceMatches+`
           AND NOT EXISTS (SELECT 1 FROM scan_observations used
               WHERE used.scan_run_id=$1::uuid AND used.root_id=$2::uuid AND used.matched_track_id=t.id)
@@ -346,15 +346,22 @@ func resolveFingerprints(ctx context.Context, database StagingDB, scanID, rootID
 			return err
 		}
 		replan := false
+		var computed fingerprintWrites
 		for index, source := range paths {
 			path := source.path
+			if results[index].err != nil {
+				// 失败和变化会暂缓或撤回整个范围，之前算出的指纹先写入。
+				if err := computed.flush(ctx, database, scanID, rootID); err != nil {
+					return err
+				}
+			}
 			if errors.Is(results[index].err, ErrSourceChanged) {
-				scopes, count, err := DiscardChangedFile(ctx, database, scanID, rootID, path)
+				discarded, err := DiscardChangedFile(ctx, database, scanID, rootID, path)
 				if err != nil {
 					return err
 				}
-				plan.ChangedSourceHolds += count
-				for _, scope := range scopes {
+				plan.ChangedSourceHolds += discarded.Held
+				for _, scope := range discarded.Scopes {
 					if _, err := database.ExecContext(ctx, `UPDATE scan_observations SET candidate_key=NULL WHERE scan_run_id=$1 AND root_id=$2 AND organization_scope=$3`, scanID, rootID, scope); err != nil {
 						return err
 					}
@@ -365,9 +372,12 @@ func resolveFingerprints(ctx context.Context, database StagingDB, scanID, rootID
 				replan = true
 				continue
 			}
-			if err := applyFingerprint(ctx, database, scanID, rootID, path, results[index], plan); err != nil {
+			if err := applyFingerprint(ctx, database, scanID, rootID, path, results[index], &computed, plan); err != nil {
 				return err
 			}
+		}
+		if err := computed.flush(ctx, database, scanID, rootID); err != nil {
+			return err
 		}
 		if replan {
 			// CUE 观察撤回后，原本隐藏的物理轨可能成为候选。
@@ -396,8 +406,23 @@ type fingerprintResult struct {
 	err   error
 }
 
-// applyFingerprint 只在规划调用方按路径顺序写入，工作者不接触数据库或诊断状态。
-func applyFingerprint(ctx context.Context, database StagingDB, scanID, rootID, path string, result fingerprintResult, plan *RootPlan) error {
+// fingerprintWrites 攒下一页里连续算出的指纹，一条语句写入。
+type fingerprintWrites struct{ paths, values []string }
+
+func (w *fingerprintWrites) flush(ctx context.Context, database Execer, scanID, rootID string) error {
+	if len(w.paths) == 0 {
+		return nil
+	}
+	_, err := database.ExecContext(ctx, `UPDATE scan_observations o SET content_fingerprint=f.value
+		FROM unnest($3::text[],$4::text[]) AS f(path,value)
+		WHERE o.scan_run_id=$1::uuid AND o.root_id=$2::uuid AND o.candidate_key IS NOT NULL AND NOT o.withheld
+		  AND o.content_fingerprint IS NULL AND o.fingerprint_path=f.path`, scanID, rootID, w.paths, w.values)
+	w.paths, w.values = w.paths[:0], w.values[:0]
+	return err
+}
+
+// applyFingerprint 只在规划调用方按路径顺序执行，工作者不接触数据库或诊断状态。
+func applyFingerprint(ctx context.Context, database StagingDB, scanID, rootID, path string, result fingerprintResult, computed *fingerprintWrites, plan *RootPlan) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -414,26 +439,28 @@ func applyFingerprint(ctx context.Context, database StagingDB, scanID, rootID, p
 	if result.value == "" {
 		return nil
 	}
-	_, err := database.ExecContext(ctx, `UPDATE scan_observations SET content_fingerprint=$3
-		WHERE scan_run_id=$1::uuid AND root_id=$2::uuid AND candidate_key IS NOT NULL AND NOT withheld
-		  AND content_fingerprint IS NULL AND fingerprint_path=$4`, scanID, rootID, result.value, path)
-	return err
+	computed.paths = append(computed.paths, path)
+	computed.values = append(computed.values, result.value)
+	return nil
 }
 
 // 配对键：(指纹, CUE 起点, CUE 终点)，空值按相等处理。曲目侧只有 CUE 虚拟轨才带区间——物理轨的 cue_* 列可能保存着
 // 单轨 CUE 合并进来的证据，而暂存的物理观察没有这些值。
-const (
-	vanishedTracksCTE = `vanished AS (
+func vanishedTracksCTE(directories []string) string {
+	return `vanished AS (
 		SELECT t.id, t.content_fingerprint AS fingerprint,
 		       CASE WHEN t.source_kind='cue_virtual' THEN t.cue_index_frames END AS index_frames,
 		       CASE WHEN t.source_kind='cue_virtual' THEN t.cue_end_frames END AS end_frames
 		FROM tracks t
 		WHERE t.source_root_id=$2::uuid AND t.source_status='present' AND t.content_fingerprint IS NOT NULL
-		  AND ($3::text[] IS NULL OR ` + TrackDirectorySQL + `=ANY($3))
+		  AND ` + trackInScanScopeSQL("$3", directories) + `
           AND NOT ` + heldSourceMatches + `
 		  AND NOT EXISTS (SELECT 1 FROM scan_observations used
 		                  WHERE used.scan_run_id=$1::uuid AND used.root_id=$2::uuid AND used.planned_track_id=t.id)
 	)`
+}
+
+const (
 	newSourcesCTE = `new_sources AS (
 		SELECT o.id, o.organization_scope, COALESCE(o.fingerprint_path, o.relative_path) AS path,
 		       o.content_fingerprint AS fingerprint, o.cue_index_frames AS index_frames, o.cue_end_frames AS end_frames
@@ -448,7 +475,7 @@ const (
 // 本轮消失的曲目按指纹键配对；两侧都恰好一条才沿用原曲目。其余不重绑定，逐键记 identity_ambiguous；
 // 配对后仍为空的换内容观察写为新曲目，记 content_replaced。
 func pairVanishedTracks(ctx context.Context, database StagingDB, scanID, rootID string, directories []string, plan *RootPlan) error {
-	if _, err := database.ExecContext(ctx, `WITH `+vanishedTracksCTE+`, `+newSourcesCTE+`,
+	if _, err := database.ExecContext(ctx, `WITH `+vanishedTracksCTE(directories)+`, `+newSourcesCTE+`,
 		keyed_vanished AS (SELECT v.*, COUNT(*) OVER (PARTITION BY v.fingerprint, v.index_frames, v.end_frames) AS peers FROM vanished v),
 		keyed_new AS (SELECT n.*, COUNT(*) OVER (PARTITION BY n.fingerprint, n.index_frames, n.end_frames) AS peers FROM new_sources n)
 		UPDATE scan_observations o SET planned_track_id=pair.track_id
@@ -461,7 +488,7 @@ func pairVanishedTracks(ctx context.Context, database StagingDB, scanID, rootID 
 		return err
 	}
 	// 配对完成后，仍在两侧都非空的键就是歧义键。
-	rows, err := database.QueryContext(ctx, `WITH `+vanishedTracksCTE+`, `+newSourcesCTE+`
+	rows, err := database.QueryContext(ctx, `WITH `+vanishedTracksCTE(directories)+`, `+newSourcesCTE+`
 		SELECT first_path, COUNT(*) OVER () FROM (
 			SELECT MIN(n.path) AS first_path
 			FROM new_sources n
@@ -526,7 +553,7 @@ func withholdSuspiciousScopes(ctx context.Context, database StagingDB, scanID, r
 		         WHERE v.fingerprint=o.content_fingerprint AND v.index_frames IS NOT DISTINCT FROM o.cue_index_frames AND v.end_frames IS NOT DISTINCT FROM o.cue_end_frames)))
 		GROUP BY o.organization_scope
 	)`
-	rows, err := database.QueryContext(ctx, `WITH `+vanishedTracksCTE+`, `+suspiciousCTE+`
+	rows, err := database.QueryContext(ctx, `WITH `+vanishedTracksCTE(directories)+`, `+suspiciousCTE+`
 		SELECT first_path, COUNT(*) OVER () FROM suspicious
 		ORDER BY organization_scope LIMIT `+fmt.Sprint(maxPlanDiagnosticsPerKind), scanID, rootID, directories)
 	if err != nil {
@@ -544,7 +571,7 @@ func withholdSuspiciousScopes(ctx context.Context, database StagingDB, scanID, r
 		return err
 	}
 	rows.Close()
-	_, err = database.ExecContext(ctx, `WITH `+vanishedTracksCTE+`, `+suspiciousCTE+`
+	_, err = database.ExecContext(ctx, `WITH `+vanishedTracksCTE(directories)+`, `+suspiciousCTE+`
 		UPDATE scan_observations SET withheld=TRUE
 		WHERE scan_run_id=$1::uuid AND root_id=$2::uuid AND organization_scope IN (SELECT organization_scope FROM suspicious)`, scanID, rootID, directories)
 	return err

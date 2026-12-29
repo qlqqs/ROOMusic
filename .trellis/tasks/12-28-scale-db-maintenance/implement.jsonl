@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "JIT、优化器参数禁令与存储参数的边界"}
+{"file": ".trellis/spec/backend/database-migration-guidelines.md", "reason": "迁移执行器、回退 SQL 规则与迁移清单"}
+{"file": ".trellis/spec/backend/deployment-environment-contracts.md", "reason": "内置库参数、部署文件默认值与校验脚本的合同"}
+{"file": ".trellis/spec/backend/deployment-fnos-contracts.md", "reason": "飞牛包 cmd/common 导出的环境变量"}
+{"file": ".trellis/spec/backend/search-contracts.md", "reason": "检索投影构建、build_id、发布与工作表的合同"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}

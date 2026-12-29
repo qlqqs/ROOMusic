@@ -28,7 +28,7 @@ func TestPostgreSQLNormalizedSearchPreservesExplicitAddedAtSort(t *testing.T) {
 		t.Fatalf("默认搜索相关性：%+v, %v", ranked, err)
 	}
 	params.Sort = ReleaseGroupSortAddedAtDesc
-	page, err := ReadReleaseGroupsByAddedAt(ctx, f.database, params)
+	page, err := f.store.ListReleaseGroups(ctx, params)
 	if err != nil || page.Total != 2 || len(page.Items) != 1 || page.Items[0].ID != newer.groupID || page.Items[0].AddedAt.Year() != 2025 || page.Items[0].Representative.ID != newer.releaseID {
 		t.Fatalf("按加入时间搜索：%+v, %v", page, err)
 	}

@@ -79,38 +79,54 @@ func (e Endpoint) invoke(ctx context.Context, mux *http.ServeMux, logger *slog.L
 	return e.fitPage(mux, logger, c, req, out)
 }
 
+// fitPage 缩短超过上限的一页。页长仍逐次减半，但先按首次结果里各项的字节数跳过放不下的页长，一般只重新读取一次。
 func (e Endpoint) fitPage(mux *http.ServeMux, logger *slog.Logger, c tool.Caller, req *http.Request, out json.RawMessage) (json.RawMessage, error) {
-	type pagination struct {
-		Page int `json:"page"`
-		Size int `json:"page_size"`
+	type list struct {
+		Items      []json.RawMessage `json:"items"`
+		Pagination struct {
+			Page int `json:"page"`
+			Size int `json:"page_size"`
+		} `json:"pagination"`
 	}
 	var envelope struct {
-		Pagination  pagination `json:"pagination"`
-		AddedAlbums struct {
-			Pagination pagination `json:"pagination"`
-		} `json:"added_albums"`
+		list
+		AddedAlbums list `json:"added_albums"`
 	}
 	if err := json.Unmarshal(out, &envelope); err != nil {
 		return nil, err
 	}
-	page := envelope.Pagination
-	if page.Size == 0 {
-		page = envelope.AddedAlbums.Pagination
+	first := envelope.list
+	if first.Pagination.Size == 0 {
+		first = envelope.AddedAlbums
+	}
+	size, offset := first.Pagination.Size, (first.Pagination.Page-1)*first.Pagination.Size
+	// 新页必须从原页首项开始；奇数页长减半后可能无法对齐原偏移。
+	shrink := func() {
+		size /= 2
+		for offset%size != 0 {
+			size--
+		}
+	}
+	firstBytes := len(out)
+	estimate := func() int {
+		total := firstBytes
+		for _, item := range first.Items[min(size, len(first.Items)):] {
+			total -= len(item) + 1
+		}
+		return total
 	}
 	query := req.URL.Query()
 	var err error
-	offset := (page.Page - 1) * page.Size
-	for page.Size > 1 && len(out) > tool.DefaultMaxOutputBytes {
+	for size > 1 && len(out) > tool.DefaultMaxOutputBytes {
 		if err := req.Context().Err(); err != nil {
 			return nil, err
 		}
-		// 新页必须从原页首项开始；奇数页长减半后可能无法对齐原偏移。
-		page.Size /= 2
-		for offset%page.Size != 0 {
-			page.Size--
+		shrink()
+		for size > 1 && estimate() > tool.DefaultMaxOutputBytes {
+			shrink()
 		}
-		query.Set("page", strconv.Itoa(offset/page.Size+1))
-		query.Set("page_size", strconv.Itoa(page.Size))
+		query.Set("page", strconv.Itoa(offset/size+1))
+		query.Set("page_size", strconv.Itoa(size))
 		retry := req.Clone(req.Context())
 		retry.URL.RawQuery = query.Encode()
 		out, err = e.callCatalog(mux, logger, c, retry)
@@ -120,7 +136,7 @@ func (e Endpoint) fitPage(mux *http.ServeMux, logger *slog.Logger, c tool.Caller
 	}
 	if len(out) > tool.DefaultMaxOutputBytes && (e.Tool == "api_list_conflicts" || e.Tool == "api_get_match_candidate") {
 		// 曲表页已经缩到单项。保留明确的失败状态，避免把不完整的曲目当作版本证据。
-		return nil, &tool.Error{Code: "result_too_large", Message: fmt.Sprintf("第 %d 页的单项证据超过工具上限。请在待处理页查看。", offset/page.Size+1)}
+		return nil, &tool.Error{Code: "result_too_large", Message: fmt.Sprintf("第 %d 页的单项证据超过工具上限。请在待处理页查看。", offset/size+1)}
 	}
 	return out, nil
 }

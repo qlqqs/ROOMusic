@@ -382,7 +382,7 @@ func (s *Service) SetOutputState(ctx context.Context, userID, deviceID string, s
 		if e := store.UpdateDevice(ctx, userID, d); e != nil {
 			return e
 		}
-		return store.UpdateZone(ctx, userID, p)
+		return store.UpdateZone(ctx, userID, z.persisted, p)
 	}); err != nil {
 		z.mu.Unlock()
 		return DeviceResult{}, err

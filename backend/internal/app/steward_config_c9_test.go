@@ -146,7 +146,7 @@ func newC9Fixture(t *testing.T) *c9Fixture {
 	// 与生产一致装配渲染解码能力；测试只声明 FLAC，ALAC 用来覆盖不支持的格式。
 	audio := playback.NewService(db, []string{dir, backupDir}, playback.WithRenderDecoders(playlistTestDecoders{}))
 	progress := playback.NewAnalysisProgressProvider(db, analysis.Version, nil)
-	f.diagnostics = newDiagnostics(db, config.Server{DataDirectory: dir, Backup: config.Backup{Directory: backupDir}}, f.scans, options{diagnosticLogs: ring, startedAt: time.Now().Add(-time.Minute)})
+	f.diagnostics = newDiagnostics(db, config.Server{DataDirectory: dir, Backup: config.Backup{Directory: backupDir}}, f.scans, catalog.NewStore(db), options{diagnosticLogs: ring, startedAt: time.Now().Add(-time.Minute)})
 	f.diagnostics.InstanceKeyPath = secret.InstanceKeyPath(dir)
 	cfg := stewardConfig{diagnostics: f.diagnostics, backups: f.backups, audio: audio, progress: progress, dsp: f.dsp}
 	guard := identity.NewGuardWithSameHost(db)

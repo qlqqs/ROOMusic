@@ -209,7 +209,7 @@ func subsonicBrowseResult[T any](t *testing.T, f *subsonicBrowseFixture, format,
 	return out
 }
 
-func TestSubsonicBrowseProtocol(t *testing.T) {
+func TestPostgreSQLSubsonicBrowseProtocol(t *testing.T) {
 	f := newSubsonicBrowseFixture(t)
 	f.publish(t)
 	for _, format := range []string{"json", "xml"} {

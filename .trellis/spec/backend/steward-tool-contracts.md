@@ -12,6 +12,8 @@
 
 受保护的会话写入按路径家族拒用。目录浏览与全局诊断导出的读取项标记为 `ModelSafe=false`，清单给出拒用理由。单专辑诊断报告 `GET /api/v1/admin/diagnostics/release-groups/{id}` 适用通用读取。诊断 SQL 使用独立只读账号，文件诊断的绝对路径限定在实例数据目录和部署目录。完整边界见 [ADR 0005 第 3 节](../../../docs/architecture/adr/0005-steward-data-and-egress.md)。
 
+同时接受 `page` 和 `page_size` 的具名读取接口，结果超过 64 KiB 时自动缩页（`apitools` 的 `fitPage`）。页长逐次减半，除不尽原偏移时再减到能整除，新页始终从原页首项开始。先按首次结果里各项的字节数算出哪一档放得下，直接用这一档重新读取，一般只重查一次，仍超出时继续减半。返回的 `pagination` 是实际页码与页长。缩到单项仍超出时，`api_list_conflicts` 与 `api_get_match_candidate` 返回 `result_too_large`，其余按通用规则截断。
+
 后台整理和后台调查各用独立注册表。调查从对话工具中自动选取 `ScopeRead`，另加入 `file_issue_report`。个人范围的 `find_api` 和 `call_api` 即使标记为 `ReadOnly` 也不进入调查；每次预览和调用仍检查身份与可用条件。
 
 写工具沿用 shared 预览。方案项、预览和开始／结束事件提供 `label`、`sensitive`、`user_fields`；预览另有 `summary`。会话详情的 `messages[].tool_calls[]` 仅对延迟工具按当前注册表补上 `label` 和布尔值 `sensitive`。用户字段为 `{name,label,secret,optional?}`。确认接口的 `user_values` 以方案项 ID 和字段名索引，只在当前执行请求内传递。可选字段省略表示沿用原值，显式提交空串表示清除密钥或代理密码；不写入管家数据库、模型历史、日志或事件。已批准项恢复时若填写值已失效，记为失败并要求重新发起。
@@ -101,7 +103,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | 工具 | 最低身份 | 参数（* 必填） | 调用的读取方法与输出 | 相对 REST 去掉或收窄的内容 |
 | --- | --- | --- | --- | --- |
 | `search_library` | 成员 | `type`*：`albums/tracks/artists`、`q`（≤ 200，无 `where` 时必填）、`where`、分页 | 关键词用 `Search`；`SearchFiltered` 另给每项 `matched`，专辑另带 `matched_release_id` | 仅专辑和曲目支持条件 |
-| `list_albums` | 成员 | `q`、`attention`：`required`、`where`、分页 | `ListReleaseGroups` 或 `FilterReleaseGroups` → `{items, pagination}`；带条件时每组另附 `matched_release_id` 和 `matched` | — |
+| `list_albums` | 成员 | `q`、`attention`：`required`、`where`、分页 | `ListReleaseGroups` 或 `FilterReleaseGroups` → `{items, pagination}`，`pagination` 含 `total_relation` 与 `has_more`：只带 `q` 时 `gte` 表示总数是下界，用 `where` 时总数精确；带条件时每组另附 `matched_release_id` 和 `matched` | — |
 | `get_album` | 成员 | `id`*、分页 | `LoadReleaseGroup`；`pagination` 只分 `releases`，另带 `releases_truncated` | 版本最多是服务层给出的前 100 个 |
 | `get_release` | 成员 | `id`*、分页 | 版本摘要、头信息、`media`、署名、证据摘要；`pagination` 对所有介质的曲目统一分页，空介质不返回 | 没有歌词；曲目来源只有文件名 |
 | `get_track` | 成员 | `id`* | `LoadTrackSummaries` 的摘要 + `detail`（所在版本里的 `ReleaseTrack`，缺失曲目为 `null`） | 没有歌词 |
@@ -115,7 +117,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | `list_scans` | 管理员 | 分页 | `library.Service.ListScans` → `{items, pagination}` | `root_progress` 只有 `{index, total, id}`，没有根目录名称 |
 | `get_scan_report` | 管理员 | `id`*、分页 | `GetScanReport`（分页作用于 `added_albums.items`） | — |
 | `get_scan_status` | 成员 | 无 | `ActiveScan` → `{scan}`，无活动扫描时 `null` | `root_progress` 没有名称；成员另外没有 `id` |
-| `list_operations` | 管理员 | `release_id`、`group_id`、`artist_id`（并集）、分页 | `operations.List` + 各 `Kind.Describe` → `{items: [{id, type, created_at, release, album, artist, changes, reverts, reverted_by, revertible, origin}], pagination}` | 没有操作者、请求标识、前后状态原文 |
+| `list_operations` | 管理员 | `release_id`、`group_id`、`artist_id`（并集）、分页 | `operations.Reader.List` + 各 `Kind.Describe` → `{items: [{id, type, created_at, release, album, artist, changes, reverts, reverted_by, revertible, origin}], pagination}` | 没有操作者、请求标识、前后状态原文 |
 
 - 两个工具的 `where` 取 `{"all":[...]}` 或 `{"any":[...]}`，可再嵌一层组，最多八个 `{field,op,value}`。同一可见版本满足条件才命中，同组有多个命中版本时取 ID 最小者；曲目必须现存，按其当前版本判断专辑条件。可叠加关键词；待关注按整组判断。管家工具数量不变。
 - 专辑字段为 `album.title/artist/year/label/catalog_number/barcode/types/media_type/added_at/latest_scan_added/mb_match`，曲目字段为 `track.title/artist/artist_link/number/disc/duration/isrc`。类型、链接名及 ISRC 按任一项匹配。入库时间用 RFC 3339，时长用秒。仅管理员可选 `*.source.*`（人工、模型、扫描、外部、程序显示层）、`album.mb_match`（`release/release_group/none`）和 `album.latest_scan_added`（最后成功扫描）。成员使用这些字段时返回 `validation_failed` 和“仅管理员可筛选 <字段>”。聊天和 MCP 入口都会把 `permission_denied` 的说明换成“无权调用此工具”，使用 `validation_failed` 可保留具体字段名。

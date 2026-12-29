@@ -47,13 +47,13 @@ func releaseGroupRankedCTE(onlyGroup bool) string {
 	)`
 }
 
-// ReleaseGroupPage 是一页组摘要和满足条件的组总数；Items 永远非 nil。
+// ReleaseGroupPage 是一页组摘要和分页；Items 永远非 nil。带筛选词时总数有界。
 type ReleaseGroupPage struct {
 	Items []ReleaseGroupSummary
-	Total int64
+	SearchPagination
 }
 
-// listReleaseGroupsLegacy 保留旧组列表路径，默认按代表版本的标题、艺人与 ID 排序，也支持加入时间倒序；
+// listReleaseGroupsLegacy 供只看待关注的列表和未发布规范化搜索时的筛选使用，默认按代表版本的标题、艺人与 ID 排序，也支持加入时间倒序；
 // 任一可见成员命中搜索、可见成员的 attention 之和大于 0 时组才命中对应的筛选。查询执行失败时错误包含 ErrQuery。
 func (s *Store) listReleaseGroupsLegacy(ctx context.Context, params ListParams) (ReleaseGroupPage, error) {
 	filters := ""
@@ -115,7 +115,12 @@ func (s *Store) listReleaseGroupsLegacy(ctx context.Context, params ListParams) 
 	if err := rows.Err(); err != nil {
 		return ReleaseGroupPage{}, err
 	}
-	return ReleaseGroupPage{Items: items, Total: total}, nil
+	// 这条语句为了排序本来就要选出全部命中组，下一页直接由精确总数得出；对外的总数仍与规范化搜索一样有界。
+	result := ReleaseGroupPage{Items: items, SearchPagination: ExactPagination(params.Page, params.PageSize, total)}
+	if params.Search != "" {
+		result.Total, result.TotalRelation = boundedSearchTotal(total)
+	}
+	return result, nil
 }
 
 // LoadReleaseGroup 读取一个组的摘要、成员摘要（按代表版本规则排序，最多 maxReleaseGroupMembers 条）、人工修改版本号与生效中的

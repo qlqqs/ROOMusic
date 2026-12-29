@@ -144,7 +144,8 @@ func retentionLogValue(value *int) any {
 	return *value
 }
 
-func (s *Service) retain(published ...string) {
+// retain 按当前规则清理，keep 里的文件这次不删。每次导出前、备份或上传成功后各执行一次。
+func (s *Service) retain(keep ...string) {
 	s.retentionMu.Lock()
 	defer s.retentionMu.Unlock()
 	rule, err := s.effectiveRetention()
@@ -159,7 +160,7 @@ func (s *Service) retain(published ...string) {
 	}
 	plan := retentionPlan(files, rule, s.now())
 	// 同秒发布或时钟回拨时也保留刚发布的文件，尤其是即将用于退回的安全备份。
-	plan = slices.DeleteFunc(plan, func(f File) bool { return slices.Contains(published, f.Name) })
+	plan = slices.DeleteFunc(plan, func(f File) bool { return slices.Contains(keep, f.Name) })
 	_, _, _ = s.applyRetention(context.Background(), plan, "backup")
 }
 

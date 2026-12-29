@@ -31,17 +31,18 @@ func (playlistTestDecoders) HasDecoder(name string) bool { return name == "flac"
 
 type playlistToolInput = map[string]any
 
-func playlistTestRegistry(t *testing.T, f *subsonicBrowseFixture, clock recommend.Clock, sound bool) *tool.Registry {
+func playlistTestSimilarity(t *testing.T, f *subsonicBrowseFixture) *similar.Service {
+	return similar.New(catalog.NewStore(f.app.database), func() bool { return true },
+		func(...string) { t.Error("查询种子不应触发后台分析") }, func() float64 { return 0 })
+}
+
+func playlistTestRegistry(t *testing.T, f *subsonicBrowseFixture, clock recommend.Clock, sound *similar.Service) *tool.Registry {
 	t.Helper()
 	db := f.app.database
 	store := catalog.NewStore(db)
-	var prioritize func(...string)
-	if sound {
-		prioritize = func(...string) { t.Error("查询种子不应触发后台分析") }
-	}
 	conf := stewardConfig{
 		audio:           playback.NewService(db, nil, playback.WithRenderDecoders(playlistTestDecoders{})),
-		recommendations: recommend.New(db, similar.New(store, func() bool { return sound }, prioritize, func() float64 { return 0 }), time.UTC, clock),
+		recommendations: recommend.New(db, sound, time.UTC, clock),
 	}
 	reads := governance.NewStore(db)
 	defs := catalogtools.StewardTools(store, reads)
@@ -113,7 +114,8 @@ func TestPostgreSQLStewardPlaylistTools(t *testing.T) {
 	f.publish(t)
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	clock := &recommendationTestClock{scheduledScanTestClock{now: now}}
-	reg := playlistTestRegistry(t, f, clock, true)
+	sound := playlistTestSimilarity(t, f)
+	reg := playlistTestRegistry(t, f, clock, sound)
 	member := playlistToolClient{reg, tool.Caller{User: identity.User{ID: f.app.createUser(t, "user").id, Role: "user"}, Source: tool.SourceChat}}
 	admin := playlistToolClient{reg, tool.Caller{User: identity.User{ID: f.admin.id, Role: "admin"}, Source: tool.SourceChat}}
 	before := countRows(t, f.app, "SELECT count(*) FROM personal_playlists")
@@ -126,8 +128,12 @@ func TestPostgreSQLStewardPlaylistTools(t *testing.T) {
 		}
 	})
 	writePlaylistAnalysis(t, f)
+	// 空词表已装入空索引，刷新后才能查到新写入的分析结果。
+	if err := sound.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	t.Run("availability_and_roles", func(t *testing.T) {
-		off := playlistTestRegistry(t, f, clock, false)
+		off := playlistTestRegistry(t, f, clock, similar.New(catalog.NewStore(f.app.database), func() bool { return false }, nil, nil))
 		for _, c := range []playlistToolClient{member, admin} {
 			for _, on := range []bool{true, false} {
 				client := c

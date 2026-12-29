@@ -31,12 +31,17 @@
   不放数据库：恢复数据库不会把规则改回旧值；迁移前备份时新表可能还没建。不存在时有效规则是 `{keep_days: ROOMUSIC_BACKUP_KEEP_DAYS, keep_count: null}`。
   文件损坏（JSON 错、版本错、缺键、超范围、超 4096 字节、非普通文件）时**不回退**环境变量：Overview 的 `retention` 为 `null`，自动清理跳过并记 `backup.retention_unreadable`。
 - **清理算法** `retentionPlan(files, rule, now)`：文件按新到旧；第一份永远保留；其余“严格早于 now − N 天”或“下标 ≥ M”任一成立就删；所有来源一起计。
-  备份成功后的 `retain()` 与 `SaveRetention` 共用它，并由 `retentionMu` 串行；与手动删除、CLI 进程不加锁，`ENOENT` 静默跳过。
+  `retain()` 与 `SaveRetention` 共用它，并由 `retentionMu` 串行；与手动删除、CLI 进程不加锁，`ENOENT` 静默跳过。
+- **清理时机**：每次导出前（取得备份锁、确认目录与工具可用之后）和备份或上传成功后各调用一次 `retain()`。只在成功后清理时，磁盘写满会让备份一直失败、过期文件一直不删。
+  因此导出失败时过期文件也已删除，最新一份仍在。恢复前备份在导出前的那次清理里另外保留正要恢复的文件：这次备份失败时恢复不会进行，不能先把它删掉。
+- **导出前的空间检查** `checkExportSpace`：清理之后、建临时文件之前，备份目录所在文件系统的可用空间低于最近一份备份大小的 1.5 倍时直接失败，阶段 `pg_dump`、原因 `disk_full`，与导出中途写满相同。
+  最近一份只算本库导出的备份，不算上传的（可能来自别的库，大小没有参考价值）；没有这样的备份时不检查。恢复前备份遇到没有迁移记录的库（上次命令行恢复失败后清空的库）也不检查，否则空间不宽裕时无法用恢复前备份还原。
+  与上传共用 `Service.hasSpace`，测试可替换。
 - **保存语义（D6）**：在同一临界区内算计划；计划非空且 `confirm` 不是 `true` 时返回 `{"confirmation_required": true, "deletions": n}`，
   **不写规则文件、不删任何文件**；否则写规则文件，再按那一刻的计划清理，返回 `{"confirmation_required": false, "deleted", "failed", "overview"}`。
   确认后的实际删除数可能与确认框里的数不同，以响应为准。
 - **日志**：`backup.deleted`（`file`、`actor_id`）、`backup.delete_failed`（`file`、`reason`）、`backup.retention.saved`（`keep_days`/`keep_count`，不限记 `unlimited`，`actor_id`）、
-  `backup.retention.deleted`（`file`、`trigger`=`backup`|`saved`）、`backup.retention_failed`、`backup.retention_unreadable`。不进“操作记录”。
+  `backup.retention.deleted`（`file`、`trigger`=`backup`|`saved`，导出前与成功后都记 `backup`）、`backup.retention_failed`、`backup.retention_unreadable`。不进“操作记录”。
 
 ## 4. 校验与错误矩阵
 
@@ -57,7 +62,7 @@
 
 ## 6. 必需测试
 
-- 单元（`backend/internal/backup/deletion_test.go`、`retention_test.go`）：非法名与链接 / 目录 / FIFO 原物仍在；去重保序与三名单；`retentionPlan` 的天数边界、份数、不限、最新一份；规则文件损坏的各形态不回退且跳过清理；未确认时规则文件与备份都不变。
+- 单元（`backend/internal/backup/deletion_test.go`、`retention_test.go`）：非法名与链接 / 目录 / FIFO 原物仍在；去重保序与三名单；`retentionPlan` 的天数边界、份数、不限、最新一份；导出前清理（含导出失败、正要恢复的文件）与空间检查的边界；规则文件损坏的各形态不回退且跳过清理；未确认时规则文件与备份都不变。
 - 集成（`backend/internal/app/system_api_integration_test.go`）：三接口的授权 / 来源矩阵且文件不变；路径安全；校验矩阵；重启（新 Service 读同一目录）与真实数据库恢复后规则不变；非 root 时不可写 503（root 跳过）。
 - 样本：`system/backup-deleted`、`backups-deleted`、`retention-confirmation-required`、`retention-saved`、`retention-saved-unlimited`，`errors/backup-deletions-invalid`、`backup-retention-invalid`。
 
@@ -99,6 +104,9 @@ if len(plan) > 0 && !confirm {
 - 备份目录的 `.roomusic-restore-state.json` 是独立的版本 1 状态文件。0600 临时文件写入后 fsync，rename 原子替换，再 fsync 目录；只读取普通文件，上限 64 KiB。阶段、结果、原因、文件名和时间须有效。状态文件不可读或无法持久化时停止启动，以免迁移覆盖现场。
 - 状态字段为 `version`、`name`、`backup_created_at`、`actor_id`、`requested_at`、`phase`、`safety_backup`（文件名，未生成时为 `null`）、`result`、`reason`、`finished_at`。新请求写 `requested`，同时将本次请求预览中的 `created_at` 保存为 `backup_created_at`。启动在迁移和监听 HTTP 前处理请求。进程内重启也等待 PostgreSQL 可连接，每次探测限时 3 秒，失败后隔 2 秒重试；取消启动会保留原阶段。校验文件，检查建库权限，每秒重查其他客户端连接，最多等 30 秒；检查的期限比等待晚 10 秒，否则两者同时到期时会把 `connections` 误记成 `restore`。完成安全备份后先持久化 `restoring` 和安全备份名，再删除旧库。
 - 成功记 `finished/restored`。改库前失败记 `finished/failed`；原因可为 `connections`、`safety_backup`、`permission`、`invalid_backup`、`newer_version` 或 `restore`。改库后失败，或启动时读到 `restoring`，使用安全备份直接重建（包括目标库已删除的情形）；成功记 `finished/rolled_back`、原因 `restore`。退回失败写 `blocked/failed`、原因 `rollback_failed`。此后每次启动都在迁移前退出，日志给出 `docker compose run --rm app restore <safety_backup>`（内置库模式下前面带 `docker compose stop app && `，因为运行中的应用持有数据目录锁）。人工恢复须输入数据库名确认，复用已有安全备份。这次人工操作没有新生成的安全备份，完成记录的 `safety_backup` 为 `null`。导入及核验成功后才以 `actor_id=cli` 和实际使用的文件名写入 `finished/restored`，`backup_created_at` 取此次命令行恢复所用归档内的创建时间。
+- 导入用 `pg_restore --exit-on-error --jobs=min(4, GOMAXPROCS)`，归档路径为 `/proc/self/fd/0`，标准输入就是确认时已打开的文件。并行的各个进程经它各自重开同一个文件，归档在确认后被删除或替换不影响导入；标准输入不能是管道。
+  把工具包一层（如经 `docker run -i` 转发）时，包装要先把归档落成工具所在环境里的普通文件。旧库迁移（`RestoreLegacy`）走同一条路径。
+- 导入不在一个事务里，中途失败会留下部分数据，所以重新导入前一律重建数据库：网页恢复的退回和用恢复前备份的命令行恢复都经 `rebuild` 先 `DROP` 再 `CREATE`。命令行恢复没有自动退回，导入失败或被中断后把目标库重建为空库，避免应用在缺数据、索引或约束的库上启动；清空失败记 `backup.restore.clear_failed`。
 - 概览的 `last_restore` 只在 `finished` 时返回 `{name, backup_created_at, requested_at, finished_at, result, reason, safety_backup}`；其余情况为 `null`。“最近恢复”使用 `backup_created_at`（UTC，RFC 3339）显示备份时间，上传的备份也使用归档内的时间。成功时 `reason` 为 `null`。网页“撤销”使用 `safety_backup` 指定的文件重新打开恢复确认。网页返回的 `requested_at` 与状态里的值一致，可用于关联等待中的请求。
 - 网页等待页不能只靠“先见到 `/readyz` 失败、再见到就绪”判断重启完成：小库重启只要一两秒，2 秒一次的探测常常碰不到停机。就绪后再读概览（`session: "none"`，不触发登出）：`last_restore.requested_at` 等于本次请求且 `finished_at` 非空，或返回 401（库已换成备份里的样子，会话不在了），都按完成处理并刷新；60 秒仍未确认时也刷新。
 

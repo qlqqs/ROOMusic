@@ -37,7 +37,7 @@ async function harness() {
     mediaSession: new MediaSessionBinding({
       setMetadata: metadata, setPlaybackState: () => undefined,
       setPositionState: () => undefined, setActionHandler: () => undefined,
-    }, (id) => `https://roomusic.test/artwork/${id}`, Date.now),
+    }, (id, size) => `https://roomusic.test/artwork/${id}?size=${size}`, Date.now),
     commands: { play: vi.fn(), pause, previous: vi.fn(), next: vi.fn(), stop: vi.fn(), seek: vi.fn(), position: () => 0 },
     now: Date.now,
   });
@@ -174,9 +174,11 @@ describe("输出端对齐", () => {
       { entryId: "entry-2", track: second, streamStartSeconds: 20, trackStartSeconds: 0 },
     ] };
     const audio = h.start(current);
-    expect(h.metadata).toHaveBeenLastCalledWith({ title: first.title, artist: first.artist, album: first.albumTitle, artwork: [{ src: "https://roomusic.test/artwork/cover-1" }] });
+    // 系统按需要挑一档：每档带自己的地址与尺寸。
+    const artworkOf = (id: string) => [512, 1024].map((size) => ({ src: `https://roomusic.test/artwork/${id}?size=${size}`, sizes: `${size}x${size}` }));
+    expect(h.metadata).toHaveBeenLastCalledWith({ title: first.title, artist: first.artist, album: first.albumTitle, artwork: artworkOf("cover-1") });
     audio.tick(20);
-    expect(h.metadata).toHaveBeenLastCalledWith({ title: second.title, artist: second.artist, album: second.albumTitle, artwork: [{ src: "https://roomusic.test/artwork/cover-2" }] });
+    expect(h.metadata).toHaveBeenLastCalledWith({ title: second.title, artist: second.artist, album: second.albumTitle, artwork: artworkOf("cover-2") });
   });
 
   it("同一条流追加了下一首的分段后，锁屏信息在边界换成下一首", async () => {

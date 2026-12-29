@@ -200,17 +200,20 @@ Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该�
 | `TestPostgreSQLSubsonicMigrationRoundTrip` | 0081 up → down → up |
 | `TestPostgreSQLSubsonicPersonal*`、`TestSubsonicPersonalWireEncoding` | [§4.5](./subsonic-endpoints-contracts.md#45-收藏歌单与歌词)：收藏双向互通与锚点、批量原子性、歌单读写与版本冲突、他人歌单 50/70、歌词三种形态与旧接口匹配 |
 | `TestPostgreSQLSubsonicStream*` | [§4.6](./subsonic-endpoints-contracts.md#46-播放流与听歌记录)：直发与 Range、均衡后渲染的 PCM 与会话一致、码率、APE/DSF/CUE、`timeOffset`、不控速、断开后进程回收、并发名额、目录停用、客户端设备与网页端设置、scrobble 幂等与正在播放 |
+| `TestPostgreSQLSubsonic(Starred2MatchesPagedReads\|Starred2EmptyAndPreparing\|PlaylistsMatchPagedReads\|PlaylistDetailMatchesPreviousReads\|PlaylistCoverMatchesPreviousRule\|AudioMatchesSummaryReads)` | 与改前分页写法的参照实现（`subsonic/httpapi/personal_reads_legacy_test.go`）逐字节对照 JSON 与 XML：`getStarred2` 一个只读事务、语句数不随页数增长；`getPlaylists` 0/1/21/45/201 个歌单且不读组摘要；`getPlaylist` 缺失曲目只有安全摘要；`pl-` 封面按窗口读、找到即停；`stream`/`download` 不读曲目摘要。事务与语句用 pgx 跟踪器计数 |
 | `TestPostgreSQLSubsonicJukeboxPlaybackAndQueue`、`…GroupGain` | 点唱机各 action 与网页快照、队列、事件流一致；设备与编组音量 |
 | `TestPostgreSQLSubsonicJukeboxRecentPlayback`、`…WebSettings` | 自动选择、没有播放区时错误 0、本人隔离；网页端 GET/PUT 状态码矩阵 |
 | `TestPostgreSQLSubsonicJukeboxRetriesWithLatestIndex`、`…RejectsPersistentRevisionConflicts` | 冲突后按新下标重试；持续冲突返回 0 且没有部分写入 |
 | `TestPostgreSQLSubsonicJukeboxMigrationRoundTrip` | 0084 往返 |
 | `TestSubsonicBrowseEntityMapping`、`TestSubsonicBrowseWireEncoding` | 实体映射、可选字段省略、XML/JSON 编码 |
-| `TestSubsonicBrowseProtocol` | 合成曲库（多碟、CUE、多艺人、有无封面与流派）上 [§4.1](./subsonic-endpoints-contracts.md#41-浏览与搜索) 各接口的 XML 与 JSON |
-| `TestSubsonicBrowseAlbumLists`、`TestSubsonicBrowsePersonalAlbumLists` | 各 `type` 的顺序、分页、500 截断、参数错误；收藏、最近、最常播放的用户隔离与不可用过滤 |
-| `TestSubsonicBrowseSearchPagination` | 三栏分页、艺人索引未就绪时艺人栏为空 |
-| `TestSubsonicBrowseRandomTracks` | 流派、年份、在场过滤 |
-| `TestSubsonicBrowseCoverArt` | 五档、透明 PNG、缓存命中、ETag/304、艺人图回退、歌单隔离、70 |
-| `TestSubsonicBrowseScale` | 一万个可见专辑组下 `getAlbumList2` 与 `search3` 单次 p95 < 300ms；需 `ROOMUSIC_SUBSONIC_BROWSE_SCALE=1`，夹具 `testdata/subsonic-browse-scale.sql` |
+| `TestPostgreSQLSubsonicBrowseProtocol` | 合成曲库（多碟、CUE、多艺人、有无封面与流派）上 [§4.1](./subsonic-endpoints-contracts.md#41-浏览与搜索) 各接口的 XML 与 JSON |
+| `TestPostgreSQLSubsonicBrowseAlbumLists`、`TestPostgreSQLSubsonicBrowsePersonalAlbumLists` | 各 `type` 的顺序、分页、500 截断、参数错误；收藏、最近、最常播放的用户隔离与不可用过滤 |
+| `TestPostgreSQLSubsonicBrowseSearchPagination` | 三栏分页、艺人索引未就绪时艺人栏为空 |
+| 浏览缓存（2026-12-28） | [§4.1.1](./subsonic-endpoints-contracts.md#411-浏览缓存)：首次构建共用、写入后立即读取在等待期内拿到新数据、间隔下限、大曲库等不及时用旧缓存、失败保留旧缓存；各顺序与逐条 SQL 的结果一致。用例：`TestBrowseCacheFirstBuild`、`TestBrowseCacheRefresh`、`TestBrowseCacheShutdown`、`TestBrowseLibraryCompactMemory`、`TestPostgreSQLBrowseCacheMatchesLegacyQueries`、`TestPostgreSQLBrowseCacheReadAfterWrite`、`TestPostgreSQLBrowseCacheSlowRebuildServesStale`、`TestPostgreSQLBrowseCacheSharedAcrossEntrypoints` |
+| 艺人缓存（2026-12-29） | [§4.1.1](./subsonic-endpoints-contracts.md#411-浏览缓存)：计数、角色、两种顺序与改前逐条 SQL 一致（含 `artistCountsCTE` 直接对照、九种角色与五类首字母）；收藏、评分不触发重建；写入后各入口第一次读取拿到新结果；首次构建超过等待上限时只取计数的读取现算；缓存落后时略去已不可用与刚重定向的艺人，专辑艺人索引报告较旧的修订号。用例：`TestArtistLibraryMemory`、`TestArtistLibraryRolesAndInitials`、`TestPostgreSQLArtistLibraryMatchesLegacyQueries`、`TestPostgreSQLArtistCountsComputedWhileFirstBuildRuns`、`TestPostgreSQLArtistLibraryBehindWrites`、`TestPostgreSQLArtistCountsIgnorePersonalWrites`、`TestPostgreSQLArtistCountsReadAfterWrite` |
+| `TestPostgreSQLSubsonicBrowseRandomTracks` | 流派、年份、在场过滤 |
+| `TestPostgreSQLSubsonicBrowseCoverArt` | 五档、透明 PNG、缓存命中、ETag/304、艺人图回退、歌单隔离、70 |
+| `TestPostgreSQLSubsonicBrowseScale` | 一万个可见专辑组下 `getAlbumList2` 与 `search3` 单次 p95 < 300ms；需 `ROOMUSIC_SUBSONIC_BROWSE_SCALE=1`，夹具 `testdata/subsonic-browse-scale.sql` |
 | `TestPostgreSQLSubsonicPlayQueueSync` | [§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)：跨客户端保存与读取、网页后改动成为最新、ByIndex 一致、显式空 `id` 与省略 `id` 都清空、没有队列时为空、扩展声明 |
 | `TestPostgreSQLSubsonicLegacyBrowse` | [§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)：索引→艺人目录→专辑目录走通，ID 用于 `stream`、`star`、`getAlbum`；旧版列表、搜索、收藏、资料与 ID3 版一致 |
 | `TestPostgreSQLSubsonicSongsByGenrePagination`、`…ScanStatusAndPermissions` | [§4.7](./subsonic-endpoints-contracts.md#47-播放队列旧版与按文件夹浏览流派与扫描)：流派分页；扫描状态；管理员触发、普通成员 50 |

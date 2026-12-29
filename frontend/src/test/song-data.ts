@@ -5,5 +5,5 @@ import { sampleBody } from "./api-samples";
 export function songVersionsPage(): SongPageDTO {
   const first = decodeSongPage(sampleBody("tracks/list"));
   const second = decodeSongPage(sampleBody("tracks/list-page-2"));
-  return { items: [...first.items, ...second.items], pagination: { ...first.pagination, page_size: 50 } };
+  return { items: [...first.items, ...second.items], pagination: { ...second.pagination, page: 1, page_size: 50 } };
 }

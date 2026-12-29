@@ -26,13 +26,7 @@ func (handlers *Handlers) listReleaseGroups(responseWriter http.ResponseWriter, 
 		return
 	}
 
-	var result catalog.ReleaseGroupPage
-	var err error
-	if params.Sort == catalog.ReleaseGroupSortAddedAtDesc {
-		result, err = catalog.ReadReleaseGroupsByAddedAt(request.Context(), handlers.database, params)
-	} else {
-		result, err = handlers.store.ListReleaseGroups(request.Context(), params)
-	}
+	result, err := handlers.store.ListReleaseGroups(request.Context(), params)
 	if errors.Is(err, catalog.ErrQuery) {
 		httpserver.WriteError(responseWriter, request, http.StatusServiceUnavailable, "database_unavailable", i18n.T("服务暂时不可用。", "The service is temporarily unavailable."))
 		return
@@ -43,7 +37,7 @@ func (handlers *Handlers) listReleaseGroups(responseWriter http.ResponseWriter, 
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{
 		"items":      result.Items,
-		"pagination": map[string]any{"page": params.Page, "page_size": params.PageSize, "total": result.Total},
+		"pagination": result.SearchPagination,
 	})
 }
 

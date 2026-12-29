@@ -11,3 +11,9 @@
 .results[aria-busy="true"] {
   opacity: 0.6;
 }
+
+.pageEmpty {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}

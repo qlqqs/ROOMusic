@@ -13,14 +13,14 @@ for (const width of [390, 1440]) {
     const artist = seedArtistMedia(mock, "with-media");
     await page.goto("/artists");
     const link = page.locator("#main").getByRole("link", { name: artist.name, exact: true });
-    await expect(link.locator("img")).toHaveAttribute("src", portraitPath);
+    await expect(link.locator("img")).toHaveAttribute("src", `${portraitPath}?size=128`);
     await link.click();
 
     const title = page.getByRole("heading", { name: artist.name, level: 1 });
     const header = page.locator("#main header").filter({ has: title });
     await expect(title).toBeVisible();
     const picture = header.locator("img");
-    await expect(picture).toHaveAttribute("src", portraitPath);
+    await expect(picture).toHaveAttribute("src", `${portraitPath}?size=512`);
     await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 
     const bio = header.getByRole("region", { name: "艺人简介" });

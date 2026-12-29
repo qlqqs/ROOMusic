@@ -82,17 +82,34 @@ Docker 自动创建挂载目录。应用容器启动时先整理 `secrets/`、`p
 | `ROOMUSIC_TIMEZONE` | `Asia/Shanghai` | 自动备份使用的时区 |
 | `ROOMUSIC_BACKUP_KEEP_DAYS` | `14` | 网页上从未设置过自动清理时，备份保留几天 |
 | `ROOMUSIC_ALLOWED_ORIGINS` | 空 | 反向代理改写了 Host 时使用，见第 5 节 |
-| `ROOMUSIC_PG_SHARED_BUFFERS` | `512MB` | 数据库缓存。内存 2 GB 以下的机器可改为 `256MB` |
+| `ROOMUSIC_PG_SHARED_BUFFERS` | 自动 | 数据库缓存。不填时取可用内存（容器设了内存上限时取较小者）的八分之一，范围 256MB–2GB；要固定时填具体值，例如 `1GB` |
 | `ROOMUSIC_PG_WORK_MEM` | `16MB` | 数据库单个排序、连接可用的内存 |
 | `ROOMUSIC_PG_MAINTENANCE_WORK_MEM` | `256MB` | 数据库建索引、清理时可用的内存 |
-| `ROOMUSIC_PG_MAX_WAL_SIZE` | `2GB` | 两次检查点之间允许的预写日志量，大曲库扫描时减少整页写入 |
+| `ROOMUSIC_PG_MAX_WAL_SIZE` | `4GB` | 两次检查点之间允许的预写日志量，只占磁盘，大曲库扫描时减少整页写入 |
 | `COMPOSE_PROJECT_NAME` | `roomusic-server` | 项目名；同机多个实例分别设置 |
+
+应用自身的内存软上限默认取可用内存（容器设了内存上限时取较小者）的一半，最低 768 MiB。要自己指定时，在 Compose 的 `app` 服务 `environment` 里加一行 `GOMEMLIMIT: "4GiB"`，填 `"off"` 表示不设上限；只写在 `.env` 里不会生效。启动日志的“Go 内存软上限”一行是实际取值。
 
 指定其他备份目录时，在 `.env` 写 `ROOMUSIC_BACKUP_DIR=/srv/roomusic-backups`。
 
 使用已有备份目录时，确保应用用户可读写该目录与其中的备份文件。
 
 运行命令的终端里不要设置同名的 `ROOMUSIC_*` 或 `COMPOSE_*` 环境变量，它们会覆盖 `.env`。
+
+### 大曲库（十万张专辑以上）
+
+- **文件监听名额**：每个音乐子目录占一个 inotify 监听名额。宿主机的 `fs.inotify.max_user_watches` 不够时，ROOMusic 不注册监听，这个音乐根改为按“目录与扫描”里设的间隔定时扫描，日志里有 `library.scan.watch_fallback`（`reason=registration_failed`，带 `directories` 和 `max_user_watches`）。ROOMusic 会给同一用户的其他程序留出约一成名额（上限很小时最多留一半）。要恢复实时监听，在宿主机调大上限：
+
+  ```bash
+  echo fs.inotify.max_user_watches=1048576 | sudo tee /etc/sysctl.d/90-roomusic.conf
+  sudo sysctl --system
+  ```
+
+  然后在“目录与扫描”里对这个音乐根扫描一次，成功后自动恢复实时监听。每个名额约占 1 KB 内核内存，只按实际目录数占用。
+- **磁盘空间**：`data/` 里除数据库外，下面三类文件随曲库增大：
+  - 受管封面 `data/artwork/`：从音乐文件和文件夹里复制出的封面原图与下载的外部封面，每张约 0.3–2 MB，20 万张专辑约 60–200 GB。
+  - 封面缩略图 `data/cache/subsonic-art/`：网页和 Subsonic 客户端按显示尺寸生成，专辑网格里的每张约 30–60 KB，20 万张都浏览过约 6–12 GB；全屏播放等场合用的大图每张约 100–250 KB。原图删除时一并删除，每周清掉没有原图的文件。停止应用后可以删除这个目录，用到时重新生成。
+  - 声音相似索引 `data/cache/similar/`：每首约 1.8 KB（240 万首约 4.4 GB），重写时临时需要两份的空间。停止应用后可以删除这个目录，下次启动时从数据库重建。
 
 ## 2. 日常命令
 
@@ -174,7 +191,7 @@ docker compose pull && docker compose up -d --wait
 
 暂时不换的，照常执行上面的升级命令：Compose 里配置了 `ROOMUSIC_DATABASE_URL`，应用就连接外部数据库，不会启动内置数据库。两容器的部署文件在移除前保留为 [`deploy/production/compose.external-db.yaml`](compose.external-db.yaml)，`ROOMUSIC_POSTGRES_CONTAINER_NAME`、`ROOMUSIC_DB_PORT` 在这份文件里仍然可用；取新版部署文件时下载这一份，不要下载 `compose.prod.yaml`。
 
-两容器部署的曲库在 8 千个发行以上、又要从 v0.8.17 及更早版本直接升级时，先把数据库的 `max_locks_per_transaction` 调到 512：在 `compose.external-db.yaml` 的 postgres 启动命令末尾加上 `-c max_locks_per_transaction=512`，再执行升级命令。不调的话，迁移会报 `out of shared memory`（53200）并回滚，每次启动都失败。内置数据库已默认使用 512。
+两容器部署的曲库在 8 千个发行以上、又要从 v0.8.17 及更早版本直接升级时，先把数据库的 `max_locks_per_transaction` 调到 512：在 `compose.external-db.yaml` 的 postgres 启动命令末尾加上 `-c max_locks_per_transaction=512`，再执行升级命令；6 万个发行以上调到 2048。不调的话，迁移会报 `out of shared memory`（53200）并回滚，每次启动都失败。内置数据库已默认使用 2048。
 
 ### 局域网设备所需入站端口
 
@@ -280,7 +297,7 @@ Subsonic 客户端经 `/rest/` 访问，原样转发即可，不受 Host 与 Ori
 
 - 禁止响应缓冲。应用会发送 `X-Accel-Buffering: no`；代理不能忽略它，其他代理需要显式关闭缓冲。
 - 上游读超时至少 **60 秒**（事件流每 15 秒发送心跳）。
-- 不压缩 `text/event-stream`，避免压缩器积攒事件导致延迟。
+- 不压缩 `text/event-stream`，避免压缩器积攒事件导致延迟。应用自身已按 gzip 压缩其余响应（网页脚本、接口数据、Subsonic 列表），代理不需要再压缩。
 
 可在现有 nginx 播放区代理 location 中加入下列设置（沿用原有 `proxy_pass` 与 Host 转发）：
 

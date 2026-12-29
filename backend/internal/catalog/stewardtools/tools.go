@@ -99,16 +99,16 @@ func StewardTools(store *catalog.Store, issues *governance.Store) []tool.Definit
 				}
 				return store.Search(ctx, params)
 			}),
-		definition("list_albums", `浏览专辑或查找待关注专辑时使用。返回专辑组摘要和代表版本；q 可筛选关键词，attention=required 只列待关注项，按标题排序。where 按字段写条件筛专辑：{"all":[...]} 表示全部满足，{"any":[...]} 表示任一满足，组内可再嵌一层组；每个条件是 {field, op, value}，同一个版本同时满足才算命中，结果带 matched_release_id 和 matched（所用字段的当前值）。正则用 PostgreSQL 语法，区分大小写。整理字段（album.source.*、album.mb_match、album.latest_scan_added）仅管理员可用。`+pageDescription,
+		definition("list_albums", `浏览专辑或查找待关注专辑时使用。返回专辑组摘要和代表版本；q 可筛选关键词，attention=required 只列待关注项，按标题排序。带 q 时 total_relation=gte 表示总数是下界，应按 has_more 翻页。where 按字段写条件筛专辑：{"all":[...]} 表示全部满足，{"any":[...]} 表示任一满足，组内可再嵌一层组；每个条件是 {field, op, value}，同一个版本同时满足才算命中，结果带 matched_release_id 和 matched（所用字段的当前值）。正则用 PostgreSQL 语法，区分大小写。整理字段（album.source.*、album.mb_match、album.latest_scan_added）仅管理员可用。`+pageDescription,
 			tool.RoleMember, queryProperty+`,"attention":{"type":"string","enum":["required"]},`+whereProperty(false)+","+pageProperties, "",
 			func(ctx context.Context, p input) (any, error) {
 				params := catalog.ListParams{Search: p.Query, AttentionRequired: p.Attention == "required", Page: p.Page, PageSize: p.PageSize}
 				if p.Where != nil {
 					result, err := store.FilterReleaseGroups(ctx, params, p.Where, p.admin)
-					return map[string]any{"items": result.Items, "pagination": pagination(p, result.Total)}, err
+					return map[string]any{"items": result.Items, "pagination": catalog.ExactPagination(p.Page, p.PageSize, result.Total)}, err
 				}
 				result, err := store.ListReleaseGroups(ctx, params)
-				return map[string]any{"items": result.Items, "pagination": pagination(p, result.Total)}, err
+				return map[string]any{"items": result.Items, "pagination": result.SearchPagination}, err
 			}),
 		definition("get_album", "查看一张专辑的详情及版本时使用，id 是专辑组 UUID。返回专辑摘要、默认版本、releases 和代表版本的 field_layers；pagination 只对 releases 分页，服务层最多提供前 100 个版本，releases_truncated 标明是否超过此上限。"+pageDescription,
 			tool.RoleMember, idProperty+","+pageProperties, `"id"`, detailReader(store, albumReader)),

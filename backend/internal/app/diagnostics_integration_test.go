@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/insights"
 	"github.com/qlqq/roomusic/backend/internal/platform/diagnostics"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/steward/runtime"
@@ -230,5 +231,34 @@ func TestPostgreSQLDiagnosticsFeaturesRedaction(t *testing.T) {
 	}
 	if summary := features.Curation; summary == nil || !summary.Enabled || !summary.Active || summary.Model == nil || *summary.Model != curationModel || summary.ModelProtocol == nil || *summary.ModelProtocol != "responses" {
 		t.Errorf("整理摘要未报告开启者的模型协议和整理专用模型：%+v", summary)
+	}
+}
+
+// 诊断只读匿名统计的开关：上报内容算不出来时，开关仍照常给出，与设置页的一致。
+func TestPostgreSQLDiagnosticsReadsOnlyTheInsightsSwitch(t *testing.T) {
+	app := newIntegrationTestApplication(t)
+	admin := app.createUser(t, "admin")
+	read := func() (diagnosticFeatures, []string) {
+		t.Helper()
+		export := zonesSampleDecode[struct {
+			Features diagnosticFeatures `json:"features"`
+			Status   diagnostics.Status `json:"status"`
+		}](t, app.request(t, http.MethodGet, diagnosticsAdminPath, nil, &admin, nil), http.StatusOK)
+		return export.Features, export.Status.Errors
+	}
+	for _, enabled := range []bool{false, true} {
+		status := systemDecode[insights.Status](t, app.request(t, http.MethodPut, insightsAdminPath, map[string]bool{"enabled": enabled}, &admin, nil))
+		if features, _ := read(); features.Insights == nil || features.Insights.Enabled != status.Enabled || status.Enabled != enabled {
+			t.Errorf("诊断的开关 %+v，设置页 %v，期望 %v", features.Insights, status.Enabled, enabled)
+		}
+	}
+	// 上报内容要统计播放设备，改掉表名后它算不出来。
+	mustExec(t, app, `ALTER TABLE playback_devices RENAME TO playback_devices_unavailable`)
+	if response := app.request(t, http.MethodGet, insightsAdminPath, nil, &admin, nil); response.Code == http.StatusOK {
+		t.Fatalf("样本应让上报内容算不出来，设置页却返回 %s", response.Body)
+	}
+	features, errors := read()
+	if features.Insights == nil || !features.Insights.Enabled || slices.Contains(errors, "features_insights_unavailable") {
+		t.Errorf("上报内容算不出来时诊断的开关 %+v，错误 %v，期望仍为开启", features.Insights, errors)
 	}
 }

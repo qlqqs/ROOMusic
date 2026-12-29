@@ -1,6 +1,10 @@
 package ingest
 
-import "context"
+import (
+	"context"
+	"database/sql"
+	"slices"
+)
 
 // 本轮读取失败、已有曲目需要原样保留的来源范围。
 const (
@@ -32,19 +36,40 @@ func HoldSourceOnce(ctx context.Context, db Execer, scanID, rootID, kind, relati
 	return n > 0, err
 }
 
+// HeldSourceDB 读取保住的来源，并为更新观察时间单独开启事务。
+type HeldSourceDB interface {
+	StagingDB
+	TxBeginner
+}
+
 // TouchHeldSources 只更新 present 曲目的观察时间，不改变元数据或恢复 missing 曲目。
-func TouchHeldSources(ctx context.Context, db StagingDB, scanID, rootID string) (int64, error) {
+// 返回这些曲目所在的碟：读不了的子目录会保住整棵子树，它们可能在本轮读过的目录之外。
+func TouchHeldSources(ctx context.Context, db HeldSourceDB, scanID, rootID string) ([]string, error) {
 	var held bool
 	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM scan_held_sources WHERE scan_run_id=$1 AND root_id=$2)`, scanID, rootID).Scan(&held)
 	if err != nil || !held {
-		return 0, err
+		return nil, err
 	}
-	result, err := db.ExecContext(ctx, `UPDATE tracks t SET observed_at=NOW()
- WHERE t.source_root_id=$2::uuid AND t.source_status='present' AND `+heldSourceMatches, scanID, rootID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var media []string
+	err = touchObservedAt(ctx, db, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `WITH touched AS (
+ UPDATE tracks t SET observed_at=NOW()
+ WHERE t.source_root_id=$2::uuid AND t.source_status='present' AND `+heldSourceMatches+` RETURNING t.medium_id
+ ) SELECT DISTINCT medium_id::text FROM touched`, scanID, rootID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var medium string
+			if err := rows.Scan(&medium); err != nil {
+				return err
+			}
+			media = append(media, medium)
+		}
+		return rows.Err()
+	})
+	return media, err
 }
 
 // HoldIncompleteDirectories 在范围对齐后撤回整个受影响的归组范围，保住已有物理及虚拟曲目。
@@ -59,17 +84,32 @@ func HoldIncompleteDirectories(ctx context.Context, db Execer, scanID, rootID st
  AND organization_scope IN (SELECT organization_scope FROM affected) RETURNING relative_path
  )
  INSERT INTO scan_held_sources(scan_run_id,root_id,kind,relative_path)
- SELECT $1,$2,'file',t.relative_path FROM tracks t WHERE t.source_root_id=$2 AND t.source_status='present'
- AND (`+TrackDirectorySQL+`=ANY($3) OR t.relative_path IN (SELECT relative_path FROM discarded))
+ SELECT $1::uuid,$2::uuid,'file',t.relative_path FROM tracks t WHERE t.source_root_id=$2 AND t.source_status='present'
+ AND `+trackInDirectoriesSQL("$3")+`
+ UNION
+ SELECT $1::uuid,$2::uuid,'file',t.relative_path FROM discarded d JOIN tracks t ON t.source_root_id=$2 AND t.source_status='present'
+ AND md5(t.relative_path)=md5(d.relative_path) AND t.relative_path=d.relative_path
  ON CONFLICT DO NOTHING`, scanID, rootID, directories)
 	return err
 }
 
-// DiscardStagedSheet 撤回这张 sheet 本轮已暂存的虚拟轨；sheet 由调用方另行保住。
-func DiscardStagedSheet(ctx context.Context, db Execer, scanID, rootID, sheet string) error {
-	_, err := db.ExecContext(ctx, `DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2
- AND observation->>'cue_sheet_path'=$3`, scanID, rootID, sheet)
-	return err
+// DiscardStagedSheet 撤回这张 sheet 本轮已暂存的虚拟轨，返回删掉的相对路径；sheet 由调用方另行保住。
+func DiscardStagedSheet(ctx context.Context, db StagingDB, scanID, rootID, sheet string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2
+ AND observation->>'cue_sheet_path'=$3 RETURNING relative_path`, scanID, rootID, sheet)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var paths []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, rows.Err()
 }
 
 // RootHasPresentTracks 为扫描空根保护查询既有来源。
@@ -79,8 +119,14 @@ func RootHasPresentTracks(ctx context.Context, db queryer, rootID string) (bool,
 	return present, err
 }
 
+// DiscardedFile 是撤回一个变化文件的结果：删掉的暂存行所在范围与相对路径，以及新登记保住的来源数。
+type DiscardedFile struct {
+	Scopes, Paths []string
+	Held          int64
+}
+
 // DiscardChangedFile 同时保住物理来源和受影响的 CUE sheet，撤回本轮已暂存的观察和缓存。
-func DiscardChangedFile(ctx context.Context, db StagingDB, scanID, rootID, path string) ([]string, int64, error) {
+func DiscardChangedFile(ctx context.Context, db StagingDB, scanID, rootID, path string) (DiscardedFile, error) {
 	rows, err := db.QueryContext(ctx, `WITH sheets AS MATERIALIZED (
  SELECT observation->>'cue_sheet_path' AS path FROM scan_observations
  WHERE scan_run_id=$1 AND root_id=$2 AND fingerprint_path=$3 AND observation ? 'cue_sheet_path'
@@ -93,24 +139,26 @@ func DiscardChangedFile(ctx context.Context, db StagingDB, scanID, rootID, path 
  ), discarded AS (
  DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2 AND
  (fingerprint_path=$3 OR observation->>'cue_sheet_path' IN (SELECT path FROM sheets))
- RETURNING organization_scope
+ RETURNING organization_scope,relative_path
  ),cache AS (DELETE FROM library_parse_cache WHERE root_id=$2 AND relative_path=$3)
- SELECT DISTINCT organization_scope,(SELECT count(*) FROM held) FROM discarded
- UNION ALL SELECT NULL,(SELECT count(*) FROM held) WHERE NOT EXISTS (SELECT FROM discarded)`, scanID, rootID, path)
+ SELECT organization_scope,relative_path,(SELECT count(*) FROM held) FROM discarded
+ UNION ALL SELECT NULL,NULL,(SELECT count(*) FROM held) WHERE NOT EXISTS (SELECT FROM discarded)`, scanID, rootID, path)
 	if err != nil {
-		return nil, 0, err
+		return DiscardedFile{}, err
 	}
 	defer rows.Close()
-	var scopes []string
-	var held int64
+	var result DiscardedFile
 	for rows.Next() {
-		var scope *string
-		if err := rows.Scan(&scope, &held); err != nil {
-			return nil, 0, err
+		var scope, discarded *string
+		if err := rows.Scan(&scope, &discarded, &result.Held); err != nil {
+			return DiscardedFile{}, err
 		}
 		if scope != nil {
-			scopes = append(scopes, *scope)
+			result.Paths = append(result.Paths, *discarded)
+			if !slices.Contains(result.Scopes, *scope) {
+				result.Scopes = append(result.Scopes, *scope)
+			}
 		}
 	}
-	return scopes, held, rows.Err()
+	return result, rows.Err()
 }

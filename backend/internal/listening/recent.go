@@ -104,18 +104,16 @@ func (s *Service) appendRecentReleases(ctx context.Context, result *RecentReleas
 	return nil
 }
 
-// 每首曲目在 (user_id,track_id,played_at DESC) 索引中的首行就是最近一次播放。
-const latestTrackPlaysSQL = `SELECT DISTINCT ON (track_id) track_id,played_at
-	FROM play_history WHERE user_id=$1::uuid ORDER BY track_id,played_at DESC`
+// lastPlayOrder 与 play_history_track_stats_recent_idx 的次序一致，取页沿索引读到够数为止。
+const lastPlayOrder = " ORDER BY last_played_at DESC,track_id ASC"
 
-const lastPlayOrder = " ORDER BY played_at DESC,track_id ASC"
-
-// 游标限定的是曲目的最后播放时间；同一首曲目的旧播放不能出现在下一批。
+// lastPlays 按曲目的最后播放时间倒序取一批，从 after 之后开始。
 func (s *Service) lastPlays(ctx context.Context, userID string, limit int, after *lastPlay) ([]lastPlay, error) {
-	query := "SELECT track_id,played_at FROM (" + latestTrackPlaysSQL + ") latest"
+	query := "SELECT track_id,last_played_at FROM play_history_track_stats WHERE user_id=$1::uuid"
 	args := []any{userID, limit}
 	if after != nil {
-		query += " WHERE played_at<$3 OR (played_at=$3 AND track_id>$4::uuid)"
+		// 两列方向相反，不能写成行比较；单独的 <= 让索引直接定位到游标时刻。
+		query += " AND last_played_at<=$3 AND (last_played_at<$3 OR track_id>$4::uuid)"
 		args = append(args, after.playedAt, after.trackID)
 	}
 	rows, err := s.database.QueryContext(ctx, query+lastPlayOrder+" LIMIT $2", args...)

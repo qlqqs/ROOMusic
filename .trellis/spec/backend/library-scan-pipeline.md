@@ -59,7 +59,9 @@
 - 缺少 INDEX 01 或确定不存在的父来源只跳过虚拟轨，不伪造父来源或零偏移；失败 sheet 的已有虚拟轨原样保留。
 - `0011_scan_staging_and_identity.sql` 增加有界暂存、候选锚点、物理/CUE 身份、音频/CUE 列、字段/归组证据、署名及元数据。
   0010 旧来源身份不兼容（见下方规则）；0032 的列表整理见[多流派合同](./genre-contracts.md)。
-- `0168_scan_staging_unlogged.sql` 将 `scan_observations` 改为 `UNLOGGED`，让暂存表及索引自身的变更免写预写日志。新增暂存行时，外键检查仍会锁定 `scan_runs` 和 `library_roots` 的父行并产生预写日志。扫描读取阶段通过 `library.stageFileObservation` 在异步提交的短事务里完成封面查重及暂存写入，见[数据库规范 I8](./database-guidelines.md#i8纯派生回填批的局部异步提交许可)。暂存只在本次扫描有效，数据库异常重启后清空整表，结果与中断扫描恢复时清暂存相同。以后新增仅在单次扫描内有效且允许整表丢弃的表，也使用 `UNLOGGED`。解析缓存和目录签名等跨扫描保留的数据使用普通持久表。迁移还为 `StageObservation` 的封面查重加入部分表达式索引，按扫描、根、整理范围和封面范围摘要定位，再核对完整封面范围。迁移集成测试检查 `pg_class.relpersistence='u'`，回退后表恢复为持久表且索引删除。
+- `0168_scan_staging_unlogged.sql` 将 `scan_observations` 改为 `UNLOGGED`，暂存表及索引自身的变更免写预写日志；外键检查仍会锁定 `scan_runs` 和 `library_roots` 的父行并产生预写日志。暂存只在本次扫描有效，数据库异常重启后清空整表，结果与中断恢复时清暂存相同。以后仅在单次扫描内有效且允许整表丢弃的表也用 `UNLOGGED`，解析缓存、目录签名等跨扫描数据用持久表。同时建的封面范围索引已由 0201 删除。
+  - 遍历中的暂存与解析缓存由 `library.scanWriteBatch` 攒批（256 条或 4 MiB），一条语句、一个异步提交的短事务（[数据库规范 I8](./database-guidelines.md#i8纯派生回填批的局部异步提交许可)）。整批失败按原次序逐条重写，只让写不进去的那条失败；同批靠前条目被拒而撤回的分轨、父音频不再写。撤回暂存行、`holdCueParents`、记诊断之前，以及遍历结束时（含取消与出错）都先写入缓冲。
+  - `ingest.ObservationStager` 在内存登记已留内嵌封面的范围；删除暂存行后调用 `Forget`，事务未提交调用 `Rollback`。新增遍历期间的删除路径必须同步。
   - 整次扫描完成根级暂存和 `scan_held_sources` 清理并提交终态后，仍持有扫描协调锁时，用独立的短事务回收空 `scan_observations`。先在普通读锁下按主键顺序预查判空，再用 `NOWAIT` 取得 `ACCESS EXCLUSIVE`，在排他锁内复查为空才 `TRUNCATE`。在预查和取排他锁之前各探测一次数据库级备份会话锁，发现备份则跳过。锁冲突或语句超时时回滚并记录调试日志。根级清理、中断恢复与补写继续按原扫描或根清理两张暂存表。集成测试核对回收后堆大小为零、表有在用行时保留、表锁冲突或备份持锁时跳过，且终态照常提交。
 - `0012_track_credits_and_release_metadata.sql` 增加 Release `edition`/`label`/`barcode`
   以及 `track_credits`。`0038_credit_roles` 扩为 `(track_id,role,name,detail,source,position)`，逐轨角色固定为
@@ -126,7 +128,7 @@
 
 ### 根保存后的专辑收藏转移
 
-- 迁移 `0037_scan_observation_previous_release.sql` 增加暂存列 `previous_release_id UUID`，无外键/索引，down 删除列；回退测试表使用版本 37。`StageObservation` 冲突更新清空该列，身份规划在 `allocateReleases` 后按沿用曲目保存原发行。
+- 迁移 `0037_scan_observation_previous_release.sql` 增加暂存列 `previous_release_id UUID`，无外键/索引，down 删除列；回退测试表使用版本 37。暂存冲突更新清空该列，身份规划在 `allocateReleases` 后按沿用曲目保存原发行。
 - 本根保存后、已规划且未取消时用原连接开短事务：`ingest.LockProjectionWrites`（CATP）→ `ingest.EmptiedGroupMoves(ctx,db,scanID,rootID)` → 注入的 `AlbumFavoriteMover` → 提交；nil mover 不执行，空映射直接提交。
 - 按实际移动计算：按碟的扫描归属确认移动，原组所有发行均无任何扫描归属曲目（包括 missing）才转移；按原组汇总各接收 Release 的移入数，最多者胜，平局按接收发行 created_at、ID 升序。仅转专辑收藏，不搬修正/认领/默认/歌单/历史，不删旧组/发行。
 - `SetAlbumFavoriteMover` 由 app 注入 `personalService.MoveAlbumFavorites`；收藏去重、保留时间与名称、revision 规则见[个人合同](./personal-contracts.md)。失败回滚转移事务，只记 Warn `library.scan.favorite_transfer_failed`（仅扫描 ID），不影响扫描完整性或已保存候选。写完根后、转移前取消不补偿，下次扫描也不会重放已经消失的移动证据。
@@ -167,13 +169,13 @@ BeginCandidateBatch(ctx, db TxBeginner, scanID, rootID string, feedback *ScanFee
 
 ### 3. 合同
 
-- 准备在事务外：载入暂存范围、整理、签名与未变判断、抓轨日志、附件尺寸、封面选择与读取（含延迟内嵌封面），封面按内容寻址在事务外落盘（`artwork.Store.Prepare`），事务内 `Bind` 只在 ARTW 锁下确认文件存在。持 CATP 期间不得有文件或网络 I/O。
+- 准备在事务外：载入暂存范围、整理、签名与未变判断、抓轨日志、附件尺寸（目录列表与这两项结果由 `scopeFiles` 在本范围内复用）、封面选择与读取（含延迟内嵌封面），封面按内容寻址在事务外落盘（`artwork.Store.Prepare`），事务内 `Bind` 只在 ARTW 锁下确认文件存在。持 CATP 期间不得有文件或网络 I/O。
 - `Begin`：`BEGIN` → `SET LOCAL synchronous_commit = off`（见[数据库规范 I8](./database-guidelines.md)）→ 取 CATP 一次 → 按批首候选、来源身份和版本组规划锁定既有发行、重查归属、锁组并捕获前态。
 - `Persist`：每候选一个 `SAVEPOINT`，先读取原显示发行、原始发行、规划发行及合并目标的投影输入。若保护已有个人数据取消沿用，按实际规划裁剪快照。随后写源数据、回调绑定封面（封面另套一层保存点：绑定失败只回滚封面、保留源数据、记 `artwork_failure`）、写候选状态；失败 `ROLLBACK TO SAVEPOINT`、记该候选诊断、继续。
 - 候选保存点成功释放后，反馈登记实际写入的曲目、发行和来源身份；投影登记本候选的变化、沿用曲目，并为每个发行只保留首个成功候选写入前的快照。到时间提前结束的批次只发布已成功部分；批末从前态恢复这些曲目的旧归属，以新建发行的插入值记录创建标题与艺人，于投影刷新后取后态。详见[扫描反馈合同](./scan-feedback-contracts.md)。
 - 曲目保存以候选为单位。先取得各碟 ID，一次查询需要判定的紧凑斜杠署名，按碟号和碟内曲序在 Go 中规划曲目与子表行，并为新曲目分配 UUID。整组来源身份腾位后，新建曲目用一条 INSERT、沿用曲目用一条 UPDATE。更新行数与沿用数不符时报 `errPlannedTrackMissing`，回滚候选。
 - `track_observations`、`track_identifiers`、`track_file_ids`、`track_credits`、`artist_tag_evidence` 各自按候选曲目 ID 限定范围，先删除目标集合中没有的旧行，再插入缺少的新行。按全部业务列匹配，可空列用 `IS NOT DISTINCT FROM`。编号的 `ordinal` 从 0 起，署名的 `position` 从 1 起。同位置换值须先删后插。
-- 字段观察的 `scan_run_id` 和 `observed_at` 记录当前字段内容的写入批次和时间。字段名、值、来源和推断标志都相同时保留原行（含 `xmin`），任一业务值变化才写入本轮扫描号和时间。缺失对账、最近见到曲目和扫描完成探针应读取 `tracks.observed_at`。
+- 字段观察的 `scan_run_id` 和 `observed_at` 记录当前字段内容的写入批次和时间。字段名、值、来源和推断标志都相同时保留原行（含 `xmin`），任一业务值变化才写入本轮扫描号和时间。缺失对账、最近见到曲目和扫描完成探针应读取曲目的有效观察时间（`ingest.TrackObservedAtSQL`）。
 - `track_observations.scan_run_id` 对 `scan_runs` 是 `ON DELETE CASCADE`，未变的观察行会长期引用旧扫描。不得删除旧 `scan_runs` 行；以后要清理扫描历史，须先把外键改为不级联或把仍被引用的扫描排除在外。
 - `Finish` 对成功候选按投影分别合并变化集合。全量扫描只刷新输入变化的投影，修复投影用按代次重建。字段、艺人、搜索的输入和重建触发方式见[扫描批末投影](./library-scan-projections.md)。版本组 ID 在提交成功后发布。
 - 收批：满 `scanSaveBatchSize`（50）个候选或累计写入达 `scanSaveBatchDuration`（1 秒）。进度只在批之间写。每批一行 Info 日志 `event=library.scan.save_batch`、`candidate_count`、`lock_held_ms`。

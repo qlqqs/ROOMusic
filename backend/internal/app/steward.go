@@ -65,6 +65,8 @@ func (tokens accessTokens) Authenticate(w http.ResponseWriter, r *http.Request) 
 }
 
 type stewardConfig struct {
+	catalog         *catalog.Store     // 与网页、Subsonic 共用浏览缓存；没有时工具自建
+	records         *operations.Reader // 与网页共用操作记录总数；没有时自建
 	tags            *tagwriteback.Service
 	tagJobs         *tagwriteback.Runner
 	recommendations *recommend.Service
@@ -107,6 +109,12 @@ func registerSteward(lifecycle context.Context, mux *http.ServeMux, database *sq
 	services := stewardToolServices{database: database, mux: mux, logger: logger, scans: scans, kinds: kinds,
 		zones: playback, history: history, personalLibrary: personalLibrary, webService: webService,
 		memories: memories, cancelUser: func(id string) { supervisor.CancelUser(id) },
+	}
+	if configuration != nil {
+		services.records = configuration.records
+	}
+	if services.records == nil {
+		services.records = operations.NewReader(database)
 	}
 	reads := governance.NewStore(database)
 	definitions := services.definitions(configuration, reads)

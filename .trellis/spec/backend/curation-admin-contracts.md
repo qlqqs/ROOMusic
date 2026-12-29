@@ -49,7 +49,7 @@
 | --- | --- |
 | `GET /api/v1/admin/curation/settings` | 返回 `enabled`、`enabled_by`（`{id,username}`）、`enabled_at`、`active`、`inactive_reason` |
 | `PUT /api/v1/admin/curation/settings` | 设置 `{enabled}`，打开时记录开启者 |
-| `GET /api/v1/admin/curation/progress` | 返回程序与模型进度 |
+| `GET /api/v1/admin/curation/progress` | 返回程序与模型进度，缓存见[后台队列与进度的缓存](#后台队列与进度的缓存) |
 | `GET /api/v1/admin/curation/sources` | 按注册顺序返回源能力和状态 |
 | `PUT /api/v1/admin/curation/sources/{id}` | 设置源 `{enabled}` |
 | `PUT /api/v1/admin/curation/sources/{id}/keys/{name}` | 设置源密钥 |
@@ -107,6 +107,14 @@
 
 判断顺序：自动整理关 → 开启者不可用 → 自动整理暂停（整理艺人、声音、响度三行不看自动整理）→ 没配模型 → 本层关 → 自动暂停 → 本层暂停 → 模型整体暂停或到上限 → 剩余为 0 是 `done`，否则 `running`/`idle`。程序队列沿用 `QueueProgress`，
 模型各行按待处理项（不含模型不再领取的历史识别项）与修正范围计数、预计时间用最近一小时完成数估算，整理艺人用 `ArtistWebQueue`（全库入队未完成、还没有待处理项时 `ArtistWebQueue` 报 `running`，这一行也是 `running`、`remaining=0`，不按余量为零判为 `done`；其他行不受影响），声音与响度用 `LoadQueueProgress` 同一次快照。声音分析没开或不可用是 `disabled`+`sonic_off`，响度引擎不可用是 `disabled`+`source_off`（前端在这两行写“不可用”）。管家工具 `get_background_queues` 只读。
+
+#### 后台队列与进度的缓存
+
+- 整理进度和后台队列里的整理各行各自缓存 30 秒（`curation.ProgressCacheTTL`），从读完时起算，同时到达的请求合并成一次读取，发起者离开不取消。管家工具 `get_background_queues` 经同一处理器读取，共用这份缓存。`sonic`、`loudness` 两行不进这份缓存，状态每次现取，计数另有 2 分钟缓存，见[后台音频分析合同](./audio-analysis-contracts.md)。
+- 缓存键由 `Writer.ProgressCacheKey` 生成：语言加上决定各行状态的设置类输入，每次请求用一条只读语句取得，任何入口改了都立即重新读取。包括整理设置、开启者的账号状态与管家设置、来源开关与密钥、已装插件、扫描起止，以及进程内已登记的插件和后台程序察觉到的停用、暂停、等待扫描。新增会改变行状态的设置时要加进这个键。
+- 运行时状态不进键，最多晚 30 秒：计数、预计时间、每日上限、来源限流与重试、密钥被来源拒绝、模型暂停、修正自动暂停。
+- 整理管理接口的每个写请求处理完后另让两份缓存立即失效，覆盖重做、手动重查等只改计数的操作，进行中的读取也不再留用。失效后的 30 秒内，新结果最多复用 5 秒，因为后台要过一会儿才跟上修改。
+- 集成用例直接改计数或重试状态后要立即读新值时，先发一次整理管理写请求。
 
 #### 7.2.1 忽略与点名
 

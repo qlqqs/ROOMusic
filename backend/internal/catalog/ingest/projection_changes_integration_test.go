@@ -76,12 +76,13 @@ func TestPostgreSQLScanProjectionMixedInputs(t *testing.T) {
 		a := albums[i]
 		for _, id := range []string{a.id, a.tracks[0], a.tracks[1]} {
 			old, now := before[id], after[id]
-			publish := tc.search && id == a.tracks[0]
+			// 只有首曲的来源变了，发行和另一首的字段行原样保留。
+			rewrite, publish := tc.fields && id == a.tracks[0], tc.search && id == a.tracks[0]
 			step := 0
 			if publish {
 				step = 1
 			}
-			if (old.fieldRows != now.fieldRows) != tc.fields || (old.artistRows != now.artistRows) != tc.artists ||
+			if (old.fieldRows != now.fieldRows) != rewrite || (old.artistRows != now.artistRows) != tc.artists ||
 				(old.searchIDs != now.searchIDs) != publish || now.revision != old.revision+step {
 				t.Errorf("%s %s：字段改写 %t，艺人改写 %t，搜索改写 %t，revision 增量 %d", tc.name, id, old.fieldRows != now.fieldRows, old.artistRows != now.artistRows, old.searchIDs != now.searchIDs, now.revision-old.revision)
 			}
@@ -126,7 +127,8 @@ func TestPostgreSQLScanProjectionCoverBinding(t *testing.T) {
 		after := f.stamps()
 		for _, id := range []string{a.id, a.tracks[0]} {
 			old, now := before[id], after[id]
-			if (old.fieldRows != now.fieldRows) != tc.changed || old.searchIDs != now.searchIDs || old.revision != now.revision || old.artistRows != now.artistRows {
+			// 封面是发行的取值，曲目的字段行原样保留。
+			if (old.fieldRows != now.fieldRows) != (tc.changed && id == a.id) || old.searchIDs != now.searchIDs || old.revision != now.revision || old.artistRows != now.artistRows {
 				t.Errorf("封面 %s/%s 的刷新范围有误，subject %s", key, source, id)
 			}
 		}

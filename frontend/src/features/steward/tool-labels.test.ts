@@ -1,5 +1,6 @@
 import { AudioWaveform, Ban, Link2, ListFilter, ListMusic, Merge, Tags, Wrench } from "lucide-react";
 import { describe, expect, it } from "vitest";
+import { applyLocale } from "../../shared/i18n";
 import { draftOutput, draftTitle } from "../../test/steward-draft-data";
 import { NATIVE_SEARCH } from "./run/reduce";
 import type { PlanItemDTO } from "./api/decoders";
@@ -96,6 +97,22 @@ describe("结果数量", () => {
   it("搜索按类型给单位", () => {
     expect(toolCountOf("search_library", { q: "a", type: "artists" }, { pagination: { total: 2 } })).toBe("2 位");
     expect(toolCountOf("search_library", { q: "a", type: "tracks" }, { pagination: { total: 9 } })).toBe("9 首");
+  });
+
+  it("总数只是下界时写成“1,000+”，精确或没有说明时照原数", () => {
+    const albums = (total: number, relation?: string) => toolCountOf("list_albums", { q: "a" }, { items: [], pagination: { total, ...(relation === undefined ? {} : { total_relation: relation }) } });
+    expect(albums(1000, "gte")).toBe("1,000+ 张");
+    expect(albums(1000, "eq")).toBe("1,000 张");
+    expect(albums(1000)).toBe("1,000 张");
+    expect(toolCountOf("search_library", { q: "a", type: "tracks" }, { pagination: { total: 1000, total_relation: "gte" } })).toBe("1,000+ 首");
+    try {
+      applyLocale("en", "en");
+      expect(albums(1000, "gte")).toBe("1,000+ albums");
+      expect(albums(1, "eq")).toBe("1 album");
+      expect(albums(2)).toBe("2 albums");
+    } finally {
+      applyLocale("system", "zh-CN");
+    }
   });
 
   it("没有单位的工具、没有数量的结果、截断的结果都不显示", () => {

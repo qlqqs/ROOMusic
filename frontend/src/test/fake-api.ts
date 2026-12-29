@@ -1,3 +1,4 @@
+import { decodeReleaseGroupPage } from "../features/catalog/api/decoders";
 import { sampleBody } from "./api-samples";
 import { catalogDataOf } from "./catalog-data";
 import { installCurationApi } from "./fake-curation";
@@ -165,9 +166,12 @@ export function installOverviewApi(api: FakeApi, options: { albums?: number; att
   const { albums = 12, attention = 3 } = options;
   const groups = sampleBody("release-groups/list-one");
   api.on("GET", "/api/v1/catalog/totals", () => jsonResponse(200, { total: albums, attention }));
-  api.on("GET", "/api/v1/release-groups", (request) =>
-    jsonResponse(200, withValue(groups, ["pagination", "total"], request.path.includes("attention=required") ? attention : albums)),
-  );
+  api.on("GET", "/api/v1/release-groups", (request) => {
+    // 总数改了，“还有没有下一页”要跟着改，否则与解码器的校验矛盾。
+    const { page, page_size } = decodeReleaseGroupPage(groups).pagination;
+    const total = request.path.includes("attention=required") ? attention : albums;
+    return jsonResponse(200, withValue(withValue(groups, ["pagination", "total"], total), ["pagination", "has_more"], page * page_size < total));
+  });
   api.on("GET", "/api/v1/catalog/stats", () => {
     const stats = sampleBody("catalog/stats") as { albums: number };
     return jsonResponse(200, { ...stats, albums });

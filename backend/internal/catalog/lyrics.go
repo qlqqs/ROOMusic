@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
@@ -50,40 +51,66 @@ func (s *Store) MatchTrackForLyrics(ctx context.Context, artist, title string) (
 		if err != nil {
 			return TrackSummary{}, err
 		}
-		// 在同一快照中只求一次命中集合；沿原搜索顺序分批读取安全摘要。
-		querySQL := "WITH " + plan.hits + ", " + plan.entityHitsSQL() + `, matches AS (
- SELECT entity_id,min(match_rank) rank FROM entity_hits GROUP BY entity_id)
- SELECT m.entity_id::text FROM matches m `
-		if plan.mode == "normalized" {
-			querySQL += `LEFT JOIN catalog_projection_subject_state s ON s.subject_kind='track'
- AND s.subject_id=m.entity_id AND s.search_applied_generation=$7
- ORDER BY m.rank,coalesce(s.search_title,'') COLLATE "C",m.entity_id`
-		} else {
-			querySQL += `JOIN track_effective t ON t.id=m.entity_id ORDER BY lower(t.title),lower(t.artist),t.id`
-		}
-		ids, err := snapshot.artistIDs(ctx, plan.withArtistAliases(querySQL), plan.args...)
-		if err != nil {
-			return TrackSummary{}, err
-		}
-		for len(ids) > 0 {
-			n := min(50, len(ids))
-			summaries, err := snapshot.LoadTrackSummaries(ctx, ids[:n])
+		first := func(plan searchPlan) (TrackSummary, error) {
+			ids, err := snapshot.lyricsCandidates(ctx, plan, titleKey != "")
 			if err != nil {
 				return TrackSummary{}, err
 			}
-			for _, id := range ids[:n] {
-				hit, ok := summaries[id]
-				if !ok || !hit.Present {
-					return TrackSummary{}, fmt.Errorf("%w: missing lyrics candidate", ErrQuery)
-				}
-				if (titleKey == "" || normalize(hit.Title) == titleKey) && (artistKey == "" || normalize(hit.lyricsMatchArtist) == artistKey) {
-					return hit, nil
-				}
-			}
-			ids = ids[n:]
+			return snapshot.firstLyricsMatch(ctx, ids, func(hit TrackSummary) bool {
+				return (titleKey == "" || normalize(hit.Title) == titleKey) && (artistKey == "" || normalize(hit.lyricsMatchArtist) == artistKey)
+			})
 		}
-		return TrackSummary{}, ErrTrackNotFound
+		if plan.mode == "normalized" {
+			hit, err := first(plan.exactTiers())
+			// 标题键只在标点旁的空格上比搜索键宽。搜索键没有标点时，标题相同的曲目都在前两层，不必再查包含匹配。
+			complete := titleKey != "" && !strings.ContainsFunc(plan.args[0].(string), unicode.IsPunct)
+			if complete || !errors.Is(err, ErrTrackNotFound) {
+				return hit, err
+			}
+		}
+		return first(plan)
 	})
+}
+
+// lyricsCandidates 按曲目搜索的顺序返回命中曲目。byTitle 时只留标题可能相同的：标题键相同的两个搜索键去掉空格后必然相同。
+// 没有对上投影状态的曲目不筛，留给调用方按摘要比对。
+func (s *Store) lyricsCandidates(ctx context.Context, plan searchPlan, byTitle bool) ([]string, error) {
+	query := "WITH " + plan.hits + ", " + plan.entityHitsSQL() + `, matches AS (
+ SELECT entity_id,min(match_rank) rank FROM entity_hits GROUP BY entity_id)
+ SELECT m.entity_id::text FROM matches m `
+	if plan.mode == "normalized" {
+		query += `LEFT JOIN catalog_projection_subject_state s ON s.subject_kind='track'
+ AND s.subject_id=m.entity_id AND s.search_applied_generation=$7`
+		if byTitle {
+			query += ` WHERE s.subject_id IS NULL OR replace(s.search_title,' ','')=replace($1,' ','')`
+		}
+		query += ` ORDER BY m.rank,coalesce(s.search_title,'') COLLATE "C",m.entity_id`
+	} else {
+		query += `JOIN track_effective t ON t.id=m.entity_id ORDER BY lower(t.title),lower(t.artist),t.id`
+	}
+	return s.artistIDs(ctx, plan.withArtistAliases(query), plan.args...)
+}
+
+// firstLyricsMatch 分批读取摘要，返回第一首符合的曲目。同名曲目可能有几千首，批次逐次加倍。
+func (s *Store) firstLyricsMatch(ctx context.Context, ids []string, match func(TrackSummary) bool) (TrackSummary, error) {
+	for size := 50; len(ids) > 0; size = min(2*size, maxSummaryTrackIDs) {
+		batch := ids[:min(size, len(ids))]
+		summaries, err := s.LoadTrackSummaries(ctx, batch)
+		if err != nil {
+			return TrackSummary{}, err
+		}
+		for _, id := range batch {
+			hit, ok := summaries[id]
+			if !ok || !hit.Present {
+				return TrackSummary{}, fmt.Errorf("%w: missing lyrics candidate", ErrQuery)
+			}
+			if match(hit) {
+				return hit, nil
+			}
+		}
+		ids = ids[len(batch):]
+	}
+	return TrackSummary{}, ErrTrackNotFound
 }
 
 // LoadTrackLyrics 读取 present 曲目的歌词并解析；曲目不存在或已缺失时返回 ErrTrackNotFound。

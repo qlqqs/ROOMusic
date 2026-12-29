@@ -4,7 +4,7 @@
 
 M4 的第三项（2026-10）让管理员把**已不可见的旧版本**上的人工修改一次迁给扫描新建的**新版本**：发行与曲目修正、所在的专辑、默认版本、问题核对、人工外部对应和“不再提出”标记。
 新增或修改以下内容时必须阅读并更新本文件：迁移 0020、“待认领”的判定谓词（`backend/internal/catalog/governance/claims.go`）、推荐、认领的预览与执行器
-（`governance/claim.go`）、认领的撤销与展示（`governance/claim_revert.go`，`governance.ClaimOperations`）、待认领的读取（`governance/claim_read.go`）、操作记录按来源筛选。
+（`governance/claim.go`）、认领的撤销与展示（`governance/claim_revert.go`，`governance.ClaimOperations`）、待认领的读取（`governance/claim_read.go`、`claim_set.go`、`claim_hints.go`）、操作记录按来源筛选。
 
 - 共同写入流程（幂等、记录、撤销框架、操作记录列表）仍在[受治理操作合同](./governance-contracts.md)；本文件只写认领自己的规则。
 - 人工状态各自的规则在[受治理操作合同](./governance-contracts.md)（修正、归组）、[默认版本合同](./default-version-contracts.md)、[核对合同](./issue-review-contracts.md)与[整理合同](./curation-contracts.md)。
@@ -15,7 +15,7 @@ M4 的第三项（2026-10）让管理员把**已不可见的旧版本**上的人
 
 ## 2. 数据模型（迁移 0020）
 
-不新增表：认领记录保存前后状态，撤销以前态为依据。“待认领”由谓词实时算出。
+不新增表：认领记录保存前后状态，撤销以前态为依据。“待认领”由谓词算出，列表与提示用的集合只缓存在进程内（第 4 节）。
 
 - 放宽 `operations_type_ck`（名字不变）：操作类型增加 `release_claim`；目标类型仍是 `release`，目标是**新版本**，旧版本与各组的状态写在记录的前后状态里。
 - 部分表达式索引 `operations_claim_source_index ON operations ((after_state #>> '{source,release_id}'), created_at DESC, id DESC) WHERE (after_state #>> '{source,release_id}') IS NOT NULL`：
@@ -57,7 +57,17 @@ M4 的第三项（2026-10）让管理员把**已不可见的旧版本**上的人
 目录不变而文件名与内容都换了（只命中 `same_directory`）。**单纯的文件改名不新建发行**（扫描按内容指纹把曲目重绑定到新路径），不属于认领。
 
 **专辑详情的提示**用同一组条件反过来查：`GET /api/v1/releases/{id}/claim-hints` 返回把这个可见版本列为推荐的待认领旧版本，最多 3 个，最近看到的在前，不受推荐 5 个的上限限制。
-做法是先按待认领过滤（这样的版本很少），再逐个检查，不从 N 出发反查整个库。
+
+**待认领集合**（`governance/claim_set.go`）。判定要逐张查可见性，结果却很少，所以提示、列表与扫描报告不对全库判定，而是用缓存的集合加读时复核：
+
+- **内容**：全部待认领发行的 ID、root、相对目录与最后看到时间，按列表的次序（第 8 节）排好。在一个只读快照里算出，由 `platform/revisioncache` 保存。
+- **版本**：`catalog_read_versions` 的 `catalog+indexes+merge_inputs+inbox`。谓词与次序读到的表须在这四个域里，新增读取的表时要核对。两处例外不影响集合：
+  `release_grouping_evidence` 只随发行与曲目同事务写入；`library_directory_states.observed_at` 只影响 present 曲目，待认领的发行没有 present 曲目。只改观察时间的扫描语句不推进修订号，也只改 present 曲目。
+- **重建**：修订号落后时在后台重建，两次至少隔 30 秒，也不少于上次耗时的两倍；请求最多等 1 秒，等不到就用旧集合，首次构建要等完。失败记 Warn `event=catalog_claim_cache_rebuild_failed` 并沿用旧集合。
+- **复核**：返回前对用到的 ID 现查一次谓词（`confirmClaims`），已处理的立即消失；新出现的（含撤销认领后恢复的）最多晚一个重建间隔。集合与复核共用 `releaseClaimablePredicate`。
+- **提示**：在内存里比对 root 与目录，只对集合里的旧版本查路径，再复核命中的。单张与批量共用 `claimHints`。
+- **扫描报告**：先从连接池的 Store 取集合（`ClaimSet`），再开只读快照，由事务里的 `LoadClaimHintsBatch` 匹配并复核命中项。先开事务再取，会占着连接等重建，并发时可能占满连接池。
+- **范围**：缓存由读取连接池的 `governance.Store` 持有，`app` 只建一份，目录接口、收件箱与扫描报告共用，重建随应用停机取消。收件箱从集合取认领项的编号、次序与数目，再在读取事务内按谓词复核本页用到的项；索引超限时不取集合，直接用谓词现算。详情、预览与执行器直接用谓词。
 
 选定接替版本后，按迁移 0107 的 `replaced_missing_sources` 位置规则配对。旧发行名下曲目与新发行的 present 曲目须有相同根、相同相对路径，且同为普通来源或同为 CUE 虚拟轨。虚拟轨另比 CUE 路径、父文件和起始帧。两端各自唯一才配对。字段核对指向已经改挂至目标发行的 present 曲目时，沿用该编号。
 
@@ -127,8 +137,8 @@ M4 的第三项（2026-10）让管理员把**已不可见的旧版本**上的人
 
 ## 8. 读取接口（只有管理员）
 
-- **`GET /api/v1/release-claims?page=&page_size=`**：待认领列表，按最后一次被看到的时间倒序（名下曲目 `observed_at` 的最大值；没有曲目取归组依据的 `observed_at`；都没有取发行的创建时间），再按 ID；
-  分页默认 50、最大 100（`400 invalid_pagination`）。每项 `{release: {id, title, artist, year, edition}, album: {id, title, other_release_count} | null, location: {root_name, directory}, last_seen_at, holds: {corrections, album, default, reviews, track_corrections, links, suppressions, field_reviews}}`。
+- **`GET /api/v1/release-claims?page=&page_size=`**：待认领列表，按最后一次被看到的时间倒序（名下曲目有效观察时间 `ingest.TrackObservedAtSQL` 的最大值；没有曲目取归组依据的 `observed_at`；都没有取发行的创建时间），再按 ID；
+  总数与次序取自复核后的待认领集合（第 4 节），条目现读。分页默认 50、最大 100（`400 invalid_pagination`）。每项 `{release: {id, title, artist, year, edition}, album: {id, title, other_release_count} | null, location: {root_name, directory}, last_seen_at, holds: {corrections, album, default, reviews, track_corrections, links, suppressions, field_reviews}}`。
   后四项均为整数计数，含零。
   标题是有效值（有修正时就是修正后的名字，管理员认得出）；`album.title` 取**不含旧版本自己**的成员里按代表版本规则排第一的有效标题（可见成员优先）；
   `root_name` 是扫描目录路径的末段，`directory` 经 `SafeRelativeSourceRef`，不返回绝对路径，不安全的是空串。推荐只在详情里算。

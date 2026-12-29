@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"maps"
@@ -66,7 +67,10 @@ type scanPipeline struct {
 	feedback                   *scanFeedback
 	pool                       *workpool.Ordered[scanSlot]
 	changed                    map[string]error
+	staged                     scanWriteBatch[stagedSource]
+	stager                     *ingest.ObservationStager
 	heldCueParents             map[string]bool
+	rejectedSheets             map[string]bool
 	pending                    map[string]bool
 	waitingPaths               map[string]bool
 	waitingDirs                map[string]bool
@@ -81,6 +85,9 @@ type scanPipeline struct {
 func newScanPipeline(ctx context.Context, service *Service, executor scanExecutor, scanID string, root registeredRoot, cache *parseCache, feedback *scanFeedback, stageFailed func(error)) *scanPipeline {
 	pipeline := &scanPipeline{ctx: ctx, service: service, executor: executor, scanID: scanID, root: root,
 		cache: cache, feedback: feedback, changed: make(map[string]error), pending: make(map[string]bool), stageFailed: stageFailed}
+	pipeline.stager = ingest.NewObservationStager(scanID, root.ID)
+	pipeline.staged = scanWriteBatch[stagedSource]{write: asyncBatchWrite(executor, pipeline.writeStaged),
+		rollback: pipeline.stager.Rollback, settle: pipeline.settleStaged}
 	workers := service.scanWorkerCount()
 	pipeline.pool = workpool.NewOrdered(ctx, workers, 2*workers, pipeline.apply)
 	return pipeline
@@ -331,11 +338,8 @@ func (pipeline *scanPipeline) apply(slot scanSlot) error {
 			if observation.Directory == "" && observation.InferredFields["album"] {
 				observation.Album = ""
 			}
-			if rejected, err := pipeline.stage(slot.relative, observation, "无法暂存音频观察"); err != nil || !rejected {
-				return err
-			}
-			pipeline.feedback.observeHeld(pipeline.root.ID, slot.relative, slot.observedSize, ingest.HeldFile, false)
-			return pipeline.hold(ingest.HeldFile, slot.relative, nil)
+			return pipeline.stage(stagedSource{relative: slot.relative, parent: audio.relative, observedSize: slot.observedSize,
+				heldKind: ingest.HeldFile, message: "无法暂存音频观察"}, observation)
 		}
 	}
 	for _, diagnostic := range slot.diagnostics {
@@ -384,12 +388,18 @@ func (pipeline *scanPipeline) applyAudio(relative string, audio *scanAudio) erro
 		pipeline.feedback.observeHeld(pipeline.root.ID, audio.relative, audio.info.Size(), ingest.HeldFile, true)
 	}
 	if (incomplete || errors.Is(audio.err, ingest.ErrSourceChanged)) && previous == nil {
-		_, count, err := ingest.DiscardChangedFile(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, audio.relative)
+		// 撤回要看到本轮已读到的观察和缓存，先写入攒下的部分。
+		if err := pipeline.staged.flush(pipeline.ctx); err != nil {
+			return err
+		}
+		pipeline.cache.flushWrites(pipeline.ctx)
+		discarded, err := ingest.DiscardChangedFile(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, audio.relative)
 		if err != nil {
 			return err
 		}
+		pipeline.stager.Forget(discarded.Paths)
 		pipeline.changed[audio.relative] = audio.err
-		for range count {
+		for range discarded.Held {
 			if pipeline.feedback != nil {
 				pipeline.feedback.skip(pipeline.ctx)
 			}
@@ -405,6 +415,9 @@ func (pipeline *scanPipeline) applyAudio(relative string, audio *scanAudio) erro
 // 变化的 sheet 可能尚未读全 FILE 声明，合并上次入库与本次安全解析出的父路径。
 // 撤回先遍历到的物理观察，同时记住后续物理条目；其他稳定 sheet 仍可使用父文件的缓存。
 func (pipeline *scanPipeline) holdCueParents(sheet string, parsed []string) error {
+	if err := pipeline.staged.flush(pipeline.ctx); err != nil {
+		return err
+	}
 	rows, err := pipeline.executor.QueryContext(pipeline.ctx, `WITH parents(path) AS (
  SELECT unnest($4::text[]) UNION
  SELECT cue_parent_relative_path FROM tracks WHERE source_root_id=$2 AND source_status='present'
@@ -414,8 +427,8 @@ func (pipeline *scanPipeline) holdCueParents(sheet string, parsed []string) erro
  SELECT $1::uuid,$2::uuid,'file',path FROM parents ON CONFLICT DO NOTHING
  ), discarded AS (
  DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2 AND relative_path=fingerprint_path
- AND relative_path IN (SELECT path FROM parents)
- ) SELECT path FROM parents`, pipeline.scanID, pipeline.root.ID, sheet, parsed)
+ AND relative_path IN (SELECT path FROM parents) RETURNING relative_path
+ ) SELECT path,path IN (SELECT relative_path FROM discarded) FROM parents`, pipeline.scanID, pipeline.root.ID, sheet, parsed)
 	if err != nil {
 		return err
 	}
@@ -425,10 +438,14 @@ func (pipeline *scanPipeline) holdCueParents(sheet string, parsed []string) erro
 	}
 	for rows.Next() {
 		var path string
-		if err := rows.Scan(&path); err != nil {
+		var discarded bool
+		if err := rows.Scan(&path, &discarded); err != nil {
 			return err
 		}
 		pipeline.heldCueParents[path] = true
+		if discarded {
+			pipeline.stager.Forget([]string{path})
+		}
 	}
 	return rows.Err()
 }
@@ -496,17 +513,12 @@ func (pipeline *scanPipeline) applyCue(slot scanSlot) error {
 		}
 		observation.SourceSize, observation.SourceModifiedAt = audio.info.Size(), audio.info.ModTime()
 		observation.SourceCreatedAt = audio.createdAt
-		rejected, err := pipeline.stage(slot.relative, observation, "无法暂存 CUE 观察")
-		if err != nil {
+		if err := pipeline.stage(stagedSource{relative: slot.relative, observedSize: slot.observedSize,
+			heldKind: ingest.HeldCueSheet, message: "无法暂存 CUE 观察"}, observation); err != nil {
 			return err
 		}
-		if rejected {
-			// 一条虚拟轨存不进去时整张 sheet 按读不了处理，不留下缺轨的分轨专辑。
-			if err := ingest.DiscardStagedSheet(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, slot.relative); err != nil {
-				return err
-			}
-			pipeline.feedback.observeHeld(pipeline.root.ID, slot.relative, slot.observedSize, ingest.HeldCueSheet, false)
-			return pipeline.hold(ingest.HeldCueSheet, slot.relative, nil)
+		if pipeline.rejectedSheets[slot.relative] {
+			return nil
 		}
 	}
 	return nil
@@ -514,6 +526,10 @@ func (pipeline *scanPipeline) applyCue(slot scanSlot) error {
 
 // diagnose 记录文件诊断，并让所在目录不留签名：下一轮增量仍进入该目录，扫描报告照常列出这些文件。
 func (pipeline *scanPipeline) diagnose(relative, kind, message string) error {
+	// 诊断有条数上限，先写入攒下的观察，让它们的失败诊断仍按遍历次序登记。
+	if err := pipeline.staged.flush(pipeline.ctx); err != nil {
+		return err
+	}
 	if relative != "" {
 		if pipeline.diagnosedDirs == nil {
 			pipeline.diagnosedDirs = map[string]bool{}
@@ -544,17 +560,80 @@ func (pipeline *scanPipeline) hold(kind, relative string, cueParents []string) e
 	return nil
 }
 
-// stage 暂存一条观察。数据本身存不进去时返回 rejected，由调用方只暂缓这个来源，扫描照常完整；
-// 连接中断、取消或超时让本根不完整。
-func (pipeline *scanPipeline) stage(relative string, observation ingest.SourceObservation, message string) (rejected bool, err error) {
-	if err := stageFileObservation(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, observation); err != nil {
-		rejected = localCandidateFailure(err)
-		if !rejected {
-			pipeline.stageFailed(err)
+// stagedSource 是一条等待暂存的观察和它写不进去时要保住的来源。
+type stagedSource struct {
+	observation  ingest.StagedObservation
+	relative     string // 来源文件；CUE 虚拟轨是 sheet
+	parent       string // 物理观察对应的音频，CUE 虚拟轨为空
+	observedSize int64
+	heldKind     string
+	message      string
+}
+
+// stage 攒下一条观察，由 settleStaged 处理写入结果。
+func (pipeline *scanPipeline) stage(source stagedSource, observation ingest.SourceObservation) error {
+	encoded, err := encodeStagedObservation(pipeline.root.ID, observation)
+	if err != nil {
+		if err := pipeline.staged.flush(pipeline.ctx); err != nil {
+			return err
 		}
-		return rejected, pipeline.diagnose(relative, "staging_write_failure", message)
+		if pipeline.withdrawn(source) {
+			return nil
+		}
+		return pipeline.settleStaged(source, err)
 	}
-	return false, pipeline.ctx.Err()
+	source.observation = encoded
+	if err := pipeline.staged.add(pipeline.ctx, source, encoded.Bytes()); err != nil {
+		return err
+	}
+	return pipeline.ctx.Err()
+}
+
+func (pipeline *scanPipeline) writeStaged(ctx context.Context, tx *sql.Tx, sources []stagedSource) error {
+	observations := make([]ingest.StagedObservation, 0, len(sources))
+	for _, source := range sources {
+		if !pipeline.withdrawn(source) {
+			observations = append(observations, source.observation)
+		}
+	}
+	return pipeline.stager.Write(ctx, tx, observations...)
+}
+
+// withdrawn 判断同批靠前的条目被拒后，这条观察是否已不该暂存。
+func (pipeline *scanPipeline) withdrawn(source stagedSource) bool {
+	if source.heldKind == ingest.HeldCueSheet {
+		return pipeline.rejectedSheets[source.relative]
+	}
+	return pipeline.heldCueParents[source.parent]
+}
+
+// settleStaged 处理一条观察的写入结果。数据本身存不进去时只暂缓这个来源，扫描照常完整；
+// 连接中断、取消或超时让本根不完整。
+func (pipeline *scanPipeline) settleStaged(source stagedSource, err error) error {
+	if err == nil {
+		return nil
+	}
+	rejected := localCandidateFailure(err)
+	if !rejected {
+		pipeline.stageFailed(err)
+	}
+	if err := pipeline.diagnose(source.relative, "staging_write_failure", source.message); err != nil || !rejected {
+		return err
+	}
+	if source.heldKind == ingest.HeldCueSheet {
+		// 一条虚拟轨存不进去时整张 sheet 按读不了处理，不留下缺轨的分轨专辑。
+		if pipeline.rejectedSheets == nil {
+			pipeline.rejectedSheets = make(map[string]bool)
+		}
+		pipeline.rejectedSheets[source.relative] = true
+		discarded, err := ingest.DiscardStagedSheet(pipeline.ctx, pipeline.executor, pipeline.scanID, pipeline.root.ID, source.relative)
+		if err != nil {
+			return err
+		}
+		pipeline.stager.Forget(discarded)
+	}
+	pipeline.feedback.observeHeld(pipeline.root.ID, source.relative, source.observedSize, source.heldKind, false)
+	return pipeline.hold(source.heldKind, source.relative, nil)
 }
 
 func checkReadTime(path string, before fs.FileInfo) error {

@@ -12,17 +12,17 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
-// 完整刷新先删除该发行的字段行。只记含发行字段的 DELETE，排除按曲目清理旧归属的语句。
+// 每次刷新恰好执行一条插入语句，没有新行时语句级触发器照样触发。计入全库的刷新，不分发行。
 func installReleaseRefreshCounter(t *testing.T, app *integrationTestApplication) {
 	t.Helper()
-	mustExec(t, app, `CREATE TABLE test_release_refreshes(release_id uuid NOT NULL);
+	mustExec(t, app, `CREATE TABLE test_release_refreshes(n integer NOT NULL);
 		CREATE FUNCTION test_count_release_refresh() RETURNS trigger LANGUAGE plpgsql AS $$
 		BEGIN
-			INSERT INTO test_release_refreshes SELECT DISTINCT release_id FROM removed_fields WHERE track_id IS NULL;
+			INSERT INTO test_release_refreshes VALUES(1);
 			RETURN NULL;
 		END $$;
-		CREATE TRIGGER test_count_release_refresh AFTER DELETE ON catalog_field_layers
-		REFERENCING OLD TABLE AS removed_fields FOR EACH STATEMENT EXECUTE FUNCTION test_count_release_refresh();`)
+		CREATE TRIGGER test_count_release_refresh AFTER INSERT ON catalog_field_layers
+		FOR EACH STATEMENT EXECUTE FUNCTION test_count_release_refresh();`)
 }
 
 func seedBatchRefreshRelease(t *testing.T, f *curationFixture, count int) (string, []string) {
@@ -72,7 +72,7 @@ func TestPostgreSQLBatchCorrectionRefresh(t *testing.T) {
 	completeCorrection(t, f, run, batch, item, fields...)
 	b3RequireCount(t, app, 15, `SELECT count(*) FROM catalog_field_layers
 		WHERE release_id=$1 AND track_id=ANY($2::uuid[]) AND field='title' AND layer='model' AND shown`, release, tracks)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM test_release_refreshes WHERE release_id=$1`, release)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM test_release_refreshes`)
 
 	const fieldVersions = `SELECT jsonb_agg(jsonb_build_array(ctid::text,xmin::text) ORDER BY ctid)::text
 		FROM catalog_field_layers WHERE release_id=$1`
@@ -85,7 +85,7 @@ func TestPostgreSQLBatchCorrectionRefresh(t *testing.T) {
 	if after := programString(t, app, fieldVersions, release); before != after {
 		t.Error("复核结论相同，但字段行的物理版本已变化")
 	}
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM test_release_refreshes WHERE release_id=$1`, release)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM test_release_refreshes`)
 }
 
 func TestPostgreSQLBatchCorrectionYearSkipsArtistProjection(t *testing.T) {
@@ -141,7 +141,7 @@ func TestPostgreSQLBatchRevertExternalMatchRefresh(t *testing.T) {
 	b3RequireCount(t, app, 16, `SELECT count(*) FROM catalog_field_layers WHERE release_id=$1 AND layer='external' AND source='musicbrainz'`, release)
 	installReleaseRefreshCounter(t, app)
 	f.undo(t, linkOp)
-	b3RequireCount(t, app, 1, `SELECT count(*) FROM test_release_refreshes WHERE release_id=$1`, release)
+	b3RequireCount(t, app, 1, `SELECT count(*) FROM test_release_refreshes`)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM external_links WHERE operation_id=$1`, linkOp)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM catalog_field_layers WHERE release_id=$1 AND layer='external' AND source='musicbrainz'`, release)
 	b3RequireCount(t, app, 0, `SELECT count(*) FROM release_external_values WHERE operation_id=$1`, linkOp)
@@ -198,11 +198,11 @@ func TestPostgreSQLBatchCorrectionRevertPagination(t *testing.T) {
 				var received curation.RevertResult
 				requireCurationOK(t, json.Unmarshal(result, &received))
 				b3RequireCount(t, app, total, `SELECT count(*) FROM curation_correction_values WHERE release_id=$1 AND withdrawn_by IS NOT NULL`, release)
-				b3RequireCount(t, app, page+1, `SELECT count(*) FROM test_release_refreshes WHERE release_id=$1`, release)
+				b3RequireCount(t, app, page+1, `SELECT count(*) FROM test_release_refreshes`)
 
 				requireExternalJSON(t, request(cursor), result)
 				b3RequireCount(t, app, total, `SELECT count(*) FROM operations WHERE target_id=$1 AND operation_type='revert'`, release)
-				b3RequireCount(t, app, page+1, `SELECT count(*) FROM test_release_refreshes WHERE release_id=$1`, release)
+				b3RequireCount(t, app, page+1, `SELECT count(*) FROM test_release_refreshes`)
 				if received.NextCursor != nil {
 					cursor = *received.NextCursor
 				}

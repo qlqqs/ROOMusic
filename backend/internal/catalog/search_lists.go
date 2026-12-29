@@ -14,7 +14,7 @@ func (s *Store) ListReleases(ctx context.Context, params ListParams) (ReleasePag
 		if state.SearchMode == "legacy" {
 			return snapshot.listReleasesLegacy(ctx, params)
 		}
-		result := ReleasePage{Items: []ReleaseSummary{}}
+		result := ReleasePage{Items: []ReleaseSummary{}, SearchPagination: ExactPagination(params.Page, params.PageSize, 0)}
 		plan := newSearchPlan(params.Search, "releases", state.SearchMode, generation)
 		plan.artistAliases = state.ArtistsState == "ready"
 		if plan.empty {
@@ -24,13 +24,15 @@ func (s *Store) ListReleases(ctx context.Context, params ListParams) (ReleasePag
 		if err != nil {
 			return result, err
 		}
-		if err := snapshot.database.QueryRowContext(ctx, plan.countSQL(false, params.AttentionRequired), plan.args...).Scan(&result.Total); err != nil {
+		if err := snapshot.database.QueryRowContext(ctx, plan.countSQL(true, params.AttentionRequired), plan.args...).Scan(&result.Total); err != nil {
 			return result, err
 		}
-		hits, _, err := snapshot.searchPageFiltered(ctx, plan, params.PageSize, (params.Page-1)*params.PageSize, params.AttentionRequired)
+		result.Total, result.TotalRelation = boundedSearchTotal(result.Total)
+		hits, hasMore, err := snapshot.searchPageFiltered(ctx, plan, params.PageSize, (params.Page-1)*params.PageSize, params.AttentionRequired)
 		if err != nil {
 			return result, err
 		}
+		result.HasMore = hasMore
 		ids := make([]string, len(hits))
 		for i, hit := range hits {
 			ids[i] = hit.ID
@@ -50,10 +52,18 @@ func (s *Store) ListReleases(ctx context.Context, params ListParams) (ReleasePag
 	})
 }
 
-// ListReleaseGroups 的总数仍精确，代表版本与 attention 保持原合同。
+// ListReleaseGroups 不带筛选时从浏览缓存取顺序与总数，写入期间可能落后；带筛选词或只看待关注时按当前目录精确查询。
 func (s *Store) ListReleaseGroups(ctx context.Context, params ListParams) (ReleaseGroupPage, error) {
 	if params.Search == "" {
-		return s.listReleaseGroupsLegacy(ctx, params)
+		if params.AttentionRequired {
+			return s.listReleaseGroupsLegacy(ctx, params)
+		}
+		library, err := s.browseLibrary(ctx)
+		if err != nil {
+			return ReleaseGroupPage{}, err
+		}
+		items, err := s.releaseGroupsInOrder(ctx, library.webAlbumPage(params.Sort, BrowsePage{Limit: params.PageSize, Offset: (params.Page - 1) * params.PageSize}))
+		return ReleaseGroupPage{Items: items, SearchPagination: ExactPagination(params.Page, params.PageSize, int64(len(library.releases)))}, err
 	}
 	return searchSnapshot(ctx, s, func(snapshot *Store, state CatalogState, generation int64) (ReleaseGroupPage, error) {
 		return snapshot.listReleaseGroupsSearch(ctx, params, state, generation)
@@ -65,7 +75,7 @@ func (snapshot *Store) listReleaseGroupsSearch(ctx context.Context, params ListP
 	if state.SearchMode == "legacy" {
 		return snapshot.listReleaseGroupsLegacy(ctx, params)
 	}
-	result := ReleaseGroupPage{Items: []ReleaseGroupSummary{}}
+	result := ReleaseGroupPage{Items: []ReleaseGroupSummary{}, SearchPagination: ExactPagination(params.Page, params.PageSize, 0)}
 	plan := newSearchPlan(params.Search, "albums", state.SearchMode, generation)
 	plan.artistAliases = state.ArtistsState == "ready"
 	if plan.empty {
@@ -75,26 +85,29 @@ func (snapshot *Store) listReleaseGroupsSearch(ctx context.Context, params ListP
 	if err != nil {
 		return result, err
 	}
-	if err := snapshot.database.QueryRowContext(ctx, plan.countSQL(false, params.AttentionRequired), plan.args...).Scan(&result.Total); err != nil {
+	if err := snapshot.database.QueryRowContext(ctx, plan.countSQL(true, params.AttentionRequired), plan.args...).Scan(&result.Total); err != nil {
 		return result, err
 	}
+	result.Total, result.TotalRelation = boundedSearchTotal(result.Total)
+	var ids []string
 	if params.Sort == ReleaseGroupSortAddedAtDesc {
-		return snapshot.searchGroupsByAddedAt(ctx, plan, params, result.Total)
+		ids, result.HasMore, err = snapshot.searchGroupIDsByAddedAt(ctx, plan, params)
+	} else {
+		var hits []searchHit
+		hits, result.HasMore, err = snapshot.searchPageFiltered(ctx, plan, params.PageSize, (params.Page-1)*params.PageSize, params.AttentionRequired)
+		for _, hit := range hits {
+			ids = append(ids, hit.ID)
+		}
 	}
-	hits, _, err := snapshot.searchPageFiltered(ctx, plan, params.PageSize, (params.Page-1)*params.PageSize, params.AttentionRequired)
 	if err != nil {
 		return result, err
-	}
-	ids := make([]string, len(hits))
-	for i, hit := range hits {
-		ids[i] = hit.ID
 	}
 	summaries, err := snapshot.loadSearchGroups(ctx, ids)
 	if err != nil {
 		return result, err
 	}
-	for _, hit := range hits {
-		summary, ok := summaries[hit.ID]
+	for _, id := range ids {
+		summary, ok := summaries[id]
 		if !ok {
 			return result, fmt.Errorf("search group summary unavailable")
 		}

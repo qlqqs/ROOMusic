@@ -80,7 +80,7 @@ func affectedReleases(ctx context.Context, tx *sql.Tx, out operations.Outcome, a
 	if len(artists) == 0 {
 		return releases, nil
 	}
-	credited, err := modelStrings(tx.QueryContext(ctx, ArtistReleaseCreditsForIDsSQL+`SELECT DISTINCT release_id::text FROM credits`, artists))
+	credited, err := creditedReleases(ctx, tx, artists)
 	return append(releases, credited...), err
 }
 

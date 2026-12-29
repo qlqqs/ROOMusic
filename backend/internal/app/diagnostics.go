@@ -20,7 +20,7 @@ func WithReadOnlyDatabase(pool *sql.DB) Option {
 	return func(o *options) { o.readOnlyDatabase = pool }
 }
 
-func newDiagnostics(database *sql.DB, settings config.Server, scans *library.Service, assembly options) *diagnostics.Service {
+func newDiagnostics(database *sql.DB, settings config.Server, scans *library.Service, store *catalog.Store, assembly options) *diagnostics.Service {
 	logs := assembly.diagnosticLogs
 	started := assembly.startedAt
 	if started.IsZero() {
@@ -29,7 +29,7 @@ func newDiagnostics(database *sql.DB, settings config.Server, scans *library.Ser
 	return &diagnostics.Service{
 		Database: database, ReadOnlyDatabase: assembly.readOnlyDatabase, StartedAt: started, Logs: logs,
 		DataDirectory: settings.DataDirectory, BackupDirectory: settings.Backup.Directory, DeployDirectory: settings.DeployDirectory,
-		CatalogStats: func(ctx context.Context) (any, error) { return catalog.ReadCatalogStats(ctx, database) },
+		CatalogStats: func(ctx context.Context) (any, error) { return store.CatalogStats(ctx) },
 		MusicDirectories: func(ctx context.Context) ([]diagnostics.Directory, error) {
 			registered, err := scans.ListRootLocations(ctx)
 			if err != nil {

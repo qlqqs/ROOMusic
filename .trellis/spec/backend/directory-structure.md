@@ -36,6 +36,7 @@ backend/
 │   │   ├── i18n/                   # 请求语言、双语文字与存库格式
 │   │   ├── imagefit/               # 在像素预算内解码并缩放图片
 │   │   ├── shortcache/             # 合并并发读取，短暂保存成功结果
+│   │   ├── sysmem/                 # 探测本进程可用内存（物理内存与 cgroup 上限的较小者），供按内存取默认值的参数共用
 │   │   ├── buildinfo/、pathutil/、weborigin/ # 构建版本；真实路径解析；来源解析与规范化
 │   │   └── uuid/                   # UUID 生成与格式校验
 │   ├── subsonic/                   # Subsonic/OpenSubsonic 兼容接口：包根（目录到协议实体的转换）、protocol（外壳与编码）、auth（客户端鉴权与密码副本）、httpapi（/rest/ 分发、浏览、封面与设置接口），见 subsonic-contracts.md
@@ -155,7 +156,7 @@ C2 的 B3 已将治理实现移到 `catalog/governance`，其 `Store` 经 `NewSt
   待认领判定与推荐位于 `governance/claims.go`，认领预览与执行器位于 `governance/claim.go`，
   撤销与展示位于 `governance/claim_revert.go`，待认领读取位于 `governance/claim_read.go`。
 - `catalog/ingest` 拥有扫描观察合同、保守整理规则、扫描暂存表（`scan_observations`）、身份规划（曲目重绑定、Release 成员关系匹配）与 Release 图的扫描写入。
-  library 经 `ingest.StageObservation` 等函数写入暂存，规划需要读文件时通过 ingest 定义的窄端口
+  library 经 `ingest.ObservationStager` 等入口写入暂存，规划需要读文件时通过 ingest 定义的窄端口
   `ingest.Fingerprinter` 向 library 取值（library 在注册 root 内校验路径后调用 parser）。ingest 不导入 catalog 核心、library 或
   parser。library 经 ingest 公开合同完成扫描写入；ingest 的负向对账保留读取 `scan_runs.started_at` 的既有跨表查询，本次不改变。
   library 的读取侧仍通过 `catalog.SafeRelativeSourceRef` 等核心合同取值。M5 管理员报告另消费 `catalog.Store.ListScanAddedAlbums` 与 `catalog/governance.Store.LoadClaimHintsBatch` 的公开只读入口，共用library拥有的只读RR事务，不查询catalog/治理私表。
@@ -166,7 +167,7 @@ C2 的 B3 已将治理实现移到 `catalog/governance`，其 `Store` 经 `NewSt
   经 library 公开合同核对目录；`playback/analysis` 是只管 ffmpeg 与 PCM 计算的叶子包，由 `app.OpenAnalysis` 探测并装配，见[后台音频分析合同](./audio-analysis-contracts.md)。
 - `catalog` 核心的 `track_analysis.go` 拥有表 `track_analyses`（2026-11-08，迁移 0033）：待分析候选、分析结果写入、按曲目读取（含按 Roon 的曲目与专辑增益）与进度计数；
   `catalog/httpapi` 的分析接口不导入 `playback/analysis`，分析器版本由 `app` 经 `WithAnalysisVersion` 注入。
-- `listening` 拥有播放历史（`play_history` 表）：计次门槛的服务端校验、按用户隔离的记录、最近播放的发行与清除；曲目时长与所在发行只经
+- `listening` 拥有播放历史（`play_history` 表）与每首曲目的汇总（`play_history_track_stats`，由 `play_history` 上的触发器维护，代码不直接写）：计次门槛的服务端校验、按用户隔离的记录、最近播放的发行与清除；曲目时长与所在发行只经
   `catalog.LoadTrackDuration`、`catalog.LoadTrackPlacements` 读取，HTTP 层经 identity 鉴权，所有 SQL 都带 `user_id`，路径与请求体里没有用户 ID。
   见[播放历史合同](./listening-contracts.md)。
 - `personal` 拥有收藏及歌单的本人关系、集合/歌单修订号、成功幂等收据与撤销凭证；只经 `catalog` 批量读取安全事实，

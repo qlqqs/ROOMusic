@@ -80,7 +80,7 @@ HTTP 边界在请求完成后恰好写出一个 `http.request.completed` 事件�
 | `method` | HTTP 方法 |
 | `route_template` | ServeMux 注册的安全路由模板（嵌套 mux 在完成时读取最终 `Request.Pattern`，不只保留外层命名空间）；无法匹配或落入 `/api` 兜底时为 `<unmatched>` |
 | `status` | 最终 HTTP 状态码；未显式写入时为 200 |
-| `response_bytes` | 实际写入响应的字节数 |
+| `response_bytes` | 处理函数写出的字节数（gzip 压缩前的大小；直接返回预压缩的 `assets/` 文件时为压缩后的大小，见 core0-runtime-contracts.md） |
 | `duration_ms` | 从进入中间件到完成事件的非负毫秒数 |
 | `actor_id` | 可选的稳定用户 ID，仅在已有认证查询成功时出现 |
 
@@ -168,9 +168,12 @@ Subagent 响应当作执行已提交的证据。批准引用、执行状态和�
 ## 管家诊断日志环与配置事件（C9）
 
 `cmd/roomusic/main.go` 用 `diagnostics.NewHandler` 包装原 JSON Handler，并通过
-`app.WithDiagnostics` 将同一个进程内环交给管理员诊断工具和诊断导出接口。容量固定 1000，重启清空；
+`app.WithDiagnostics` 将同一个进程内环交给管理员诊断工具和诊断导出接口。日志环分主环与警告环，容量各 1000，重启清空；
 原 Handler 先输出，环使用 TryLock，竞争时丢弃本次环记录，不等待、不建立队列。
 旁路脱敏或入环出错不得改变原 Handler 的输出、返回值和业务行为。
+
+主环收全部级别，警告环另存一份 WARN 及以上的记录：每个请求都有一条 Info 访问日志，客户端整库同步时几秒就能把主环换一遍。
+`Recent` 的 `MinLevel` 为 WARN 或以上，或 `Level` 是 `WARN`、`ERROR` 时读警告环，否则读主环，其余筛选条件相同。
 
 日志环保存 `{time,level,fields,detail?}`。`fields` 是白名单字段，`detail` 是仅供管理员管家读取的凭据脱敏原文。
 

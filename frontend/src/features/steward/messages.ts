@@ -256,7 +256,8 @@ export const stewardMessages = defineMessages({
     levelName: (level: string | undefined) => `${level ?? ""}名称`,
     barcodeOf: (barcode: string) => `条码 ${barcode}`,
     savedOn: (date: string) => `使用 ${date} 保存的信息`,
-    unitCount: (unit: CountUnit, count: number) => `${formatCount(count)} ${ZH_UNITS[unit]}`,
+    /** atLeast：数量只是下界（列表带筛选词时数到 1,000 就停），写成“1,000+ 张”。 */
+    unitCount: (unit: CountUnit, count: number, atLeast?: boolean) => `${formatCount(count)}${atLeast ? "+" : ""} ${ZH_UNITS[unit]}`,
     fDefaultRelease: "默认发行",
     fGroup: "所在专辑",
     fGrouping: "归组冲突",
@@ -1155,7 +1156,7 @@ export const stewardMessages = defineMessages({
     levelName: (level) => (level === undefined ? "Name" : `${level.charAt(0).toUpperCase()}${level.slice(1)} name`),
     barcodeOf: (barcode) => `Barcode ${barcode}`,
     savedOn: (date) => `Using information saved on ${date}`,
-    unitCount: (unit, count) => `${formatCount(count)} ${EN_UNITS[unit][count === 1 ? 0 : 1]}`,
+    unitCount: (unit, count, atLeast) => `${formatCount(count)}${atLeast ? "+" : ""} ${EN_UNITS[unit][count === 1 && !atLeast ? 0 : 1]}`,
     fDefaultRelease: "Default release",
     fGroup: "Album",
     fGrouping: "Grouping conflict",

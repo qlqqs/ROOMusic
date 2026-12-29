@@ -19,7 +19,10 @@ type searchPlan struct {
 	args             []any
 	empty            bool
 	artistAliases    bool
-	trigrams         [5]bool
+	// representativeOnly 只认各组当前可见代表版本本身的命中，由 search3 打开：客户端打开专辑看到的是代表版本的曲目，
+	// 搜到其他版本的命中会对不上。
+	representativeOnly bool
+	trigrams           [5]bool
 }
 
 func newSearchPlan(query, kind, mode string, generation int64) searchPlan {
@@ -65,10 +68,8 @@ func (p searchPlan) countSQL(bounded bool, attention bool) string {
 	prefix, subject := p.hits, "hits"
 	var candidates string
 	if p.kind == "tracks" {
-		candidates = `SELECT t.id FROM tracks t JOIN media m ON m.id=t.medium_id
-		 WHERE t.source_status='present' AND
-		 (EXISTS (SELECT 1 FROM ` + subject + ` h WHERE h.track_id IS NOT NULL AND h.track_id=t.id)
-		 OR EXISTS (SELECT 1 FROM ` + subject + ` h WHERE h.release_id IS NOT NULL AND h.release_id=m.release_id))`
+		prefix += ", " + matchingTracksCTE(subject)
+		candidates = `SELECT id FROM matching_tracks`
 	} else {
 		// 这里只传播原始命中，不 UNION 去重/物化全部发行。计数从唯一实体基表早停。
 		prefix += `, matching_releases AS NOT MATERIALIZED (
@@ -100,6 +101,14 @@ func (p searchPlan) countSQL(bounded bool, attention bool) string {
 	}
 
 	return `WITH ` + prefix + ` SELECT COUNT(*) FROM (` + candidates + `) counted`
+}
+
+// exactTiers 只保留原值相同与去标点相同两层。实体、等级和次序都与完整命中集合里的这两层一致，走 md5 索引定位。
+func (p searchPlan) exactTiers() searchPlan {
+	match := "(" + p.normalizedMatch(0) + " OR " + p.normalizedMatch(1) + ")"
+	p.hits = strings.ReplaceAll(p.hits, p.matchPredicate, match)
+	p.matchPredicate = match
+	return p
 }
 
 func (s *Store) countSearch(ctx context.Context, plan searchPlan, bounded bool) (int64, error) {
@@ -171,27 +180,18 @@ func (p searchPlan) pageSQL(attention bool) string {
 	query += ` SELECT b.entity_id::text,b.matched_release_id::text,b.track_id::text,b.field,
 	 CASE WHEN b.field IN ('release_artist','album_artist','track_artist') THEN b.field ELSE b.role END,b.original_value,b.match_rank
 	 FROM best b `
-	var titleSubject, titleField, legacyOrder string
+	var order string
 	switch p.kind {
 	case "tracks":
 		query += `JOIN track_effective t ON t.id=b.entity_id `
-		titleSubject, titleField = `title_value.track_id=t.id`, "track_title"
-		legacyOrder = `LOWER(t.title),LOWER(t.artist),t.id`
+		order = `LOWER(t.title),LOWER(t.artist),t.id`
 	case "releases":
 		query += `JOIN ` + releasesql.ReleaseSource + ` ON releases.id=b.entity_id `
-		titleSubject, titleField = `title_value.release_id=releases.id`, "release_title"
-		legacyOrder = `LOWER(releases.title),LOWER(releases.artist),releases.id`
+		order = `LOWER(releases.title),LOWER(releases.artist),releases.id`
 	default:
 		// 仅选代表行作为排序键；命中的成员从不替换代表，也不先分页成员再去重组。
 		query += `JOIN representatives representative ON representative.group_id=b.entity_id `
-		titleSubject, titleField = `title_value.release_id=representative.id`, "release_title"
-		legacyOrder = `LOWER(representative.title),LOWER(representative.artist),representative.id`
-	}
-	order := legacyOrder
-	if p.mode == "normalized" {
-		query += `LEFT JOIN catalog_search_values title_value ON ` + titleSubject +
-			` AND title_value.field='` + titleField + `' AND title_value.position=1 AND title_value.projection_generation=$7 `
-		order = `b.match_rank,COALESCE(title_value.normalized_value,'') COLLATE "C",b.entity_id`
+		order = `LOWER(representative.title),LOWER(representative.artist),representative.id`
 	}
 	if attention {
 		if p.kind == "releases" {

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/backup"
@@ -32,6 +33,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/dspsettings/irload"
 	"github.com/qlqq/roomusic/backend/internal/identity"
 	identityapi "github.com/qlqq/roomusic/backend/internal/identity/httpapi"
+	"github.com/qlqq/roomusic/backend/internal/inbox"
 	inboxapi "github.com/qlqq/roomusic/backend/internal/inbox/httpapi"
 	"github.com/qlqq/roomusic/backend/internal/insights"
 	insightsapi "github.com/qlqq/roomusic/backend/internal/insights/httpapi"
@@ -55,6 +57,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/platform/httpserver"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 	"github.com/qlqq/roomusic/backend/internal/platform/secret"
+	"github.com/qlqq/roomusic/backend/internal/platform/shortcache"
 	"github.com/qlqq/roomusic/backend/internal/playback"
 	"github.com/qlqq/roomusic/backend/internal/playback/analysis"
 	"github.com/qlqq/roomusic/backend/internal/playback/fingerprint"
@@ -138,6 +141,7 @@ type options struct {
 	scanSchedulerClock  library.ScanSchedulerClock
 	directoryWatchClock library.ScanSchedulerClock
 	writeQuietPeriod    *time.Duration
+	indexRefreshGap     *time.Duration
 	// 测试直接插入旧目录夹具时暂停后台，搜索测试再显式回填。
 	pauseCatalogMaintenance bool
 	disableProgram          bool
@@ -177,6 +181,11 @@ func WithScanSchedulerClock(clock library.ScanSchedulerClock) Option {
 // WithWriteQuietPeriod 为扫描测试配置等待文件写完的时长。
 func WithWriteQuietPeriod(period time.Duration) Option {
 	return func(o *options) { o.writeQuietPeriod = &period }
+}
+
+// WithIndexRefreshGap 为测试缩短待处理索引与待认领集合的重建间隔，写入后不必等 30 秒才读到新项。
+func WithIndexRefreshGap(gap time.Duration) Option {
+	return func(o *options) { o.indexRefreshGap = &gap }
 }
 
 // WithDirectoryWatchClock 为目录事件和单根轮询注入时钟。
@@ -261,7 +270,14 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		panic("app: invalid origin mode")
 	}
 	guard.WithLogger(logger)
-	libraryService := library.NewService(lifecycle, database, settings.DataDirectory, logger).WithScanConcurrency(settings.ScanWorkers)
+	governanceStore := governance.NewStore(database)
+	if lifecycle != nil {
+		governanceStore.WithLifecycle(lifecycle)
+	}
+	if assembly.indexRefreshGap != nil {
+		governanceStore.WithClaimRefreshGap(*assembly.indexRefreshGap)
+	}
+	libraryService := library.NewService(lifecycle, database, settings.DataDirectory, logger).WithScanConcurrency(settings.ScanWorkers).WithGovernance(governanceStore)
 	tags := tagwriteback.New(database, settings.DataDirectory)
 	if database != nil && settings.DataDirectory != "" {
 		if err := tags.Cleanup(lifecycle); err != nil && !errors.Is(err, tagwriteback.ErrBusy) {
@@ -469,6 +485,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	pluginapi.Register(mux, guard, pluginStore)
 	artistGovernance := governance.NewArtistGovernance(artistResolutionAdapter{})
 	catalogStore := catalog.NewStore(database)
+	if lifecycle != nil {
+		catalogStore.WithLifecycle(lifecycle)
+	}
 	curationWriter := curation.NewWriterWithReleaseArtworks(database, settings.DataDirectory, logger, catalogStore).WithArtists(artistGovernance).WithGroupingConfirmation(libraryService.StartCurationConfirmation)
 	endpoint := settings.InsightsURL
 	if endpoint == "" {
@@ -515,10 +534,18 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	mux.HandleFunc("GET /readyz", httpserver.ReadyHandler(func() bool { return database != nil }))
 	libraryapi.New(database, guard, libraryService, settings.ReservedLibraryPaths(), logger).Register(mux)
 	libraryapi.RegisterUploads(mux, uploadService, guard, tokens)
-	inboxapi.Register(mux, guard, database, program.MatchRuleVersion, logger)
-	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance).Register(mux)
+	inboxReader := inbox.NewReader(database, governanceStore, program.MatchRuleVersion)
+	if lifecycle != nil {
+		inboxReader.WithLifecycle(lifecycle)
+	}
+	if assembly.indexRefreshGap != nil {
+		inboxReader.WithRefreshGap(*assembly.indexRefreshGap)
+	}
+	inboxapi.Register(mux, guard, inboxReader, logger)
+	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance, catalogapi.WithGovernance(governanceStore)).Register(mux)
 	// 受治理操作的撤销与展示：每种操作类型的能力由拥有对应业务表的包提供，operations/httpapi 不导入业务包。
-	operationsapi.New(database, guard, logger, operationKinds...).Register(mux)
+	operationRecords := operations.NewReader(database)
+	operationsapi.New(database, operationRecords, guard, logger, operationKinds...).Register(mux)
 	var analysisWorker *playback.AnalysisWorker
 	analysisDone := make(chan struct{})
 	if database != nil && assembly.analysis != nil {
@@ -536,11 +563,14 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		prioritize = analysisWorker.Prioritize
 	}
 	similarService := similar.New(catalogStore, analysisSettings.SonicAvailable, prioritize, nil)
+	if database != nil && lifecycle != nil {
+		similarService.WithBackground(lifecycle, settings.DataDirectory, logger)
+	}
 	if assembly.similarService != nil {
 		similarService = assembly.similarService(catalogStore)
 	}
 	if sonicAnalyzer != nil {
-		zonesService.SetAutoplay(zoneAutoplay{similarService}.tracks)
+		zonesService.SetAutoplay(zoneAutoplay{similarService, catalogStore}.tracks)
 	}
 	similarapi.Register(mux, guard, catalogStore, similarService)
 	recommendations := recommend.New(database, similarService, settings.Backup.Location, assembly.recommendationClock)
@@ -548,14 +578,20 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	recommendapi.Register(mux, guard, recommendations)
 	recommendationDone := make(chan struct{})
 	if database != nil && lifecycle != nil {
-		go func() { defer close(recommendationDone); recommendations.Run(lifecycle, logger) }()
+		go func() {
+			defer close(recommendationDone)
+			var refresh sync.WaitGroup
+			refresh.Go(func() { similarService.Run(lifecycle) })
+			recommendations.Run(lifecycle, logger)
+			refresh.Wait()
+		}()
 	} else {
 		close(recommendationDone)
 	}
 	progress := playback.NewAnalysisProgressProvider(database, analysis.Version, analysisWorker)
 	matcher := program.NewModelMatcher(database, curationWriter, sourceGate)
-	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version)).Register(mux)
-	diagnosticService := newDiagnostics(database, settings, libraryService, assembly)
+	catalogapi.New(database, guard, settings.DataDirectory, logger, catalogapi.WithAnalysisVersion(analysis.Version), catalogapi.WithStore(catalogStore), catalogapi.WithGovernance(governanceStore)).Register(mux)
+	diagnosticService := newDiagnostics(database, settings, libraryService, catalogStore, assembly)
 	diagnosticService.InstanceKeyPath = instanceKeyPath
 	reportSettings := diagnosticSettings{
 		server: settings, writer: curationWriter, sources: sourceGate, acoustic: acoustic,
@@ -573,7 +609,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	issueReports := newIssueReports(database, settings, diagnosticService)
 	tagJobs := tagwriteback.NewRunner(tags)
 	tagHandlers{guard, tags, tagJobs}.register(mux)
-	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{catalog: catalogStore, records: operationRecords, tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)
@@ -617,9 +653,9 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		close(tagDone)
 		close(redoDone)
 	}
-	curationHandlers := curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).WithAttachmentReader(library.ReadArtworkAttachment)
+	background := &backgroundQueues{guard: guard, writer: curationWriter, sources: sourceGate, program: programWorker, model: scheduler, analysis: progress, rows: shortcache.Cache[[]backgroundQueue]{TTL: curation.ProgressCacheTTL}}
+	curationHandlers := curationapi.New(curationWriter, reverter, sourceGate, programStatus, scheduler, matcher, model.NewExceptionResolver(database, curationWriter, matcher), curation.RuleVersions{LocalRule: program.LocalRuleVersion, ExternalMatchRule: program.MatchRuleVersion}, guard, logger).WithRedoRunner(redo).WithAttachmentReader(library.ReadArtworkAttachment).WithChangeObserver(background.rows.Invalidate)
 	curationHandlers.Register(mux)
-	background := backgroundQueues{guard: guard, writer: curationWriter, sources: sourceGate, program: programWorker, model: scheduler, analysis: progress}
 	mux.HandleFunc("GET /api/v1/admin/background/queues", background.serve)
 	playbackapi.New(guard, playbackService, logger, playbackapi.Options{
 		AnalysisProgress: progress, AnalysisSettings: analysisSettings,
@@ -655,7 +691,10 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		}()
 		go func() {
 			defer close(catalogOrderDone)
+			var sweep sync.WaitGroup
+			sweep.Go(func() { coversStore.RunThumbnailSweep(lifecycle, logger) })
 			maintenance.RunExternalOrderRefresh(lifecycle, database, logger)
+			sweep.Wait()
 		}()
 	} else {
 		close(catalogDone)
@@ -667,7 +706,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		Catalog: catalogStore, Personal: personalService, Listening: listeningService,
 		NowPlaying: scrobbleSender,
 		Zones:      zonesService, Playback: playbackService, Renderer: trackRenderer,
-		ReadArtwork: readArtwork, DataDirectory: settings.DataDirectory, Lifecycle: lifecycle,
+		ReadArtwork: readArtwork, Artwork: coversStore, Lifecycle: lifecycle,
 	})
 	identityapi.New(database, guard, assembly.loginThrottle, logger).WithPasswordObserver(subsonic).WithCredentialRevokers(subsonic, tokens.store).WithSessionRevoked(func(userID string) {
 		subsonic.Forget(userID)
@@ -687,7 +726,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	if lifecycle != nil {
 		lifecycleDone = lifecycle.Done()
 	}
-	return &App{curation: curationHandlers, trial: trial, steward: supervisor, mux: mux, handler: web.WithAPIBuildHeader(httpserver.Middleware(logger, mux)), library: libraryService,
+	return &App{curation: curationHandlers, trial: trial, steward: supervisor, mux: mux, handler: web.WithAPIBuildHeader(httpserver.Compress(httpserver.Middleware(logger, mux))), library: libraryService,
 		catalogDone: catalogDone, catalogOrderDone: catalogOrderDone, lifecycleDone: lifecycleDone,
 		analysisDone: analysisDone, redoDone: redoDone, tagDone: tagDone, programDone: programDone, modelDone: modelDone, scanSchedulerDone: scanSchedulerDone, recommendationDone: recommendationDone, zonesDone: zonesDone}, nil
 }

@@ -156,7 +156,8 @@ func TestPostgreSQLSubsonicScanStatusCoalescesTenRequests(t *testing.T) {
 	probe := &presentTrackCountProbe{DB: a.database, started: make(chan struct{}), release: make(chan struct{})}
 	devices := zones.NewService(a.database, zones.Options{TempDir: a.dataDirectory})
 	t.Cleanup(devices.Close)
-	a.handler = newSubsonicHandlerForFixture(a, subsonicapi.Browse{Zones: devices, Catalog: catalog.NewStore(probe), Scan: a.app.library, Lifecycle: t.Context()})
+	store := catalog.NewStore(probe)
+	a.handler = newSubsonicHandlerForFixture(a, subsonicapi.Browse{Zones: devices, Catalog: store, Scan: a.app.library, Lifecycle: t.Context()})
 	params := subsonicParameters(subsonicAdmin, subsonicPassword, "plain")
 	requireSubsonicOK(t, requestSubsonic(a, http.MethodGet, "ping", params))
 	path := "/rest/getScanStatus?" + params.Encode()
@@ -196,5 +197,18 @@ func TestPostgreSQLSubsonicScanStatusCoalescesTenRequests(t *testing.T) {
 	}
 	if got := probe.calls.Load(); got != 1 {
 		t.Fatalf("10 个并发扫描状态请求执行了 %d 次在场曲目计数，期望 1 次", got)
+	}
+	// 扫描中修订号变了也沿用 5 秒内的计数，不随每次轮询重算；不在扫描的读取按修订号立即更新。
+	mustExec(t, a, `INSERT INTO tracks(id,medium_id,position,title,artist,disc_number,source_root_id,relative_path,source_status,source_kind,observed_at)
+ SELECT gen_random_uuid(),medium_id,99,'Direct Song',artist,disc_number,source_root_id,'direct.flac','present','physical',now() FROM tracks WHERE title='Initial Song'`)
+	response := requestSubsonic(a, http.MethodGet, "getScanStatus", params)
+	if got, want := subsonicBrowseJSON[protocol.ScanStatus](t, response, "scanStatus"), (protocol.ScanStatus{Scanning: true, Count: 1}); got != want {
+		t.Errorf("修订号变化后扫描状态为 %+v，期望 %+v", got, want)
+	}
+	if got := probe.calls.Load(); got != 1 {
+		t.Errorf("扫描中修订号变化后共计数 %d 次，期望仍为 1 次", got)
+	}
+	if got, err := store.PresentTrackCount(ctx); err != nil || got != 2 {
+		t.Errorf("直接读取曲目数得到 %d，%v，期望 2", got, err)
 	}
 }

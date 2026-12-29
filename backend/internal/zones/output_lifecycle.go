@@ -66,7 +66,7 @@ func (s *Service) scanOffline() {
 			p.Revision++
 			// 无输出采样的离线期不外推，也不计次。
 			if err == nil {
-				err = s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, p) })
+				err = s.transact(s.ctx, func(st *Store) error { return st.UpdateZone(s.ctx, userID, z.persisted, p) })
 			}
 			if err != nil {
 				s.reportAsync("offline", userID, p.ZoneID, err)
@@ -180,7 +180,7 @@ func (s *Service) SubscribeOutput(ctx context.Context, userID, sessionID string)
 			if e := st.UpdateDevice(ctx, userID, d); e != nil {
 				return e
 			}
-			return st.UpdateZone(ctx, userID, p)
+			return st.UpdateZone(ctx, userID, z.persisted, p)
 		}); err != nil {
 			return nil, err
 		}

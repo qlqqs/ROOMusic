@@ -122,7 +122,7 @@ func (s *Service) OpenUPnPStream(ctx context.Context, key string, take bool) (UP
 			p.PositionSavedAt = now
 		}
 		p.Revision++
-		if err := s.transact(ctx, func(st *Store) error { return st.UpdateZone(ctx, out.userID, p) }); err != nil {
+		if err := s.transact(ctx, func(st *Store) error { return st.UpdateZone(ctx, out.userID, z.persisted, p) }); err != nil {
 			return UPnPStreamBody{}, err
 		}
 		z.persisted, z.positionWrittenAt = p, now

@@ -303,8 +303,7 @@ func fixedDrain(t *testing.T, app *integrationTestApplication, admin *integratio
 		deadline := time.Now().Add(15 * time.Second)
 		idleSince := time.Time{}
 		for {
-			p = metricProgress{}
-			getJSON(t, app, admin, curationBase+"/progress", &p)
+			p = readMetricProgress(t, app)
 			if matched == 0 && countRows(t, app, `SELECT count(*) FROM external_links WHERE object_id=$1 AND object_type IN ('release','release_group_match')`, id) > 0 {
 				matched = time.Since(start)
 			}

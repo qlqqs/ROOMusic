@@ -88,7 +88,8 @@ func Test重做备份不可用原因有中英文(t *testing.T) {
 	}
 }
 
-func TestServiceRetentionOnlyAfterSuccess(t *testing.T) {
+// 过期文件在导出前就清理，导出失败时也已删除；最新一份和名单外的文件始终保留。
+func TestServiceRetentionBeforeExport(t *testing.T) {
 	for _, stage := range []string{"", "pg_dump", "verify"} {
 		t.Run("失败阶段="+stage, func(t *testing.T) {
 			dir := t.TempDir()
@@ -99,22 +100,31 @@ func TestServiceRetentionOnlyAfterSuccess(t *testing.T) {
 			writeBackup(t, dir, expired, now.Add(-15*24*time.Hour))
 			writeBackup(t, dir, boundary, now.Add(-14*24*time.Hour))
 			writeBackup(t, dir, unknown, now.Add(-30*24*time.Hour))
-			s := NewService(testSettings(dir), nil, WithClock(func() time.Time { return now }), WithRunner(fakeRunner(stage)), WithDatabaseAccess(fakeDatabase{}))
+			dumped := false
+			runner := runnerFunc(func(ctx context.Context, c Command) error {
+				if filepath.Base(c.Path) == "pg_dump" && c.Args[0] != "--version" {
+					dumped = true
+					requireBackupMissing(t, dir, expired)
+				}
+				return fakeRunner(stage).Run(ctx, c)
+			})
+			logger, output := backupTestLogger()
+			s := NewService(testSettings(dir), logger, WithClock(func() time.Time { return now }), WithRunner(runner), WithDatabaseAccess(fakeDatabase{}))
 			file, err := s.RunNow(context.Background(), nil, SourceManual)
+			if !dumped {
+				t.Fatal("没有执行到导出")
+			}
 			if stage == "" && err != nil {
 				t.Fatal(err)
 			}
 			if stage != "" && err == nil {
 				t.Fatal("失败注入没有生效")
 			}
-			_, statErr := os.Stat(filepath.Join(dir, expired))
-			if (stage == "") != errors.Is(statErr, os.ErrNotExist) {
-				t.Fatalf("过期文件状态 %v", statErr)
-			}
-			for _, name := range []string{boundary, unknown} {
-				if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-					t.Fatalf("不得删除 %s：%v", name, err)
-				}
+			requireBackupMissing(t, dir, expired)
+			requireBackupExists(t, dir, boundary, unknown)
+			deleted := backupLogEvents(t, output, "backup.retention.deleted")
+			if len(deleted) != 1 || deleted[0]["file"] != expired || deleted[0]["trigger"] != "backup" {
+				t.Fatalf("清理日志 %v", deleted)
 			}
 			overview, err := s.Overview(context.Background())
 			if err != nil {

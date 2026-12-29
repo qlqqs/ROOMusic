@@ -51,13 +51,15 @@ type Queryer interface {
 
 // Store 提供 Release 图的只读投影。它不写数据，也不做权限判断；传输层负责鉴权与响应映射。
 type Store struct {
-	database    Queryer
-	browseCache *browseLibraryCache
+	database Queryer
+	browse   *browseCaches
 }
 
 // NewStore 返回读取 database 的 Store。
 func NewStore(database Queryer) *Store {
-	return &Store{database: database, browseCache: &browseLibraryCache{}}
+	return &Store{database: database, browse: &browseCaches{lifecycle: context.Background(),
+		library: newBrowseCache[*browseLibrary]("library"), artists: newBrowseCache[[]BrowseArtist]("artists"), artistLibrary: newBrowseCache[*artistLibrary]("artist_library"),
+		stats: newBrowseCache[CatalogStats]("stats"), presentTracks: newBrowseCache[int64]("present_tracks")}}
 }
 
 var (
@@ -76,10 +78,10 @@ type ListParams struct {
 	Page, PageSize    int
 }
 
-// ReleasePage 是一页 Release 摘要和满足条件的总数；Items 永远非 nil。
+// ReleasePage 是一页 Release 摘要和分页；Items 永远非 nil。带筛选词时总数有界。
 type ReleasePage struct {
 	Items []ReleaseSummary
-	Total int64
+	SearchPagination
 }
 
 type ReleaseDates struct {
@@ -110,31 +112,44 @@ func (s *Store) listReleasesLegacy(ctx context.Context, params ListParams) (Rele
 		whereClause += " AND " + releasesql.ReleaseAttentionExpression + " > 0"
 	}
 
+	countLimit := ""
+	if params.Search != "" {
+		countLimit = " LIMIT 1001"
+	}
+	result := ReleasePage{SearchPagination: ExactPagination(params.Page, params.PageSize, 0)}
 	var total int64
-	if err := s.database.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+releasesql.ReleaseSource+whereClause, queryArgs...).Scan(&total); err != nil {
+	if err := s.database.QueryRowContext(ctx, "SELECT COUNT(*) FROM (SELECT 1 FROM "+releasesql.ReleaseSource+whereClause+countLimit+") counted", queryArgs...).Scan(&total); err != nil {
 		return ReleasePage{}, fmt.Errorf("%w: count releases: %w", ErrQuery, err)
+	}
+	result.Total = total
+	if params.Search != "" {
+		result.Total, result.TotalRelation = boundedSearchTotal(total)
 	}
 	listQuery := "SELECT " + releasesql.ReleaseSummaryProjection + " FROM " + releasesql.ReleaseSource + releasesql.ReleaseSummaryArtworkJoin + whereClause +
 		" ORDER BY catalog_list_sort_key(releases.title) COLLATE \"C\",catalog_list_sort_key(releases.artist) COLLATE \"C\",releases.id LIMIT $" + strconv.Itoa(len(queryArgs)+1) +
 		" OFFSET $" + strconv.Itoa(len(queryArgs)+2)
-	listArgs := append(append([]any{}, queryArgs...), params.PageSize, (params.Page-1)*params.PageSize)
+	listArgs := append(append([]any{}, queryArgs...), params.PageSize+1, (params.Page-1)*params.PageSize)
 	rows, err := s.database.QueryContext(ctx, listQuery, listArgs...)
 	if err != nil {
 		return ReleasePage{}, fmt.Errorf("%w: list releases: %w", ErrQuery, err)
 	}
 	defer rows.Close()
-	items := make([]ReleaseSummary, 0, params.PageSize)
+	result.Items = make([]ReleaseSummary, 0, params.PageSize)
 	for rows.Next() {
+		if len(result.Items) == params.PageSize {
+			result.HasMore = true
+			break
+		}
 		item, scanErr := scanReleaseSummary(rows)
 		if scanErr != nil {
 			return ReleasePage{}, scanErr
 		}
-		items = append(items, item)
+		result.Items = append(result.Items, item)
 	}
 	if err := rows.Err(); err != nil {
 		return ReleasePage{}, err
 	}
-	return ReleasePage{Items: items, Total: total}, nil
+	return result, nil
 }
 
 // LoadReleaseHeader 读取详情里摘要以外的 Release 字段。

@@ -35,18 +35,13 @@ func (h *Handlers) getPlaylists(r *http.Request) protocol.Response {
 	if name := r.Form.Get("username"); name != "" && name != user.Username {
 		return protocol.Failure(protocol.Forbidden, "Permission denied")
 	}
-	out := protocol.Playlists{Items: []protocol.Playlist{}}
-	for page := (personal.Page{Number: 1, Size: 20}); ; page.Number++ {
-		items, err := h.browse.Personal.Playlists(r.Context(), user.ID, page)
-		if err != nil {
-			return browseFailure(err)
-		}
-		for _, p := range items.Items {
-			out.Items = append(out.Items, h.playlistEntity(p.PlaylistState, user, p.DurationSeconds))
-		}
-		if int64(len(out.Items)) >= items.Pagination.Total || len(items.Items) < page.Size {
-			break
-		}
+	playlists, err := h.browse.Personal.AllPlaylists(r.Context(), user.ID)
+	if err != nil {
+		return browseFailure(err)
+	}
+	out := protocol.Playlists{Items: make([]protocol.Playlist, 0, len(playlists))}
+	for _, p := range playlists {
+		out.Items = append(out.Items, h.playlistEntity(p.PlaylistState, user, p.DurationSeconds))
 	}
 	return protocol.Response{Playlists: &out}
 }
@@ -65,7 +60,7 @@ func (h *Handlers) playlistDetail(r *http.Request, id string) protocol.Response 
 	if err != nil {
 		return browseFailure(err)
 	}
-	tracks, err := h.orderedPersonalTracks(r, ids)
+	tracks, err := personal.LoadBrowseTracks(r.Context(), h.browse.Catalog, ids)
 	if err != nil {
 		return browseFailure(err)
 	}

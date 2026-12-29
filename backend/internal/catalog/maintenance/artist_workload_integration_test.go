@@ -1,8 +1,11 @@
 package maintenance
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
@@ -32,7 +35,11 @@ func estimateArtistWorkloadForTest(t *testing.T, f *fixture, id string, budget a
 	if err = writegate.Lock(f.ctx, tx); err != nil {
 		t.Fatal(err)
 	}
-	cost, err := estimateArtistReleaseWork(f.ctx, tx, id, budget)
+	estimate, err := loadArtistReleaseEstimates(f.ctx, tx, []artistReleaseCandidate{{ID: id, Stale: true}}, budget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cost, err := estimate(id, budget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,5 +187,99 @@ func TestPostgreSQLArtistWorkloadEstimateFailureIsAtomicAndCurrentSkipsInputs(t 
 	result, err = processArtistBatch(f.ctx, conn, state, 2, 10, work)
 	if err != nil || result.Written != 1 || result.Completed != 2 || !reflect.DeepEqual(work.Selected.Refresh, []string{pending}) || f.count(`SELECT count(*) FROM artist_projection_releases WHERE applied_generation=$1`, state.TargetGeneration) != 2 {
 		t.Fatalf("输入恢复后未沿原marker续跑：%+v %+v %v", result, work.Selected, err)
+	}
+}
+
+// estimateArtistReleaseSingly 逐张查询轨数与署名，是成批读取之前的写法，作为估算的对照。
+func estimateArtistReleaseSingly(ctx context.Context, tx *sql.Tx, id string, budget artistReleaseBudget) (artistReleaseCost, error) {
+	cost := artistReleaseCost{EstimateComplete: true}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=$1::uuid`, id).Scan(&cost.Tracks); err != nil {
+		return cost, err
+	}
+	if cost.Tracks > budget.Tracks {
+		cost.EstimateComplete = false
+		return cost, nil
+	}
+	inputs := artistReleaseNameInputsSQL[strings.Index(artistReleaseNameInputsSQL, "WITH scoped_tracks"):strings.LastIndex(artistReleaseNameInputsSQL, "\n)")]
+	rows, err := tx.QueryContext(ctx, strings.ReplaceAll(inputs, "r.id", "$1::uuid"), id, budget.Names+1)
+	if err != nil {
+		return cost, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return cost, err
+		}
+		if cost.Names += artistgraph.ArtistInputNameCost(raw); cost.Names > budget.Names {
+			cost.EstimateComplete = false
+			return cost, nil
+		}
+	}
+	return cost, rows.Err()
+}
+
+// 一次读出整批候选的工作量后，逐张估算与选出的前缀和逐张查询相同，不论预算在哪一项耗尽。
+func TestPostgreSQLArtistWorkloadBatchEstimateMatchesSingle(t *testing.T) {
+	f := emptyArtistFixture(t, 0)
+	var candidates []artistReleaseCandidate
+	for i, release := range []struct {
+		tracks int
+		artist string
+	}{{2, "甲 / 乙"}, {0, ""}, {3, "丙"}, {4, "丁 / 戊 / 己"}, {1, "庚"}, {30, "辛"}, {2, "壬"}} {
+		status := "present"
+		if i%2 == 1 {
+			status = "missing"
+		}
+		// 第三张已是本代，不占预算也不估算。
+		candidates = append(candidates, artistReleaseCandidate{ID: insertArtistWorkloadRelease(t, f, i+1, release.tracks, status, release.artist), Stale: i != 2})
+	}
+	// 只有一部分发行带署名和标签证据，核对没有算到相邻发行上。
+	f.exec(`INSERT INTO track_credits(track_id,role,name,position) SELECT t.id,'composer','作曲甲 / 作曲乙',1 FROM tracks t JOIN media m ON m.id=t.medium_id WHERE m.release_id=$1::uuid`, candidates[0].ID)
+	f.exec(`INSERT INTO artist_tag_evidence(track_id,role,tag_key,occurrence_index,raw_value,source_kind)
+		SELECT t.id,'track_artist','ARTIST',n,'标签 '||n,'flac_vorbis_comment' FROM tracks t JOIN media m ON m.id=t.medium_id CROSS JOIN generate_series(0,2) n WHERE m.release_id=$1::uuid`, candidates[3].ID)
+	tx, err := f.db.BeginTx(f.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	selected := map[int]bool{}
+	// 从每一张起选，使各发行都有机会独占全部预算，署名数恰好多出一个时也要判为超额。
+	for start := range candidates {
+		pending := candidates[start:]
+		for _, tracks := range []int{0, 1, 2, 5, 6, 7, 10, 50} {
+			for _, names := range []int{1, 2, 3, 4, 7, 8, 9, 20, 31, 32, 33, 256} {
+				budget := artistReleaseBudget{Tracks: tracks, Names: names}
+				estimate, err := loadArtistReleaseEstimates(f.ctx, tx, pending, budget)
+				if err != nil {
+					t.Fatal(err)
+				}
+				batch, err := selectArtistReleaseWork(pending, budget, estimate)
+				if err != nil {
+					t.Fatal(err)
+				}
+				single, err := selectArtistReleaseWork(pending, budget, func(id string, remaining artistReleaseBudget) (artistReleaseCost, error) {
+					want, err := estimateArtistReleaseSingly(f.ctx, tx, id, remaining)
+					if err != nil {
+						return want, err
+					}
+					if got, err := estimate(id, remaining); err != nil || got != want {
+						t.Errorf("预算 %+v 下 %s 的估算 = %+v，逐张为 %+v：%v", budget, id, got, want, err)
+					}
+					return want, nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(batch, single) {
+					t.Errorf("预算 %+v 选出 %+v，逐张为 %+v", budget, batch, single)
+				}
+				selected[len(batch.IDs)] = true
+			}
+		}
+	}
+	// 夹具要让选择停在不同位置，对照才有意义。
+	if len(selected) < 4 {
+		t.Errorf("各预算只选出 %d 种长度", len(selected))
 	}
 }

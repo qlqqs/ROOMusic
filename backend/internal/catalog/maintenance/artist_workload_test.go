@@ -116,14 +116,21 @@ func TestArtistReleaseWorkloadPassesRemainingBudgetAndFailsClosed(t *testing.T) 
 
 func TestArtistReleaseWorkloadSQLScopesInputsAndIncludesMissing(t *testing.T) {
 	for _, query := range []string{artistReleaseTrackCountSQL, artistReleaseNameInputsSQL} {
-		if strings.Contains(query, "source_status") || strings.Contains(query, "artist_effective") || !strings.Contains(query, "m.release_id=$1::uuid") || !strings.Contains(query, "t.medium_id=m.id OFFSET 0") {
+		if strings.Contains(query, "source_status") || strings.Contains(query, "artist_effective") || !strings.Contains(query, "t.medium_id=m.id OFFSET 0") {
 			t.Fatal("工作量必须包含missing且从当前发行的轨索引入口估计")
+		}
+		// 一次查一批候选：只从参数里的发行出发，再逐发行关联，不能把整批当成一个范围。
+		if !strings.Contains(query, "FROM unnest($1::uuid[])") || strings.Count(query, "$1") != 1 || strings.Count(query, "m.release_id=r.id") != 1 {
+			t.Fatal("工作量估计的范围超出了候选发行，或没有逐发行关联")
 		}
 	}
 	for _, source := range []string{"track_observations", "artist_tag_evidence", "track_credits", "release_corrections", "track_corrections", "catalog_field_layers"} {
 		if !strings.Contains(artistReleaseNameInputsSQL, source) {
 			t.Fatalf("漏计原输入来源：%s", source)
 		}
+	}
+	if strings.Count(artistReleaseNameInputsSQL, "release_id=r.id") != 5 || strings.Count(artistReleaseNameInputsSQL, "FROM releases WHERE id=r.id") != 2 {
+		t.Fatal("发行一侧的署名输入没有限定到当前发行")
 	}
 	if strings.Count(artistReleaseNameInputsSQL, "track_id=t.id") != 5 || !strings.Contains(artistReleaseNameInputsSQL, "LIMIT $2") {
 		t.Fatal("署名估计没有局部索引入口或有界原输入读取")

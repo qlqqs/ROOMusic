@@ -68,6 +68,20 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 
 写锁顺序：OPER幂等/必要旧operation锁 → CATP → 发行UUID序 → 组UUID序 → 艺人/名字/派生 → 本人收藏state。扫描终态先CATP再scan_run；不在gate内反向拿旧operation锁。扫描只写事实与派生。遇到待升级的 V1 键时可在同一 CATP 事务内完成上文的自动路由转换，自动重定向的写入者为空。扫描保留所有人工绑定、作用域覆盖、主名、重定向写入者、候选忽略及 edit_revision。
 
+### 治理操作的刷新范围
+
+| 操作 | `artistgraph.Refresh` 的发行 | `RefreshProfiles` 的身份 |
+| --- | --- | --- |
+| 改名、增删别名及其撤销 | 无，署名路由、事实与候选信号不读显示名 | 本人 |
+| 合并 | 来源方名下的发行 | 双方与来源的旧身份 |
+| 撤销合并 | 恢复意图后，署名按绑定与覆盖直接归给来源方身份的发行（`routedArtistReleases`） | 同上 |
+| 拆分 | 预览范围内的发行 | 双方 |
+
+合并会改变角色署名的整名保护：有 MusicBrainz 对应的艺人，名字在角色署名里不拆。双方恰有一方有对应，且任一方有带连接符的名字时（`mergeChangesProtectedNames`），合并与撤销按双方的全部发行刷新。
+改名及其撤销不再读取名下发行，不受 100000 轨预算约束；合并、撤销合并仍按双方的参与曲目检查预算。拆分先计参与曲目，超限时不读署名明细。
+
+自动合并前的分开决定与并列署名核对（`CheckArtistSeparation`）从成员反查名字键（初始归属、绑定、两级覆盖），再取这些名字的署名并按完整路由次序复核，不扫全库署名。新增同类查询沿用 `artistRouteKeysSQL`。
+
 ### 有界回填的实现与验证约束
 
 有效署名按本批发行级与轨级两条互斥入口读取，不能跨表OR后才过滤全库。名字只在本次原文集合按256项预取，未命中仍走原ensure创建；哈希只定位、完整键与原文不等必须失败并回滚，不能缓存全库或截断第257项。主名计票可用全部轨subject/name去重票减非present票，但必须丢弃零票，与原present计票等价；作用域别名沿覆盖索引按name_id严格递增枚举到耗尽，不设名字候选上限。主名与搜索名字共用完整归属读取，同事务批量写profile/搜索/代次。
@@ -132,6 +146,10 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 刷新删除任一端发行在本批内的别名信号，再按有效署名的名字键/发行汇总最小原写法，重建至少一端在本批内的发行组合。曲目署名须present，发行署名须该发行有present曲目；不依赖扫描先后。
 
 两个候选列表均UNION两张信号表。两端发行都须有present曲目，且两键在任一端存在发行级或present轨级人工覆盖时保守隐藏。按解析后的艺人排除任何present曲目上同身份共同署名；不同身份或仅发行级共同署名不排除。忽略执行器的`resolved`不加共同署名排除，仍可恢复已隐藏的忽略记录。
+
+候选有两种读取：候选列表与收件箱索引整库计算；收件箱一页按键读取（`ReadInboxArtists`），名字候选先由两位艺人反查名字键，再只解析两端都在其中的信号，同一外部艺人按外部编号，身份候选按编号。两种读取共用信号解析、分组与排除的 SQL 片段。人工覆盖的排除写成 `NOT EXISTS`，不写成左连接后取空：覆盖表为空时后者被估成一行，整库计算会退化成逐行全扫。
+
+候选列表的三个待处理计数由读取连接池的 `governance.Store` 缓存，经 `shortcache` 保存 1 分钟，当前页每次现算；计数的键、计数与当前页在同一只读快照里读取。键由两部分组成：`catalog_read_versions` 中 `catalog`、`indexes`、`merge_inputs`、`inbox` 四个修订号之和，以及待决定的艺人身份建议（`curation_model_exceptions`）的编号摘要。开始采纳或放弃建议只改这张表、不推进修订号，所以要另算摘要。计数读到的其余表只随四个域里的表同事务写入，新增写入路径要保持这一点。共用的统计不随发起请求取消。 测试 `TestPostgreSQLArtistCandidate(CountsFollowRevisions|IdentityCountFollowsSuggestionState|CountsBelongToTheirStore)`。
 
 一一对应信号按 UUID 排列名字键和写法，`role` 标明左侧是 `album_artist` 或 `track_artist`。候选读取按角色提供 `album_artist_name` 和 `track_artist_name`，与两位艺人的 ID 顺序无关。同一组先按理由去重，再取最多三个例子，证据总数保留所有出处。
 

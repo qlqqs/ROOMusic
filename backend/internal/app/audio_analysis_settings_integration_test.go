@@ -211,6 +211,10 @@ func TestPostgreSQLAudioAnalysisSettingsAPISamples(t *testing.T) {
 	if response := similarRequest(); response.Code != 200 {
 		t.Fatalf("暂停期间相似曲目 HTTP %d：%s", response.Code, response.Body)
 	}
+	// 索引文件写在应用的数据目录下，随目录持久化。
+	if files, err := filepath.Glob(filepath.Join(app.dataDirectory, "cache", "similar", "*.idx")); err != nil || len(files) != 1 {
+		t.Fatalf("数据目录内的相似索引文件为 %v，错误 %v", files, err)
+	}
 	want.SonicStatus, want.SonicPaused = "disabled", false
 	record("settings-disabled", request("PUT", map[string]bool{"sonic_enabled": false}, &admin), want)
 	requireAPIError(t, similarRequest(), 503, "sonic_unavailable")

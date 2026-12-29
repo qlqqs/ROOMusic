@@ -33,7 +33,7 @@ func (s *Service) changeRoster(ctx context.Context, userID string, u *userRuntim
 				return err
 			}
 		}
-		return st.UpdateZone(ctx, userID, p)
+		return st.UpdateZone(ctx, userID, leader.persisted, p)
 	}); err != nil {
 		return err
 	}

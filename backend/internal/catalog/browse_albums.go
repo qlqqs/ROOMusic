@@ -45,27 +45,21 @@ const browseReleases = browseRepresentativeSelect + browseRepresentativeOrder
 const artistBrowseReleases = browseRepresentativeSelect + ` AND releases.group_id IN (SELECT group_id FROM artist_participation WHERE present)` + browseRepresentativeOrder
 const browseRepresentativeSelect = `representatives AS (
  SELECT DISTINCT ON (releases.group_id) releases.id,releases.group_id,` + releasesql.AlbumTitleProjection + ` AS title,
- COALESCE(NULLIF(releases.album_artist,''),releases.artist) AS artist,releases.genres,NULLIF(releases.year,0) AS year,
+ COALESCE(NULLIF(releases.album_artist,''),releases.artist) AS artist,releases.title AS release_title,releases.artist AS release_artist,releases.genres,NULLIF(releases.year,0) AS year,
  min(releases.created_at) OVER (PARTITION BY releases.group_id) AS added_at
  FROM ` + releasesql.ReleaseSource + ` WHERE ` + releasesql.ReleaseVisiblePredicate
 const browseRepresentativeOrder = ` ORDER BY releases.group_id,` + releasesql.ReleaseGroupMemberOrder + `)`
 
 func browseRead[T any](ctx context.Context, s *Store, read func(*Store) (T, error)) (T, error) {
-	return ReadSnapshot(ctx, s, func(q Queryer) (T, error) {
-		snapshot := NewStore(q)
-		snapshot.browseCache = s.browseCache
-		return read(snapshot)
-	})
+	return ReadSnapshot(ctx, s, func(q Queryer) (T, error) { return read(NewStore(q)) })
 }
 
 func (s *Store) ListBrowseAlbums(ctx context.Context, p BrowseAlbumParams) ([]BrowseAlbum, error) {
-	return browseRead(ctx, s, func(snapshot *Store) ([]BrowseAlbum, error) {
-		ids, err := snapshot.browseAlbumIDs(ctx, p)
-		if err != nil {
-			return nil, err
-		}
-		return snapshot.browseAlbums(ctx, ids)
-	})
+	ids, err := s.browseAlbumIDs(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return s.LoadBrowseAlbums(ctx, ids)
 }
 
 func (s *Store) browseAlbumIDs(ctx context.Context, p BrowseAlbumParams) ([]string, error) {
@@ -150,13 +144,11 @@ type GenreCount struct {
 }
 
 func (s *Store) ListGenres(ctx context.Context) ([]GenreCount, error) {
-	return browseRead(ctx, s, func(snapshot *Store) ([]GenreCount, error) {
-		library, err := snapshot.browseLibrary(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return slices.Clone(library.genres), nil
-	})
+	library, err := s.browseLibrary(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(library.genres), nil
 }
 
 // AlbumNotes 依次按语言、代表版本顺序和介绍等级选取。

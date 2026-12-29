@@ -126,15 +126,25 @@ func (w *Worker) probeItem(ctx context.Context, subject, source string) (queueIt
 
 func (w *Worker) nextQueueItem(ctx context.Context, subject string) (queueItem, bool, error) {
 	for {
-		if len(w.candidates[subject]) == 0 {
-			ids, err := w.queueCandidateIDs(ctx, subject)
-			if err != nil || len(ids) == 0 {
+		q := w.candidates[subject]
+		if q != nil && q.merge {
+			if err := w.mergeCandidates(ctx, subject, q); err != nil {
 				return queueItem{}, false, err
 			}
-			w.candidates[subject] = ids
 		}
-		id := w.candidates[subject][0]
-		w.candidates[subject] = w.candidates[subject][1:]
+		if q == nil || len(q.items) == 0 {
+			if found, err := w.loadCandidates(ctx, subject); err != nil || !found {
+				return queueItem{}, false, err
+			}
+			continue
+		}
+		id := q.items[0].id
+		if w.pendingArtists[id] {
+			if err := w.refreshPendingArtists(ctx); err != nil {
+				return queueItem{}, false, err
+			}
+		}
+		q.items = q.items[1:]
 		item, found, project, err := w.checkQueueCandidate(ctx, subject, id, nil)
 		if err != nil {
 			return queueItem{}, false, err
@@ -146,6 +156,7 @@ func (w *Worker) nextQueueItem(ctx context.Context, subject string) (queueItem, 
 			if err := w.refreshItem(ctx, item); err != nil {
 				return queueItem{}, false, err
 			}
+			w.touchCandidates(item.ReleaseID)
 			w.forgetEmptyQueues("fingerprint")
 			item, found, _, err = w.checkQueueCandidate(ctx, subject, id, nil)
 			if err != nil {
@@ -157,26 +168,6 @@ func (w *Worker) nextQueueItem(ctx context.Context, subject string) (queueItem, 
 		}
 		return item, true, nil
 	}
-}
-
-func (w *Worker) queueCandidateIDs(ctx context.Context, subject string) ([]string, error) {
-	rows, err := w.db.QueryContext(ctx, queueCandidates("work.subject=$1")+`SELECT target_id FROM candidates
- WHERE stable AND due AND dependencies_ready
- ORDER BY rank,CASE WHEN rank=3 THEN queue_gap END DESC,
- CASE WHEN rank=4 THEN queue_artist_unlinked END DESC NULLS LAST,queue_added_at DESC NULLS LAST,target_id LIMIT $5`, append(w.candidateArgs(subject, w.opts.Now(), nil), pageSize)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
 }
 
 func (w *Worker) checkQueueCandidate(ctx context.Context, subject, id string, probe *queueProbe) (queueItem, bool, bool, error) {

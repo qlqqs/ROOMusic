@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/library-scan-incremental.md", "reason": "监视、降级轮询与重新探测的合同"}
+{"file": ".trellis/spec/backend/scan-coordination-contracts.md", "reason": "扫描调度与监视触发的合同"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}
+{"file": ".trellis/spec/backend/library-scan-verification.md", "reason": "扫描验证用例的写法"}

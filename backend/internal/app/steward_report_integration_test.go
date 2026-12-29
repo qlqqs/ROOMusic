@@ -46,7 +46,7 @@ func newIssueReportFixture(t *testing.T) *issueReportFixture {
 	const origin = "https://report-instance.example.test:8443"
 	logs := diagnostics.NewLogRing()
 	logger := slog.New(diagnostics.NewHandler(slog.NewJSONHandler(io.Discard, nil), logs))
-	app := newIntegrationTestApplicationWithLogger(t, logger, WithDiagnostics(logs, time.Now()))
+	app := newIntegrationTestApplicationWithLogger(t, logger, WithDiagnostics(logs, time.Now()), WithIndexRefreshGap(0))
 	service := newIssueReports(app.database, config.Server{PublicURL: origin}, &diagnostics.Service{Logs: logs})
 	registry := tool.NewRegistry()
 	for _, definition := range service.Tools() {

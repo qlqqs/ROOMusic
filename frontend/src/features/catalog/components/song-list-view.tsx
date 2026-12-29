@@ -3,11 +3,12 @@ import { FolderPlus, Music, SearchX } from "lucide-react";
 import { type ReactNode, useMemo, useRef } from "react";
 import { punct, useMessages } from "../../../shared/i18n";
 import { formatDuration } from "../../../shared/lib/duration";
-import { pageCountOf } from "../../../shared/lib/pagination";
+import { boundedTotalText } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { buttonClassName, type Column, DataTable, EmptyState, Pagination, Panel, QueryContent, Skeleton, StatusTag, VisuallyHidden } from "../../../shared/ui";
+import { buttonClassName, type Column, DataTable, EmptyState, Pagination, type PaginationLinkProps, Panel, QueryContent, Skeleton, StatusTag, VisuallyHidden } from "../../../shared/ui";
 import { trackArtistOf, trackArtistRefsOf, trackTitleOf, type TrackSummaryDTO } from "../api/track-summary";
 import { useSongPage } from "../hooks/use-song-page";
+import { knownPageCount, pageExtent } from "../list-pages";
 import { catalogMessages } from "../messages";
 import type { SongSearch } from "../song-search";
 import { ArtistNames } from "./artist-names";
@@ -23,7 +24,7 @@ function editionOf(item: TrackSummaryDTO): string | null {
 
 /**
  * 歌曲列表：全库能播放的曲目平铺成一张表，专辑的每个发行都列出（同一首歌的原版与重制版各占一行，专辑栏的发行说明标签区分）。
- * 筛选词、排序与页码都在地址里；页码越界时用替换历史的方式改到末页；翻页与改筛选时旧结果保持可见并标明“正在更新”。
+ * 筛选词、排序与页码都在地址里；页码越界时用替换历史的方式改到末页，筛选结果太多、末页未知时改为提示此页没有结果；翻页与改筛选时旧结果保持可见并标明“正在更新”。
  * 每行的动作与收藏状态范围由 app 经插槽组合（catalog 不导入播放器与个人库）。isAdmin 只决定空库时的说明，后端仍独立鉴权。
  */
 export function SongListView({
@@ -49,13 +50,17 @@ export function SongListView({
     heading.focus({ preventScroll: true });
   };
   const pagination = query.data?.pagination;
+  const pageCount = knownPageCount(pagination);
   const outOfRange = useClampedPage({
     page: search.page ?? 1,
-    pageCount: pagination === undefined ? 0 : pageCountOf(pagination.total, pagination.page_size),
-    ready: pagination !== undefined && !query.isPlaceholderData,
+    pageCount: pageCount ?? 0,
+    ready: pageCount !== undefined && !query.isPlaceholderData,
     onOutOfRange: (lastPage) => void navigate({ to: "/songs", search: { ...search, page: lastPage > 1 ? lastPage : undefined }, replace: true }),
   });
   const filtered = search.q !== undefined;
+  const pageLink = (target: number, props: PaginationLinkProps) => (
+    <Link activeOptions={{ exact: true }} to="/songs" search={{ q: search.q, sort: search.sort, page: target > 1 ? target : undefined }} onClick={showResultsTop} {...props} />
+  );
 
   const columns = useMemo(
     (): Column<TrackSummaryDTO>[] => [
@@ -127,7 +132,7 @@ export function SongListView({
             pagination === undefined ? null : (
               <span className={styles.count}>
                 {/* 读屏只在结果到达、数量变化时播报一次；“正在更新”只给看得见的人。 */}
-                <span aria-live="polite">{m.songTotal(filtered, pagination.total)}</span>
+                <span aria-live="polite">{m.songTotal(filtered, pagination.total, boundedTotalText(pagination))}</span>
                 {query.isPlaceholderData ? <span aria-hidden="true">{m.updating}</span> : null}
               </span>
             )
@@ -171,15 +176,16 @@ export function SongListView({
           const table = <DataTable caption={m.songsCaption} columns={columns} rows={data.items} rowKey={(item) => item.track_id} contextRows />;
           return (
             <div className={styles.results} aria-busy={query.isPlaceholderData}>
-              {renderTrackRowsScope === undefined ? table : renderTrackRowsScope(data.items, table)}
-              <Pagination
-                label={m.songPagination}
-                page={data.pagination.page}
-                pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
-                renderLink={(target, props) => (
-                  <Link activeOptions={{ exact: true }} to="/songs" search={{ q: search.q, sort: search.sort, page: target > 1 ? target : undefined }} onClick={showResultsTop} {...props} />
-                )}
-              />
+              {data.items.length === 0 && data.pagination.total_relation === "gte" ? (
+                <p className={styles.pageEmpty}>
+                  {m.pageEmpty} {pageLink(1, { className: "", rel: "prev", children: m.backToFirstPage })}
+                </p>
+              ) : renderTrackRowsScope === undefined ? (
+                table
+              ) : (
+                renderTrackRowsScope(data.items, table)
+              )}
+              <Pagination label={m.songPagination} {...pageExtent(data.pagination, search.page ?? 1, query.isPlaceholderData)} renderLink={pageLink} />
             </div>
           );
         }}

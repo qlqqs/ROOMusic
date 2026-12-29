@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useRef } from "react";
-import { formatCount } from "../../../shared/lib/number";
+import { boundedTotalText } from "../../../shared/lib/pagination";
 import { Pagination, type PaginationLinkProps, Panel, QueryContent, type QuerySource, Skeleton, VisuallyHidden } from "../../../shared/ui";
 import type { SearchPaginationDTO } from "../api/decoders";
 import styles from "./result-section.module.css";
@@ -11,14 +11,9 @@ import { searchMessages } from "../messages";
 type ResultPage<T> = { items: readonly T[]; pagination: SearchPaginationDTO };
 type ResultQuery<T> = QuerySource<ResultPage<T>> & { isPlaceholderData: boolean };
 
-/** 数量：不超过 1,000 时是精确数，超过时显示“1,000+”（接口只探测到第 1,001 个就停）。 */
-export function resultTotalText(pagination: Pick<SearchPaginationDTO, "total" | "total_relation">): string {
-  return `${formatCount(pagination.total)}${pagination.total_relation === "gte" ? "+" : ""}`;
-}
-
 /** 带量词的结果数：“14 张”“1,000+ 首”（英文“14 albums”）。 */
 export function resultCountText(pagination: Pick<SearchPaginationDTO, "total" | "total_relation">, kind: SearchCategory): string {
-  return messagesFor(searchMessages).countOf(kind, resultTotalText(pagination));
+  return messagesFor(searchMessages).countOf(kind, boundedTotalText(pagination));
 }
 
 type OverviewSectionProps<T> = {

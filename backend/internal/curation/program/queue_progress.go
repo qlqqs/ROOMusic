@@ -86,8 +86,10 @@ func (w *Worker) pausedQueueSource(subject string, list []curation.SourceSetting
 func (w *Worker) nextDelay(ctx context.Context) (time.Duration, error) {
 	var due sql.NullTime
 	now := w.opts.Now()
+	// 三种状态分开取，各沿自己的部分索引读第一行；合成一个条件要读完全部未匹配的行。
 	err := w.db.QueryRowContext(ctx, `SELECT least((SELECT min(next_attempt_at) FROM curation_work_states WHERE status='try_later' AND next_attempt_at>$1),
- (SELECT min(next_attempt_at) FROM curation_work_states WHERE subject IN ('release','plugin_release') AND status IN ('unmatched','query_error') AND next_attempt_at>$1))`, now).Scan(&due)
+ (SELECT min(next_attempt_at) FROM curation_work_states WHERE subject IN ('release','plugin_release') AND status='unmatched' AND next_attempt_at>$1),
+ (SELECT min(next_attempt_at) FROM curation_work_states WHERE subject IN ('release','plugin_release') AND status='query_error' AND next_attempt_at>$1))`, now).Scan(&due)
 	if err != nil {
 		return 0, err
 	}

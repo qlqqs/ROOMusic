@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
@@ -27,10 +28,6 @@ func (g *ArtistGovernance) RenameExecutor(request ArtistRenameRequest) operation
 		if (request.Mode == "auto" && beforeArtist.DisplayName == nil) || (request.Name != nil && beforeArtist.DisplayName != nil && *request.Name == *beforeArtist.DisplayName) {
 			return operations.Outcome{}, operations.Invalid("no_changes", i18n.T("没有可修改的内容。", "There are no changes to make."))
 		}
-		releases, _, err := affectedArtistReleases(ctx, tx, []string{request.ArtistID})
-		if err != nil {
-			return operations.Outcome{}, err
-		}
 		before, after := emptyArtistState(), emptyArtistState()
 		if request.Name != nil {
 			after.Alias, err = ensureArtistAlias(ctx, tx, request.ArtistID, *request.Name, operationID)
@@ -45,7 +42,8 @@ func (g *ArtistGovernance) RenameExecutor(request ArtistRenameRequest) operation
 		if err := incrementArtists(ctx, tx, []string{request.ArtistID}); err != nil {
 			return operations.Outcome{}, err
 		}
-		if err := g.refresh(ctx, tx, releases, []string{request.ArtistID}, nil); err != nil {
+		// 署名路由、事实与候选信号都不读显示名。
+		if err := artistgraph.RefreshProfiles(ctx, tx, []string{request.ArtistID}); err != nil {
 			return operations.Outcome{}, err
 		}
 		artists, err = loadArtistIdentities(ctx, tx, []string{request.ArtistID})

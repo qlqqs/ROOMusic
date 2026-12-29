@@ -39,9 +39,11 @@
       }
     ],
     "pagination": {
+      "has_more": true,
       "page": 1,
       "page_size": 1,
-      "total": 2
+      "total": 2,
+      "total_relation": "eq"
     }
   },
   "status": 200

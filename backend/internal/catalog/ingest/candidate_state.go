@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 )
@@ -71,14 +72,16 @@ func CandidateUnchanged(ctx context.Context, database queryer, scanID, rootID, c
 	return trackIDs, len(trackIDs) > 0, nil
 }
 
-// TouchTracks 只更新 present 曲目的观察时间，不改来源大小、修改时间或其他事实。
-func TouchTracks(ctx context.Context, database Execer, trackIDs []string) error {
+// TouchTracks 在一个事务里为一批候选的 present 曲目更新观察时间，不改来源大小、修改时间或其他事实。
+func TouchTracks(ctx context.Context, database TxBeginner, trackIDs []string) error {
 	if len(trackIDs) == 0 {
 		return nil
 	}
-	_, err := database.ExecContext(ctx, `UPDATE tracks SET observed_at=NOW()
-		WHERE id=ANY($1::uuid[]) AND source_status='present'`, trackIDs)
-	return err
+	return touchObservedAt(ctx, database, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE tracks SET observed_at=NOW()
+			WHERE id=ANY($1::uuid[]) AND source_status='present'`, trackIDs)
+		return err
+	})
 }
 
 // RecordCandidateState 发布候选签名；未能取得稳定签名时清除旧值，使下一轮重新读取。

@@ -123,6 +123,12 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 	return state, err
 }
 
+// Enabled 只读开关状态，部署层关闭时为 false。Status 还会现算上报内容，只需要开关时用这个方法。
+func (s *Service) Enabled(ctx context.Context) (bool, error) {
+	state, err := s.state(ctx)
+	return state.Enabled, err
+}
+
 var ErrForcedOff = errors.New("部署配置已关闭匿名统计")
 
 func (s *Service) SetEnabled(ctx context.Context, enabled bool) error {

@@ -28,6 +28,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/library"
 	librarytools "github.com/qlqq/roomusic/backend/internal/library/stewardtools"
 	listeningtools "github.com/qlqq/roomusic/backend/internal/listening/stewardtools"
+	"github.com/qlqq/roomusic/backend/internal/operations"
 	operationtools "github.com/qlqq/roomusic/backend/internal/operations/stewardtools"
 	personaltools "github.com/qlqq/roomusic/backend/internal/personal/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
@@ -102,7 +103,7 @@ func newC3AppFixture(t *testing.T) *c3AppFixture {
 	definitions = append(definitions, librarytools.StewardTools(scans)...)
 	definitions = append(definitions, librarytools.BrowseTools(scans)...)
 	definitions = append(definitions, skills.Tool())
-	definitions = append(definitions, operationtools.StewardTools(db)...)
+	definitions = append(definitions, operationtools.StewardTools(db, operations.NewReader(db))...)
 	definitions = append(definitions, governancetools.StewardTools(db, nil)...)
 	definitions = append(definitions, operationtools.RevertTools(db)...)
 	definitions = append(definitions, zonestools.StewardTools(nil, catalog.NewStore(db))...)

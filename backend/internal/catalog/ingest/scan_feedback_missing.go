@@ -32,8 +32,8 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 	}
 	if _, err := tx.ExecContext(ctx, `WITH candidates AS NOT MATERIALIZED (
 		SELECT t.id,t.source_root_id,`+TrackDirectorySQL+` AS directory FROM tracks t
-		WHERE t.source_status='present' AND t.observed_at<(SELECT started_at FROM scan_runs WHERE id=$4::uuid)
-	), covered AS (`+scopedTrackRowsSQL+`)
+		WHERE t.source_status='present' AND NOT `+trackObservedSinceSQL("(SELECT started_at FROM scan_runs WHERE id=$4::uuid)")+`
+	), covered AS (`+scopedTrackRowsSQL("$1", "$2", "$3")+`)
 	INSERT INTO scan_missing_ids SELECT id FROM covered`, scope.wholeRoots, scope.roots, scope.directories, scanID); err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		rows, err := tx.QueryContext(ctx, `WITH batch AS (
 `+batch+`
   ), changed AS (
-   UPDATE tracks SET source_status='missing' WHERE id IN (SELECT id FROM batch) RETURNING id,medium_id
+   UPDATE tracks t SET source_status='missing',observed_at=`+TrackObservedAtSQL+` WHERE t.id IN (SELECT id FROM batch) RETURNING t.id,t.medium_id
   ) SELECT c.id::text,m.release_id FROM changed c JOIN media m ON m.id=c.medium_id ORDER BY c.id`, args...)
 		if err != nil {
 			return err
@@ -97,8 +97,7 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		args = []any{ids[len(ids)-1]}
 	}
 	if len(releases) > 0 {
-		ids := slices.Sorted(maps.Keys(releases))
-		if err := projections.Refresh(ctx, tx, projections.Changes{Releases: ids, ArtistReleases: ids}); err != nil {
+		if err := refreshMissingReleases(ctx, tx, slices.Sorted(maps.Keys(releases))); err != nil {
 			return err
 		}
 	}
@@ -111,6 +110,39 @@ func MarkMissingInDirectories(ctx context.Context, tx *sql.Tx, scanID string, ro
 		}
 		return feedback.recordChanges(ctx, tx)
 	})
+}
+
+// missingReleaseRefreshChunk 限制一次载入内存、写成一个 JSON 参数的发行数。
+const missingReleaseRefreshChunk = 128
+
+// refreshMissingReleases 在同一事务内按块发布取值与艺人投影，结果与一次刷新全部发行相同。
+func refreshMissingReleases(ctx context.Context, tx *sql.Tx, ids []string) error {
+	if len(ids) > missingReleaseRefreshChunk {
+		// 分块后多次取锁不再整体有序，与不持有目录写锁的关注项刷新可能互相等待。
+		// 先按一次刷新的次序取齐发行行锁和关注项桶锁；桶的算法与 catalog_refresh_attention 相同。
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM releases WHERE id=ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE`, ids); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext(current_schema() || ':attention'),bucket)
+ FROM (SELECT DISTINCT (hashtext(id::text) & 1023) AS bucket FROM unnest($1::uuid[]) id) affected ORDER BY bucket`, ids); err != nil {
+			return err
+		}
+	}
+	for chunk := range slices.Chunk(ids, missingReleaseRefreshChunk) {
+		if err := projections.Refresh(ctx, tx, projections.Changes{Releases: chunk, ArtistReleases: chunk}); err != nil {
+			return err
+		}
+	}
+	if len(ids) <= missingReleaseRefreshChunk {
+		return nil
+	}
+	// 角色署名是否拆开取决于其他发行的主署名。各块的主署名都已换新后再核对一遍，前面的块不会留下旧依据。
+	for chunk := range slices.Chunk(ids, missingReleaseRefreshChunk) {
+		if err := projections.RefreshScan(ctx, tx, projections.Changes{}, chunk, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func collectFeedbackReleases(ctx context.Context, tx *sql.Tx) error {

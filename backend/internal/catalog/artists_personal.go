@@ -97,15 +97,16 @@ func (s *Store) LoadArtistSummaries(ctx context.Context, input []string) (map[st
 			seen[id] = true
 		}
 	}
-	return s.loadArtistSummaries(ctx, ids)
+	return s.loadArtistSummaries(ctx, ids, ids)
 }
 
-func (s *Store) loadArtistSummaries(ctx context.Context, ids []string) (map[string]ArtistSummary, error) {
+// loadArtistSummaries 只为 counted 里的艺人现算专辑数与曲目数，其余留零，由调用方从缓存或参与明细补上。
+func (s *Store) loadArtistSummaries(ctx context.Context, ids, counted []string) (map[string]ArtistSummary, error) {
 	result := make(map[string]ArtistSummary, len(ids))
 	if len(ids) == 0 {
 		return result, nil
 	}
-	rows, err := s.database.QueryContext(ctx, artistSummarySQL, ids)
+	rows, err := s.database.QueryContext(ctx, artistSummarySQL, ids, counted)
 	if err != nil {
 		return nil, fmt.Errorf("%w: artist summaries: %w", ErrQuery, err)
 	}
@@ -125,7 +126,8 @@ func (s *Store) loadArtistSummaries(ctx context.Context, ids []string) (map[stri
 		if item.Roles == nil {
 			item.Roles = []string{}
 		}
-		item.Available = item.TrackCount > 0
+		// 角色只列在场参与，任一角色存在就至少有一首在场曲目。
+		item.Available = len(item.Roles) > 0
 		result[item.ID] = item
 	}
 	if err := rows.Err(); err != nil {
@@ -138,5 +140,6 @@ func (s *Store) loadArtistSummaries(ctx context.Context, ids []string) (map[stri
 }
 
 func validArtistInitial(value string) bool {
-	return value == "kana" || value == "#" || (len(value) == 1 && value[0] >= 'A' && value[0] <= 'Z')
+	_, ok := artistInitialRank(value)
+	return ok
 }

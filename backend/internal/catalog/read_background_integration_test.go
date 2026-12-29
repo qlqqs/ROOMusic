@@ -64,33 +64,52 @@ func TestPostgreSQLSearch3EmptyPagePlan(t *testing.T) {
 		t.Fatal("逐页合并后的曲目与旧查询的集合不同")
 	}
 
-	// 捕获跨段页实际执行的选曲查询和显示字段查询，并分别解释其计划。
+	// 首页负责建缓存和全库顺序；之后每一页，不论多深，选曲都只核对一次目录修订号，不再对全库重算。
 	capture := &explainCapture{Queryer: f.database}
 	store := NewStore(capture)
-	ids, err := store.syncSongIDs(ctx, BrowsePage{Limit: size, Offset: 64})
-	if err != nil || len(ids) != 3 || !slices.Equal(ids[1:], late) {
-		t.Fatalf("跨段页选曲 %v，错误 %v", ids, err)
+	selectPage := func(offset int) ([]string, []explainedRead) {
+		t.Helper()
+		capture.reads = nil
+		ids, err := store.syncSongIDs(ctx, BrowsePage{Limit: size, Offset: offset})
+		if err != nil {
+			t.Fatalf("偏移 %d 选曲：%v", offset, err)
+		}
+		return ids, capture.reads
 	}
-	selection := len(capture.reads)
+	_, reads := selectPage(0)
+	orders := 0
+	for _, read := range reads {
+		if strings.Contains(read.query, "catalog_projection_subject_state") {
+			orders++
+		}
+	}
+	if orders != 2 {
+		t.Fatalf("首页执行了 %d 条全库顺序查询，期望有投影、没有投影各一条", orders)
+	}
+	var ids []string
+	for _, offset := range []int{0, 4, 32, 64, len(want), 10 * len(want)} {
+		page, reads := selectPage(offset)
+		if n := min(size, max(0, len(want)-offset)); len(page) != n {
+			t.Errorf("偏移 %d 选出 %d 首，期望 %d 首", offset, len(page), n)
+		}
+		if len(reads) != 1 || !strings.Contains(reads[0].query, "FROM catalog_read_versions") {
+			t.Errorf("偏移 %d 的选曲执行了 %d 条语句，期望只核对修订号：%+v", offset, len(reads), reads)
+		}
+		if offset == 64 {
+			ids = page
+		}
+	}
+	if len(ids) != 3 || !slices.Equal(ids[1:], late) {
+		t.Fatalf("跨段页选曲 %v", ids)
+	}
+
+	// 显示字段只为页内曲目读取。
+	capture.reads = nil
 	if _, err := store.browseTracks(ctx, ids); err != nil {
 		t.Fatal(err)
 	}
-	var selections, display int
-	for i, read := range capture.reads {
-		if i < selection {
-			if strings.Contains(read.query, "track_effective") {
-				t.Errorf("分页前执行了有效曲目字段计算：%s", read.query)
-			}
-			if !strings.Contains(read.query, "catalog_projection_subject_state") {
-				continue
-			}
-			selections++
-			plan := explainReadBackground(t, f, read)
-			if plan.NodeType != "Limit" || plan.ActualRows > size {
-				t.Errorf("选曲应先限制数量，再读取有效曲目字段：%+v", plan)
-			}
-			continue
-		}
+	display := 0
+	for _, read := range capture.reads {
 		for _, arg := range read.args {
 			if batch, ok := arg.([]string); ok {
 				display++
@@ -109,18 +128,17 @@ func TestPostgreSQLSearch3EmptyPagePlan(t *testing.T) {
 			}
 		}
 	}
-	if selections != 2 || display == 0 {
-		t.Fatalf("未捕获完整跨段计划：选曲 %d 条，显示 %d 条", selections, display)
+	if display == 0 {
+		t.Fatal("未捕获显示字段查询")
 	}
 }
 
 type readBackgroundPlan struct {
-	NodeType    string   `json:"Node Type"`
-	ActualRows  float64  `json:"Actual Rows"`
-	Subplan     string   `json:"Subplan Name"`
-	ActualLoops float64  `json:"Actual Loops"`
-	SortKey     []string `json:"Sort Key"`
-	Plans       []readBackgroundPlan
+	NodeType   string   `json:"Node Type"`
+	ActualRows float64  `json:"Actual Rows"`
+	Subplan    string   `json:"Subplan Name"`
+	SortKey    []string `json:"Sort Key"`
+	Plans      []readBackgroundPlan
 }
 
 func explainReadBackground(t *testing.T, f *placementFixture, read explainedRead) readBackgroundPlan {
@@ -142,8 +160,7 @@ type artistAlbumQueryTrace struct {
 }
 
 func (p *artistAlbumQueryTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
-	if strings.Contains(q.SQL, "LEFT JOIN counts c ON c.artist_id=selected.id") ||
-		strings.Contains(q.SQL, "representatives AS") && strings.Contains(q.SQL, "artist_participation AS") {
+	if strings.Contains(q.SQL, "representatives AS") && strings.Contains(q.SQL, "artist_participation AS") {
 		p.reads = append(p.reads, explainedRead{q.SQL, append([]any(nil), q.Args...)})
 	}
 	return ctx
@@ -248,26 +265,23 @@ func TestPostgreSQLArtistAlbumOrderDetailsAndArtwork(t *testing.T) {
 	if _, err := f.store.ArtistArtwork(ctx, absent); !errors.Is(err, ErrArtistNotFound) {
 		t.Errorf("缺失艺人的图片：%v", err)
 	}
-	if len(trace.reads) != 3 {
-		t.Fatalf("捕获了 %d 条排序、详情和图片 SQL，期望 3 条", len(trace.reads))
+	if len(trace.reads) != 2 {
+		t.Fatalf("捕获了 %d 条详情和图片 SQL，期望 2 条", len(trace.reads))
 	}
-	var checkPlan func(readBackgroundPlan, bool)
-	checkPlan = func(node readBackgroundPlan, albumCount bool) {
-		if albumCount && node.NodeType == "Aggregate" && node.ActualLoops > 1 && strings.HasPrefix(node.Subplan, "SubPlan") {
-			t.Errorf("专辑计数包含逐艺人执行的聚合子计划：%+v", node)
-		}
-		if !albumCount && node.NodeType == "Unique" && len(node.Plans) == 1 {
+	var checkPlan func(readBackgroundPlan)
+	checkPlan = func(node readBackgroundPlan) {
+		if node.NodeType == "Unique" && len(node.Plans) == 1 {
 			keys := node.Plans[0].SortKey
 			if len(keys) > 0 && strings.HasSuffix(keys[0], ".group_id") && node.ActualRows > float64(len(legacyGroups)) {
 				t.Errorf("代表发行去重处理了不相关组：%+v", node)
 			}
 		}
 		for _, child := range node.Plans {
-			checkPlan(child, albumCount)
+			checkPlan(child)
 		}
 	}
-	for i, read := range trace.reads {
-		checkPlan(explainReadBackground(t, f, read), i == 0)
+	for _, read := range trace.reads {
+		checkPlan(explainReadBackground(t, f, read))
 	}
 }
 

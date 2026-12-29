@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/curation"
 	"github.com/qlqq/roomusic/backend/internal/curation/program"
 	"github.com/qlqq/roomusic/backend/internal/inbox"
@@ -110,7 +111,7 @@ func TestPostgreSQLQueryErrorsAtScale(t *testing.T) {
 		t.Helper()
 		mustExec(t, app, `ANALYZE`)
 		trace.take()
-		reader := inbox.Reader{DB: db, Rule: program.MatchRuleVersion}
+		reader := inbox.NewReader(db, governance.NewStore(db), program.MatchRuleVersion)
 		page, err := reader.List(t.Context(), "open", "source", 1, pageSize)
 		requireCurationOK(t, err)
 		if page.Pagination.Total != want || page.Summary["open"]["source"] != want || len(page.Items) != pageSize {

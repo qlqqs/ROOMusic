@@ -11,6 +11,7 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/fieldlayers"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/projections"
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/writegate"
+	"github.com/qlqq/roomusic/backend/internal/catalog/metadata"
 	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
 )
@@ -237,6 +238,49 @@ func affectedArtistReleases(ctx context.Context, q operations.Queryer, ids []str
 	}
 	tracks, err := countArtistParticipants(ctx, q, ids, nil, nil)
 	return releases, tracks, err
+}
+
+// routedArtistReleases 按当前的绑定与覆盖，取署名直接归给这些身份（不看重定向）的发行。
+func routedArtistReleases(ctx context.Context, q operations.Queryer, ids []string) ([]string, error) {
+	rows, err := q.QueryContext(ctx, `WITH members AS (SELECT DISTINCT id FROM unnest($1::uuid[]) ids(id)),
+ route_keys AS MATERIALIZED (`+artistRouteKeysSQL+`)
+ SELECT DISTINCT c.owner_id::text FROM route_keys r JOIN artist_name_keys k ON k.id=r.id JOIN artist_names n ON n.key_id=k.id
+ CROSS JOIN LATERAL (
+ SELECT e.track_id,COALESCE(e.release_id,m.release_id) AS owner_id FROM artist_effective_credits e
+ LEFT JOIN tracks t ON t.id=e.track_id LEFT JOIN media m ON m.id=t.medium_id WHERE e.name_id=n.id OFFSET 0
+ ) c
+ LEFT JOIN artist_assignment_overrides ta ON ta.track_id=c.track_id AND ta.key_id=k.id
+ LEFT JOIN artist_assignment_overrides ra ON ra.release_id=c.owner_id AND ra.key_id=k.id
+ LEFT JOIN artist_name_bindings binding ON binding.key_id=k.id
+ JOIN members m ON m.id=COALESCE(ta.artist_id,ra.artist_id,binding.artist_id,k.initial_artist_id) ORDER BY 1`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var releases []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		releases = append(releases, id)
+	}
+	return releases, rows.Err()
+}
+
+// mergeChangesProtectedNames 判断合并或撤销合并是否可能改变角色署名的整名保护，双方须处于分开的状态。
+// 有 MusicBrainz 对应的艺人，名字在角色署名里不拆。只有一方有对应时，合并让另一方的名字也受保护，撤销则相反；
+// 其中带连接符的名字会改变保留方发行的拆分结果，须按双方的全部发行重建。
+func mergeChangesProtectedNames(ctx context.Context, q operations.Queryer, a, b string) (bool, error) {
+	var changes bool
+	err := q.QueryRowContext(ctx, `WITH members(root,id) AS (
+ SELECT id,id FROM unnest(ARRAY[$1,$2]::uuid[]) roots(id)
+ UNION ALL SELECT redirect_artist_id,artist_id FROM artist_overrides WHERE redirect_artist_id IN ($1::uuid,$2::uuid)
+ ) SELECT (SELECT count(DISTINCT m.root) FROM members m JOIN external_links l ON l.object_id=m.id
+ WHERE l.object_type='artist' AND l.source='musicbrainz')=1
+ AND EXISTS(SELECT FROM members m JOIN artist_search_names s ON s.artist_id=m.id
+ WHERE s.manual_alias_id IS NULL AND s.normalized_value ~ $3)`, a, b, metadata.RoleCreditJoinPattern).Scan(&changes)
+	return changes, err
 }
 
 // RefreshFieldLayers 用于整理事务中范围或出处变化后的同步重算。

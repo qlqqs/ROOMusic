@@ -16,6 +16,7 @@ M5 增加按曲目汇总的历史页、播放全部候选与按曲目移除。�
 ## 2. 签名
 
 - 表 `play_history`、索引 `play_history_user_track_idx`（迁移 `0016_play_history.sql`），列与约束见第 3 节。
+- 表 `play_history_track_stats`（迁移 0200）：每个用户每首曲目的次数与最后播放时间，由触发器维护，见第 3 节“按曲目的汇总表”。
 - `catalog.Store.LoadTrackDuration(ctx, trackID) (float64, error)`：present 曲目经 `track_display_durations` 校正后的显示时长，未知（NULL、≤ 0、NaN、无穷）为 0；
   曲目不存在或不是 `present` 为 `catalog.ErrTrackNotFound`。
 - `catalog.Store.LoadTrackPlacements(ctx, trackIDs) (map[string]TrackPlacement, error)`：每首 present 曲目的标题、组 ID 与所在发行的摘要
@@ -49,6 +50,16 @@ M5 增加按曲目汇总的历史页、播放全部候选与按曲目移除。�
 | `started_at` | 迁移 0144：开始播放的时刻，供[听歌同步](./scrobbling-contracts.md)发给外部服务。播放区写 `now() - played_seconds`，Subsonic 写客户端给的时间（与 `played_at` 相同）；存量行回填为 `played_at - played_seconds`。不进任何听歌历史接口，幂等重放不比较它 |
 
 不存 IP、User-Agent、设备或会话信息。没有自动过期，只有本人可以清除或按曲目移除。M5 不改变表、计次规则与迁移 0016；不保存播放时的发行/组快照。
+
+### 按曲目的汇总表（0200）
+
+`play_history_track_stats(user_id, track_id, play_count, last_played_at)`，主键 `(user_id, track_id)`。每组恒等于对 `play_history` 现算的 `count(*)` 与 `max(played_at)`，不带其他过滤条件；没有记录的组没有行。
+`user_id` 随用户级联删除；`track_id` 引用 `tracks`、不级联，与 `play_history` 相同。索引 `play_history_track_stats_recent_idx(user_id, last_played_at DESC, track_id)` 供按时间取页，`play_history_track_stats_track_id_idx(track_id)` 供删除曲目时核对外键。
+
+- 只由 `play_history` 上三个语句级触发器（函数 `play_history_refresh_track_stats()`）写入，与播放记录同一事务提交；任何 Go 代码都不直接写它，所以不登记在 `TestTableOwnership`。新增写 `play_history` 的地方不用管汇总表。
+- 插入：按组累加次数，最后播放时间取较大值（客户端申报的时间可以早于已有记录）。更新：先按插入累加新行，再按删除重算旧行所在的组。
+- 删除：先锁受影响的汇总行，再用下一条语句按剩余记录重算，剩余为 0 时删行。两步不能合成一条：READ COMMITTED 下等锁期间别人提交的播放，只有新语句的快照才数得到。
+- 锁行与重算都用 `LATERAL` 逐组走主键与 `play_history_user_track_idx`：触发器的计划会缓存，不这样写，清空大量历史时选出的整表扫描会留给同一连接随后的单首删除。清空历史的耗时因触发器约增加五到七成（20 万条、4 万首实测多约 0.4–0.5 秒）。
 
 **门槛** `T = min(D / 2, 240 秒)`，`D` 是校正后的显示时长（服务端经 `LoadTrackDuration` 读 `track_display_durations`，前端是同一批目录接口给出的 `PlayerTrack.durationSeconds`）：
 前后端用同一个 `D` 与同一个公式。校正规则只在[分析时长视图](./audio-analysis-contracts.md#显示时长视图0036)定义，CUE 用片段时长；不把浏览器 `audio.duration` 当作上报门槛来源。`D` 未知（不是正的有限数）时 `T = 240`。服务端：`played_seconds` 必须是 `(0, 86400]` 内的有限数；
@@ -116,18 +127,22 @@ M5 增加按曲目汇总的历史页、播放全部候选与按曲目移除。�
 - 按曲目的最后播放时间倒序（同一时间按曲目 ID，分批读取时保持稳定），每个发行只出现一次，代表它最近一次被播放的曲目，最多 8 个。
 - 记录引用曲目，不引用发行：重扫、改名、同 root 移动后曲目 ID 不变，记录仍指向同一曲目；曲目随重扫换到另一个发行时按它**当前**所在的发行显示。
 - 曲目已缺失（不再 `present`）的记录不显示，但仍保存，文件回来后照常出现。`has_history` 表示是否有任何记录（含当前不显示的），界面据此决定是否提供清除。
+- 候选曲目沿 `play_history_track_stats_recent_idx` 按游标（最后播放时间、曲目 ID）读取，只读到够数为止。
 - 发行归属属于 catalog，listening 不在自己的 SQL 里联表分组：每批 200 首不同曲目、最多 10 批（最多读 2,000 首），经 `LoadTrackPlacements` 换成发行后去重，
   凑满 8 个或没有更多记录为止；个人规模下通常一批就够。
 
 ### 历史与队列（含 missing）
 
-- 本人 play_history 先按 track_id 汇总 `MAX(played_at)`、`COUNT(*)`，再按 `last_played_at DESC, track_id ASC` 分页/截断；同首不同播放只出一项。
-- 汇总 CTE 物化，页行与总数在同一 SQL 快照里读取；`totals LEFT JOIN page_rows ON TRUE` 保留超末页总数，空页的元数据行不当作条目。
+- 读 `play_history_track_stats`，按 `last_played_at DESC, track_id ASC` 分页/截断；同首不同播放只出一项，次数直接取 `play_count`，不再读 `play_history`。
+- 总数是本人汇总行数，页行与总数在同一 SQL 快照里读取；`totals LEFT JOIN page_rows ON TRUE` 保留超末页总数，空页的元数据行不当作条目。
 - 关闭统计 rows 后，一次调用 `LoadTrackSummaries` 补全本次候选；缺少任何引用曲目整体失败为 503，不静默丢行。catalog 内曲目 CTE 和按不同发行的摘要 CTE 同一语句快照，每发行只算一次摘要。
 - 历史与 catalog 两条语句不承诺共同快照。稳定分页指无并发变更时不重不漏；新上报/删除可改变 OFFSET，不引入跨请求快照。
 - 引用曲目当前发行/组，不按默认版本改写、不合并同组不同 track_id；文件恢复及发行归属变化在下次读取自然反映。
-- 既有 `(user_id,track_id,played_at DESC)` 索引服务用户筛选、聚合、计数和删除；最新 1,000 只限制返回/补全，准确计数仍扫描本人历史。
-  索引是否追加须以隔离库 EXPLAIN 为证据，本次测量记录见 M5 设计 §2（本机归档 `.trellis/tasks/archive/2026-11/11-04-classical-m5-history/design.md`）。
+- 取页沿 `play_history_track_stats_recent_idx` 读 `OFFSET + LIMIT` 行；总数要数本人全部汇总行（不同曲目数），不随播放次数增长。
+
+### 常听专辑（Subsonic `frequent`）
+
+`AlbumIDs(frequent=true)` 从汇总表取本人每首曲目的次数与最后播放时间，连到当前在场的所在组聚合，按次数合计、最后播放时间倒序、组 ID 升序在库内分页。读取量是不同曲目数。最近播放专辑仍沿 `play_history_user_recent_idx` 分批读原始记录。
 
 ## 6. 前端的数据合同
 
@@ -153,6 +168,7 @@ M5 增加按曲目汇总的历史页、播放全部候选与按曲目移除。�
   低于门槛 `ErrPlayTooShort`、时长未知只校验范围。
 - 隔离：用户 A、用户 B、管理员互相读不到、清不掉；同一个幂等键在不同用户下各写各的。
 - 最近播放：倒序、同一发行去重、最多 8 个、多批读取、缺失曲目不显示但保留且文件回来后重现、曲目换发行后跟随、空与 `has_history`。
+- 汇总表：插入、更新、删除一首、清空本人、移除音乐根、并发写入同一首之后，与按 `play_history` 现算的分组逐行相同；迁移回填、回退、再升级后同样成立。
 - 重扫：用合成 FLAC 经扫描接口验证改名与同 root 移动后记录仍指向同一曲目、最近播放仍显示同一专辑。
 - 前端：跟踪器与引擎（恰好一次、拖动不算、暂停与重试继续、换曲与循环重新计、会话结束作废）、上报器（重试节奏与同一个键、4xx 放弃、`dispose` 之后不再发送、上限）、
   默认装配的 provider、概览区块（状态、卡片链接、清除流程与失败）、五种宽度不溢出、axe、纯键盘清除。

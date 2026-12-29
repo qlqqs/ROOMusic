@@ -21,6 +21,8 @@ type Service struct {
 	location *time.Location
 	clock    Clock
 	wake     chan struct{}
+	// turn 使生成依次进行：每次生成都要并行读完整个声音索引，同一账号的并发请求也由此直接用上先完成的结果。
+	turn chan struct{}
 }
 
 func New(db *sql.DB, sonic *similar.Service, location *time.Location, clock Clock) *Service {
@@ -30,7 +32,7 @@ func New(db *sql.DB, sonic *similar.Service, location *time.Location, clock Cloc
 	if clock == nil {
 		clock = wallClock{}
 	}
-	return &Service{db: db, sonic: sonic, location: location, clock: clock, wake: make(chan struct{}, 1)}
+	return &Service{db: db, sonic: sonic, location: location, clock: clock, wake: make(chan struct{}, 1), turn: make(chan struct{}, 1)}
 }
 
 type Settings struct {
@@ -104,23 +106,27 @@ type Mix struct {
 	Preview         []catalog.TrackSummary `json:"preview"`
 }
 
-// DailyMix 仅在生成新结果时加载声音索引，读取索引前释放事务连接。
+// DailyMix 仅在生成新结果时加载声音索引，读取索引和选曲期间不占用事务连接。
 func (s *Service) DailyMix(ctx context.Context, user string, refresh bool) (*Mix, error) {
-	mix, err := s.withMix(ctx, user, refresh, true, nil)
-	if !errors.Is(err, errNeedIndex) {
+	mix, plan, err := s.load(ctx, user, refresh, true, nil)
+	if plan == nil || err != nil {
 		return mix, err
 	}
-	idx, err := s.sonic.RecommendationIndex(ctx)
+	return s.generateCurrent(ctx, user, refresh, true)
+}
+
+// generateCurrent 用当前索引生成，索引文件读坏时重建后再生成一次。声音分析不可用时返回空。
+func (s *Service) generateCurrent(ctx context.Context, user string, refresh, preview bool) (*Mix, error) {
+	var mix *Mix
+	err := s.sonic.WithRecommendationIndex(ctx, func(idx *similar.Index) (err error) {
+		mix, err = s.generateMix(ctx, user, refresh, preview, idx)
+		return err
+	})
 	if errors.Is(err, similar.ErrUnavailable) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	return s.withMix(ctx, user, refresh, true, idx)
+	return mix, err
 }
-
-var errNeedIndex = errors.New("generation requires sonic index")
 
 type storedMix struct {
 	Mix
@@ -148,65 +154,143 @@ func readMix(ctx context.Context, tx *sql.Tx, user, date string) (*storedMix, er
 	return &m, nil
 }
 
-func (s *Service) withMix(ctx context.Context, user string, refresh, preview bool, idx *similar.RecommendationIndex) (*Mix, error) {
+// mixPlan 是一次生成在事务内读到的全部输入。
+type mixPlan struct {
+	mix    *storedMix
+	listed []*candidate
+}
+
+// generateMix 在事务外选曲，再另开事务保存。选曲期间该账号的结果被别的请求换掉时，按新的状态从头再来。
+func (s *Service) generateMix(ctx context.Context, user string, refresh, preview bool, idx *similar.Index) (*Mix, error) {
+	select {
+	case s.turn <- struct{}{}:
+		defer func() { <-s.turn }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	for {
+		mix, plan, err := s.load(ctx, user, refresh, preview, idx)
+		if plan == nil || err != nil {
+			return mix, err
+		}
+		ids, fresh, err := generate(ctx, idx, plan.listed, user, plan.mix.Date, plan.mix.Generation+1)
+		if err != nil {
+			return nil, err
+		}
+		mix, err = s.store(ctx, user, refresh, preview, plan.mix, ids, fresh)
+		if !errors.Is(err, errMixChanged) {
+			return mix, err
+		}
+	}
+}
+
+// begin 开始一次对账号当日推荐的读写，不可用时返回空事务。
+func (s *Service) begin(ctx context.Context, user string, refresh bool) (*sql.Tx, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
 	var enabled bool
-	if err = tx.QueryRowContext(ctx, `SELECT daily_mix_enabled FROM recommendation_settings WHERE id=1 FOR SHARE`).Scan(&enabled); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT daily_mix_enabled FROM recommendation_settings WHERE id=1 FOR SHARE`).Scan(&enabled); err == nil {
+		switch {
+		case !enabled && refresh:
+			err = ErrDisabled
+		case !enabled || !s.sonic.Available():
+			return nil, tx.Rollback()
+		default:
+			// 同一账号的读取、换批和调度串行；关闭开关需等待上述设置行的共享锁。
+			_, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('daily_mix:'||$1::text,0))`, user)
+		}
+	}
+	if err != nil {
+		_ = tx.Rollback()
 		return nil, err
 	}
-	if !enabled && refresh {
-		return nil, ErrDisabled
+	return tx, nil
+}
+
+// load 返回已保存的当日推荐；需要生成时改为返回计划，idx 为空的计划不含候选。
+func (s *Service) load(ctx context.Context, user string, refresh, preview bool, idx *similar.Index) (*Mix, *mixPlan, error) {
+	tx, err := s.begin(ctx, user, refresh)
+	if tx == nil || err != nil {
+		return nil, nil, err
 	}
-	if !enabled || !s.sonic.Available() {
-		return nil, nil
-	}
-	// 同一账号的读取、换批和调度串行；关闭开关需等待上述设置行的共享锁。
-	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('daily_mix:'||$1::text,0))`, user); err != nil {
-		return nil, err
-	}
+	defer tx.Rollback()
 	now := s.clock.Now().In(s.location)
 	m, err := readMix(ctx, tx, user, now.Format(time.DateOnly))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if m.Generation == 0 || refresh {
-		if idx == nil {
-			return nil, errNeedIndex
-		}
-		tracks, err := candidates(ctx, tx, idx, user, m.Date, now)
-		if err != nil {
-			return nil, err
-		}
-		ids, fresh := generate(tracks, user, m.Date, m.Generation+1)
-		if len(ids) == 0 {
-			if m.Generation == 0 {
-				if _, err = tx.ExecContext(ctx, `DELETE FROM personal_playlists WHERE user_id=$1 AND system_kind='daily_mix'`, user); err != nil {
-					return nil, err
-				}
+		plan := &mixPlan{mix: m}
+		if idx != nil {
+			if plan.listed, err = candidates(ctx, tx, idx, user, m.Date, now); err != nil {
+				return nil, nil, err
 			}
-			return nil, tx.Commit()
 		}
-		m.Generation++
-		m.ids, m.FreshTrackIDs = ids, fresh
-		if err = m.save(ctx, tx, user); err != nil {
-			return nil, err
-		}
-	} else if m.PlaylistID == "" {
+		return nil, plan, tx.Commit()
+	}
+	if m.PlaylistID == "" {
 		// 声音分析重新开启后，用当天保存的结果恢复歌单。
-		m.PlaylistID, err = personal.ReplaceDailyMix(ctx, tx, user, m.ids)
-		if err != nil {
-			return nil, err
+		if m.PlaylistID, err = personal.ReplaceDailyMix(ctx, tx, user, m.ids); err != nil {
+			return nil, nil, err
 		}
 	}
+	mix, err := m.finish(ctx, tx, preview)
+	return mix, nil, err
+}
+
+var errMixChanged = errors.New("daily mix changed during generation")
+
+// store 核对选曲期间当日推荐没有变过，再保存新的一批。
+func (s *Service) store(ctx context.Context, user string, refresh, preview bool, planned *storedMix, ids, fresh []string) (*Mix, error) {
+	tx, err := s.begin(ctx, user, refresh)
+	if tx == nil || err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	m, err := readMix(ctx, tx, user, planned.Date)
+	if err != nil {
+		return nil, err
+	}
+	if m.Generation != planned.Generation {
+		return nil, errMixChanged
+	}
+	if ids, err = presentTracks(ctx, tx, ids); err != nil {
+		return nil, err
+	}
+	if len(ids) < minimumMix {
+		if m.Generation == 0 {
+			if _, err = tx.ExecContext(ctx, `DELETE FROM personal_playlists WHERE user_id=$1 AND system_kind='daily_mix'`, user); err != nil {
+				return nil, err
+			}
+		}
+		return nil, tx.Commit()
+	}
+	m.Generation++
+	m.ids = ids
+	m.FreshTrackIDs = slices.DeleteFunc(fresh, func(id string) bool { return !slices.Contains(ids, id) })
+	if err = m.save(ctx, tx, user); err != nil {
+		return nil, err
+	}
+	return m.finish(ctx, tx, preview)
+}
+
+// presentTracks 去掉已不可播放的曲目。声音索引在后台刷新，选出的曲目可能刚被移除。
+func presentTracks(ctx context.Context, tx *sql.Tx, ids []string) ([]string, error) {
+	present, err := activeTracks(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return !slices.Contains(present, id) }), nil
+}
+
+func (m *storedMix) finish(ctx context.Context, tx *sql.Tx, preview bool) (*Mix, error) {
 	if preview {
-		if err = m.loadPreview(ctx, tx); err != nil {
+		if err := m.loadPreview(ctx, tx); err != nil {
 			return nil, err
 		}
-		if m.TrackCount < 10 {
+		if m.TrackCount < minimumMix {
 			return nil, tx.Commit()
 		}
 	}

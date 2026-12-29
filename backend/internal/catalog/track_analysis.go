@@ -207,8 +207,8 @@ func (s *Store) NextAnalysisRetry(ctx context.Context, version int16, filter Ana
 	return next, err
 }
 
-// analysisProgressTTL 与前端进度查询的过期时间一致：同一进程里所有用户共用一次全库聚合。
-const analysisProgressTTL = 30 * time.Second
+// 全库分析要跑几个月，计数晚两分钟不影响使用，聚合却要读完曲目与两张分析表。
+const analysisProgressTTL = 2 * time.Minute
 
 type analysisProgressKey struct {
 	version, tagsVersion int16
@@ -216,8 +216,8 @@ type analysisProgressKey struct {
 	estimateSonic        bool
 }
 
-// AnalysisProgressCache 是进程内共享的进度缓存：参数相同时 30 秒内复用上次结果，并发读取排队等同一次查询。
-// 零值可用；只用于展示进度和“相似曲目”等入口，计数最多滞后 30 秒。
+// AnalysisProgressCache 是进程内共享的进度缓存：参数相同时在 analysisProgressTTL 内复用上次结果，并发读取排队等同一次查询。
+// 零值可用；只用于展示进度和“相似曲目”等入口，计数最多滞后一个有效期。
 type AnalysisProgressCache struct {
 	mu    sync.Mutex
 	key   analysisProgressKey

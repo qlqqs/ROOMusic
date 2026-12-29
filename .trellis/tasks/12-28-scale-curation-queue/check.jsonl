@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/curation-identification-contracts.md", "reason": "第 2.7 节投影触发、领取缓存与复核"}
+{"file": ".trellis/spec/backend/curation-contracts.md", "reason": "整理工作状态、队列与写入的总合同"}
+{"file": ".trellis/spec/backend/curation-write-contracts.md", "reason": "整理写入、批次与受影响发行的登记"}
+{"file": ".trellis/spec/backend/governance-operation-records.md", "reason": "操作记录与目标表"}
+{"file": ".trellis/spec/backend/database-guidelines.md", "reason": "查询与事务规则"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端代码与测试要求"}
+{"file": ".trellis/spec/backend/ci-quality-gates.md", "reason": "合入前门禁"}

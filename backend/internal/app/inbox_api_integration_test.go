@@ -436,7 +436,7 @@ func recordInboxDone(t *testing.T, f relaxedMatchFixture, samples *apiSampleReco
 }
 
 func TestPostgreSQLInboxCorrectedExcludesVerbatim(t *testing.T) {
-	f := newCurationFixture(t)
+	f := newCurationFixture(t, WithIndexRefreshGap(0))
 	f.enable(t)
 	app := f.application
 	release, _ := seedCorrectionRelease(t, app, f.rootID, "原样修正目录", "扫描专辑")
