@@ -143,7 +143,7 @@ q 去首尾空白后最多 200 UTF-8 字节；新接口拒绝非法 UTF-8 与非
 
 `artists_state`进入preparing/ready，状态epoch组合两项能力代次。建议页ready时available_types含artists，未就绪不查询半图；艺人结果读取未就绪返回503 artist_catalog_preparing。旧专辑/曲目检索继续服务，所有摘要refs在同快照检查ready。
 
-名字匹配先查artist_search_names，再经有效署名关系传播到发行/曲目；单轨credit不得泄漏到兄弟轨。主名匹配用artist_name，别名为artist_alias并返回明确artist_id/alias及传播role；计数/排序/分页仍沿原1000阈值。艺人数组项目为`{artist:ArtistSummary,match}`。
+名字匹配先查artist_search_names，再经有效署名关系传播到发行/曲目；单轨credit不得泄漏到兄弟轨。主名匹配用artist_name，别名为artist_alias并返回明确artist_id/alias及传播role；计数/排序/分页仍沿原1000阈值。艺人数组项目为`{artist:ArtistSummary,match}`。匹配与可见性在请求快照里判断，摘要里的专辑数与曲目数取自[艺人缓存](./subsonic-endpoints-contracts.md#411-浏览缓存)，要在打开快照之前取得；角色与图片现读。
 
 规范化搜索在同一快照为已选页的角色署名命中补充 `match.artist_id`。身份按同曲目同角色的有效署名与原文边界匹配，规则见[艺人合同](./artist-contracts.md)。仅匹配唯一有效身份时返回 ID，其余返回 null；命中原文仍由 `match.original` 提供。
 

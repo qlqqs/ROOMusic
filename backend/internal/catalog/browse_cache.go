@@ -21,6 +21,8 @@ type browseCaches struct {
 	lifecycle context.Context
 	library   *revisioncache.Cache[*browseLibrary]
 	artists   *revisioncache.Cache[[]BrowseArtist]
+	// artistLibrary 只按 catalog 修订号更新，收藏、评分和操作记录不会触发重算。
+	artistLibrary *revisioncache.Cache[*artistLibrary]
 	// 两份整库计数也按小曲库写入后立即读取取值；大曲库的重建间隔由“上次耗时的两倍”决定。
 	stats         *revisioncache.Cache[CatalogStats]
 	presentTracks *revisioncache.Cache[int64]

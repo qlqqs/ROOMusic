@@ -300,7 +300,11 @@ func TestPostgreSQLBrowseCacheMatchesLegacyQueries(t *testing.T) {
 	})
 
 	t.Run("专辑艺人索引", func(t *testing.T) {
-		want, err := s.browseArtistPage(ctx, "album_artist", nil)
+		summaries, err := s.legacyListArtists(ctx, ArtistListParams{Role: "album_artist"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := s.browseArtistFields(ctx, summaries)
 		if err != nil {
 			t.Fatal(err)
 		}

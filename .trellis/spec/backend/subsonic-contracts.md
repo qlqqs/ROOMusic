@@ -210,6 +210,7 @@ Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该�
 | `TestPostgreSQLSubsonicBrowseAlbumLists`、`TestPostgreSQLSubsonicBrowsePersonalAlbumLists` | 各 `type` 的顺序、分页、500 截断、参数错误；收藏、最近、最常播放的用户隔离与不可用过滤 |
 | `TestPostgreSQLSubsonicBrowseSearchPagination` | 三栏分页、艺人索引未就绪时艺人栏为空 |
 | 浏览缓存（2026-12-28） | [§4.1.1](./subsonic-endpoints-contracts.md#411-浏览缓存)：首次构建共用、写入后立即读取在等待期内拿到新数据、间隔下限、大曲库等不及时用旧缓存、失败保留旧缓存；各顺序与逐条 SQL 的结果一致。用例：`TestBrowseCacheFirstBuild`、`TestBrowseCacheRefresh`、`TestBrowseCacheShutdown`、`TestBrowseLibraryCompactMemory`、`TestPostgreSQLBrowseCacheMatchesLegacyQueries`、`TestPostgreSQLBrowseCacheReadAfterWrite`、`TestPostgreSQLBrowseCacheSlowRebuildServesStale`、`TestPostgreSQLBrowseCacheSharedAcrossEntrypoints` |
+| 艺人缓存（2026-12-29） | [§4.1.1](./subsonic-endpoints-contracts.md#411-浏览缓存)：计数、角色、两种顺序与改前逐条 SQL 一致（含 `artistCountsCTE` 直接对照、九种角色与五类首字母）；收藏、评分不触发重建；写入后各入口第一次读取拿到新结果；首次构建超过等待上限时只取计数的读取现算；缓存落后时略去已不可用与刚重定向的艺人，专辑艺人索引报告较旧的修订号。用例：`TestArtistLibraryMemory`、`TestArtistLibraryRolesAndInitials`、`TestPostgreSQLArtistLibraryMatchesLegacyQueries`、`TestPostgreSQLArtistCountsComputedWhileFirstBuildRuns`、`TestPostgreSQLArtistLibraryBehindWrites`、`TestPostgreSQLArtistCountsIgnorePersonalWrites`、`TestPostgreSQLArtistCountsReadAfterWrite` |
 | `TestPostgreSQLSubsonicBrowseRandomTracks` | 流派、年份、在场过滤 |
 | `TestPostgreSQLSubsonicBrowseCoverArt` | 五档、透明 PNG、缓存命中、ETag/304、艺人图回退、歌单隔离、70 |
 | `TestPostgreSQLSubsonicBrowseScale` | 一万个可见专辑组下 `getAlbumList2` 与 `search3` 单次 p95 < 300ms；需 `ROOMUSIC_SUBSONIC_BROWSE_SCALE=1`，夹具 `testdata/subsonic-browse-scale.sql` |
