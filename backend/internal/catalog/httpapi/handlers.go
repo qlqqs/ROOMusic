@@ -49,7 +49,7 @@ func WithStore(store *catalog.Store) Option {
 	return func(handlers *Handlers) { handlers.store = store }
 }
 
-// WithGovernance 让目录接口与扫描报告共用同一个治理 Store，待认领集合全进程只有一份。
+// WithGovernance 让目录接口、艺人治理接口与扫描报告共用同一个治理 Store，待认领集合与艺人候选计数全进程只有一份。
 func WithGovernance(store *governance.Store) Option {
 	return func(handlers *Handlers) { handlers.governance = store }
 }

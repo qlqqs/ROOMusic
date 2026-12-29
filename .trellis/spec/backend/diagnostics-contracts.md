@@ -22,7 +22,7 @@
 | `sources[]` | `id`、`enabled`、`active`、`inactive_reason`；`configured` 按声明的密钥名记录是否已设置。AcoustID 另含布尔值 `bundled_application_key_present` 和 `bundled_application_key_rejected` |
 | `proxy` | `enabled`、`scheme` |
 | `update_check` | `enabled`、`forced_off` |
-| `insights` | `enabled` |
+| `insights` | `enabled`，经 `insights.Service.Enabled` 只读开关，不计算上报内容 |
 | `runtime` | `os`、`arch`、`go_version`、`install`（`fnos` / `container` / `other`）、`database`（`embedded` / `external`）、`environment`、`origin_mode`、`audio_analysis`、`scan_workers`、`analysis_workers`、`ffmpeg_path_custom`、`fpcalc_path_custom`；最后两项为布尔值 |
 
 子项读取失败时该项为 null，响应仍为 200，`status.errors` 增加 `features_<子项>_unavailable`。整理模型单独读取失败时仅两个模型字段为 null，子项码为 `curation_model`。管家三个布尔值分别读取，对应子项码为 `steward_members_enabled`、`steward_model_configured`、`steward_has_mcp_token`。

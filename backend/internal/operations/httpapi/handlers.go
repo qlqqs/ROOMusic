@@ -31,13 +31,14 @@ const (
 // Handlers 汇集操作记录相关的 HTTP handler。
 type Handlers struct {
 	database *sql.DB
+	records  *operations.Reader
 	guard    *identity.Guard
 	kinds    map[string]operations.Kind
 	logger   *slog.Logger
 }
 
-// New 返回操作记录 handler；kinds 是各操作类型的撤销与展示能力（每个类型一个）。logger 记录写入失败的细节，可以为 nil。
-func New(database *sql.DB, guard *identity.Guard, logger *slog.Logger, kinds ...operations.Kind) *Handlers {
+// New 返回操作记录 handler；records 读取记录列表；kinds 是各操作类型的撤销与展示能力（每个类型一个）。logger 记录写入失败的细节，可以为 nil。
+func New(database *sql.DB, records *operations.Reader, guard *identity.Guard, logger *slog.Logger, kinds ...operations.Kind) *Handlers {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
@@ -45,7 +46,7 @@ func New(database *sql.DB, guard *identity.Guard, logger *slog.Logger, kinds ...
 	for _, kind := range kinds {
 		registered[kind.Type()] = kind
 	}
-	return &Handlers{database: database, guard: guard, kinds: registered, logger: logger}
+	return &Handlers{database: database, records: records, guard: guard, kinds: registered, logger: logger}
 }
 
 // Register 在 mux 上注册操作记录路由。
@@ -124,7 +125,7 @@ func (handlers *Handlers) listOperations(responseWriter http.ResponseWriter, req
 		params.Targets = append(params.Targets, operations.Target{Type: operations.TargetArtist, ID: strings.ToLower(artistID)})
 	}
 
-	listed, err := operations.List(request.Context(), handlers.database, params)
+	listed, err := handlers.records.List(request.Context(), params)
 	if err != nil {
 		handlers.writeListError(responseWriter, request, err)
 		return

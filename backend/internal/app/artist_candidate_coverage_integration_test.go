@@ -259,6 +259,10 @@ func TestPostgreSQLArtistCandidateExternalLifecycle(t *testing.T) {
 	b, _, _ := seedCandidateArtist(t, env, 22, "山径独奏", "present")
 	c, _, _ := seedCandidateArtist(t, env, 23, "原野乐社", "present")
 	redirected, _, _ := seedCandidateArtist(t, env, 24, "湖心三重奏", "present")
+	// 专辑艺人与曲目艺人分别是前两位，两人因此有一对名字候选。
+	shared, _ := insertGroupedRelease(t, env.application, env.rootID, groupedRelease{title: "合成合作专辑", artist: "山径独奏", tracks: []string{"present"}})
+	mustExec(t, f.app, `UPDATE releases SET album_artist='潮岸合奏' WHERE id=$1`, shared)
+	refreshFixtureLayers(t, f.app, shared)
 	f.publish()
 	linkArtistMedia(t, f.app, a, artistMediaMBID)
 	linkArtistMedia(t, f.app, b, artistMediaMBID)
@@ -271,17 +275,13 @@ func TestPostgreSQLArtistCandidateExternalLifecycle(t *testing.T) {
 		return decodeJSONMap(t, r)["operation_id"].(string)
 	}
 	originalMerge := merge(c, redirected)
-	cAlbums := 2
+	albums, names := map[string]int{a: 2, b: 2, c: 2}, 1
 	pairs := func(want ...[2]string) {
 		t.Helper()
 		body := getArtistCandidatePage(f, "?kind=same_external")
-		rows := artistCandidatePage(t, body, "same_external", 1, 50, len(want), len(want), [3]int{0, len(want), 0})
+		rows := artistCandidatePage(t, body, "same_external", 1, 50, len(want), len(want), [3]int{names, len(want), 0})
 		for i, pair := range want {
-			albumsB := 1
-			if pair[1] == c {
-				albumsB = cAlbums
-			}
-			externalCandidateRow(t, rows[i], artistMediaMBID, pair[0], pair[1], 1, albumsB, "no_strong_evidence", "两位艺人没有唯一且一致的 MusicBrainz 对应。")
+			externalCandidateRow(t, rows[i], artistMediaMBID, pair[0], pair[1], albums[pair[0]], albums[pair[1]], "no_strong_evidence", "两位艺人没有唯一且一致的 MusicBrainz 对应。")
 		}
 	}
 	ab, ac, bc := [2]string{a, b}, [2]string{a, c}, [2]string{b, c}
@@ -293,12 +293,23 @@ func TestPostgreSQLArtistCandidateExternalLifecycle(t *testing.T) {
 		pairs(ab, ac, bc)
 	})
 	// 旧名字键忽略也抑制同一外部艺人，另外两对仍留在列表。
-	mustExec(t, f.app, `INSERT INTO artist_candidate_ignores(left_key_id,right_key_id,operation_id) VALUES($1,$2,$3)`, f.key(a), f.key(b), originalMerge)
+	path := "/api/v1/artists/" + a + "/candidate-ignore"
+	ignoreNames := func(ignored bool) {
+		t.Helper()
+		requireStewardAPIStatus(t, f.call("POST", path, map[string]any{"expected_revision": f.revision(a), "other_artist_id": b, "other_expected_revision": f.revision(b),
+			"key_pairs": []any{map[string]any{"left_key_id": f.key(a), "right_key_id": f.key(b)}}, "ignored": ignored}, &f.admin), 200)
+	}
+	ignoreNames(true)
+	names = 0
 	pairs(ac, bc)
-	mustExec(t, f.app, `DELETE FROM artist_candidate_ignores WHERE left_key_id=$1 AND right_key_id=$2`, f.key(a), f.key(b))
+	ignoreNames(false)
+	names = 1
+	pairs(ab, ac, bc)
+	// 名字候选用完，合作专辑的曲目缺失，后面只剩同一外部艺人。
+	mustExec(t, f.app, `UPDATE tracks SET source_status='missing' WHERE medium_id IN (SELECT id FROM media WHERE release_id=$1)`, shared)
+	albums[a], albums[b], names = 1, 1, 0
 	pairs(ab, ac, bc)
 
-	path := "/api/v1/artists/" + a + "/candidate-ignore"
 	request := externalCandidateIgnore(f, a, b, artistMediaMBID)
 	key := uuid.New()
 	ignore := func(request map[string]any, key string) map[string]any {
@@ -340,12 +351,47 @@ func TestPostgreSQLArtistCandidateExternalLifecycle(t *testing.T) {
 	pairs(ac, bc)
 
 	merge(c, b)
-	cAlbums++
+	albums[c]++
 	pairs()
 	mustExec(t, f.app, `DELETE FROM curation_suppressions WHERE operation_id=$1 AND subject='artist_merge'`, originalMerge)
 	pairs(ac)
 	merge(a, c)
 	pairs()
+}
+
+// 采纳开始与放弃只改建议的状态，不推进修订号，“身份”计数仍要立即跟上。
+func TestPostgreSQLArtistCandidateIdentityCountFollowsSuggestionState(t *testing.T) {
+	env := newGroupEnvironment(t)
+	f := &artistSamples{t: t, app: env.application, admin: env.admin}
+	first, _, _ := seedCandidateArtist(t, env, 21, "港湾三重奏", "present")
+	second, _, _ := seedCandidateArtist(t, env, 22, "星野乐社", "present")
+	f.publish()
+	at := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	newer := seedArtistIdentityCandidate(t, f, first, at.Add(time.Hour))
+	older := seedArtistIdentityCandidate(t, f, second, at)
+	listed := func(step string, want ...string) {
+		t.Helper()
+		for _, kind := range []string{"identity", "name"} {
+			count := len(want)
+			if kind == "name" {
+				count = 0
+			}
+			items := artistCandidatePage(t, getArtistCandidatePage(f, "?kind="+kind), kind, 1, 50, count, count, [3]int{0, 0, len(want)})
+			for i, item := range items {
+				if got := item.(map[string]any)["identity"].(map[string]any)["exception_id"]; got != want[i] {
+					t.Errorf("%s：第 %d 条建议 %v，期望 %s", step, i+1, got, want[i])
+				}
+			}
+		}
+	}
+	writer := curation.NewWriter(f.app.database, f.app.dataDirectory, nil)
+	listed("两条建议待决定", newer, older)
+	requireCurationOK(t, writer.ClaimException(t.Context(), newer, f.admin.id))
+	listed("开始采纳较新的一条", older)
+	requireCurationOK(t, writer.ReopenException(t.Context(), newer, f.admin.id))
+	listed("放弃采纳", newer, older)
+	requireCurationOK(t, writer.ClaimException(t.Context(), older, f.admin.id))
+	listed("开始采纳较旧的一条", newer)
 }
 
 func TestPostgreSQLArtistCandidateExternalMergeEvidence(t *testing.T) {

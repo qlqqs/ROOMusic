@@ -54,7 +54,7 @@ func newC6Fixture(t *testing.T) *c6Fixture {
 	f.exec(`INSERT INTO users(id,username,password_hash,role) VALUES($1,'c6-admin','synthetic','admin')`, f.caller.User.ID)
 	f.exec(`INSERT INTO library_roots(id,path) VALUES($1,'/synthetic-c6')`, f.root)
 	defs := StewardTools(db, c6Resolution{})
-	defs = append(defs, operationtools.StewardTools(db, governance.CorrectionOperations())...)
+	defs = append(defs, operationtools.StewardTools(db, operations.NewReader(db), governance.CorrectionOperations())...)
 	for _, d := range defs {
 		if err := f.registry.Register(d); err != nil {
 			t.Fatal(err)

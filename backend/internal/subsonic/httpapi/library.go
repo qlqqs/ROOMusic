@@ -53,13 +53,15 @@ func (h *Handlers) scanStatus(r *http.Request, running bool, err error) protocol
 	if err != nil {
 		return browseFailure(err)
 	}
-	load := func() (int64, error) { return h.browse.Catalog.PresentTrackCount(r.Context()) }
 	var count int64
 	// 扫描时目录修订号一直变，按修订号的缓存几乎每次轮询都要重算，再合并成每 5 秒至多一次。
 	if running {
-		count, err = h.presentTrackCount.Get("present", load)
+		count, err = h.presentTrackCount.Get("present", func() (int64, error) {
+			// 读取由同时到达的请求共用，发起者离开时不取消。
+			return h.browse.Catalog.PresentTrackCount(context.WithoutCancel(r.Context()))
+		})
 	} else {
-		count, err = load()
+		count, err = h.browse.Catalog.PresentTrackCount(r.Context())
 	}
 	if err != nil {
 		return browseFailure(err)

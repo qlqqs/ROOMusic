@@ -12,6 +12,7 @@
 - 出站：`egress.PublicOnly`、不跟随重定向、10 秒超时、`User-Agent: ROOMusic/<版本>`、`Content-Type: application/json`，成功仅认 204。
 - 载荷由 `internal/insights/schema` 生成与校验（实例与 mock 使用；统计端在门户项目里有自己的副本），字段固定为 `schema`、`instance_id`、`version`、`os`、`arch`、`container`、`library{tracks,releases}`、`members`、`features{auto_curation,steward_model,mcp_token,lan_devices,dsp,scheduled_scan,plugins}`、`devices_30d{browser,upnp,cast}`（`schema` 为 2；`cast` 自 2 起）。
   分档：曲库 `0`、`1-999`、`1k-10k`、`10k-50k`、`50k+`；成员 `1`、`2-5`、`6-20`、`21+`；插件与设备 `0`、`1`、`2-5`、`6+`。新增字段要同时改 schema、前端解码器、`docs/insights.md`，并提升 `schema` 版本。
+- `Service.Enabled` 只读开关状态（部署层关闭时为 false），供诊断使用；`Service.Status` 每次现算 `payload`，只用于设置页。
 - 各模块只通过 `app` 装配的窄接口提供聚合数字，`insights` 不查询其他模块的表。
 
 ## 接口

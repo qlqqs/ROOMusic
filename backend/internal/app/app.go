@@ -542,9 +542,10 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 		inboxReader.WithRefreshGap(*assembly.indexRefreshGap)
 	}
 	inboxapi.Register(mux, guard, inboxReader, logger)
-	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance).Register(mux)
+	catalogapi.NewArtistGovernance(database, guard, logger, artistGovernance, catalogapi.WithGovernance(governanceStore)).Register(mux)
 	// 受治理操作的撤销与展示：每种操作类型的能力由拥有对应业务表的包提供，operations/httpapi 不导入业务包。
-	operationsapi.New(database, guard, logger, operationKinds...).Register(mux)
+	operationRecords := operations.NewReader(database)
+	operationsapi.New(database, operationRecords, guard, logger, operationKinds...).Register(mux)
 	var analysisWorker *playback.AnalysisWorker
 	analysisDone := make(chan struct{})
 	if database != nil && assembly.analysis != nil {
@@ -608,7 +609,7 @@ func Open(lifecycle context.Context, settings config.Server, database *sql.DB, f
 	issueReports := newIssueReports(database, settings, diagnosticService)
 	tagJobs := tagwriteback.NewRunner(tags)
 	tagHandlers{guard, tags, tagJobs}.register(mux)
-	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{catalog: catalogStore, tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, audio: playbackService, progress: progress, dsp: dspSettingsService})
+	supervisor, launcher, diagnoses := registerSteward(lifecycle, mux, database, guard, tokens, instanceSecrets, logger, libraryService, operationKinds, zonesService, listeningService, personalService, &stewardConfig{catalog: catalogStore, records: operationRecords, tags: tags, tagJobs: tagJobs, recommendations: recommendations, reports: issueReports, artwork: coversStore, devices: lanDevices, forgetPassword: subsonic.Forget, tavilyEndpoint: tavilyEndpoint, mockHost: mockHost, writer: curationWriter, sources: sourceGate, matcher: matcher, music: music, covers: covers, diagnostics: diagnosticService, clientPages: clientPages, backups: assembly.backups, audio: playbackService, progress: progress, dsp: dspSettingsService})
 	var programStatus curation.ProgramStatus
 	programDone := make(chan struct{})
 	assembly.program.CachedReleaseCredits = cachedReleaseCredits(settings.DataDirectory, music.BaseURL(), assembly.music.Now)

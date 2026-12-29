@@ -19,7 +19,7 @@ func TestC6RealRegistryToolCounts(t *testing.T) {
 	defs := catalogtools.StewardTools(catalog.NewStore(nil), governance.NewStore(nil))
 	defs = append(defs, governancetools.StewardTools(nil, nil)...)
 	defs = append(defs, operationtools.RevertTools(nil)...)
-	defs = append(defs, operationtools.StewardTools(nil)...)
+	defs = append(defs, operationtools.StewardTools(nil, nil)...)
 	defs = append(defs, librarytools.StewardTools(nil)...)
 	defs = append(defs, zonestools.StewardTools(nil, catalog.NewStore(nil))...)
 	defs = append(defs, listeningtools.StewardTools(nil)...)
