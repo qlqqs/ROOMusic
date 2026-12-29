@@ -184,12 +184,60 @@ func TestPostgreSQLSubsonicBrowsePersonalAlbumLists(t *testing.T) {
 			}
 		})
 	}
+	t.Run("FrequentTies", func(t *testing.T) {
+		// 三张专辑都变成 3 次：Zebra 的最后播放较早；Maple 与 Blue 的最后播放在同一时刻，按组 ID 排。
+		last := time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)
+		for _, play := range []struct {
+			title string
+			at    time.Time
+		}{{"Maple Song", last}, {"Blue Song", last.AddDate(0, 0, -4)}, {"Blue Song", last.AddDate(0, 0, -5)}} {
+			requireSubsonicOK(t, requestSubsonic(f.app, http.MethodGet, "scrobble",
+				f.params("json", "id", f.tracks[play.title], "time", strconv.FormatInt(play.at.UnixMilli(), 10))))
+		}
+		want := frequentAlbumsFromPlays(t, f, f.admin.id)
+		if len(want) != 3 || want[2] != subsonicZebra {
+			t.Fatalf("按播放记录现算的次序为 %v，期望 Zebra 排在最后", want)
+		}
+		requireSubsonicAlbumOrder(t, f, want, "type", "frequent")
+		for i := 0; i <= len(want); i++ {
+			requireSubsonicAlbumOrder(t, f, want[i:min(i+1, len(want))], "type", "frequent", "size", "1", "offset", strconv.Itoa(i))
+		}
+	})
 	t.Run("UnavailableBeforeOffset", func(t *testing.T) {
 		mustExec(t, f.app, `UPDATE tracks SET source_status='missing' WHERE id=$1`, f.tracks["Blue Song"])
 		for _, kind := range []string{"starred", "recent"} {
 			requireSubsonicAlbumOrder(t, f, []string{subsonicZebra}, "type", kind, "size", "1", "offset", "1")
 		}
 	})
+}
+
+// frequentAlbumsFromPlays 用改前的写法直接聚合播放记录，返回专辑名次序。
+func frequentAlbumsFromPlays(t *testing.T, f *subsonicBrowseFixture, user string) []string {
+	t.Helper()
+	rows, err := f.app.database.QueryContext(t.Context(), `WITH plays AS (
+ SELECT track_id,count(*) AS plays,max(played_at) AS last FROM play_history WHERE user_id=$1::uuid GROUP BY track_id
+) SELECT r.group_id::text FROM plays p JOIN tracks t ON t.id=p.track_id JOIN media m ON m.id=t.medium_id JOIN releases r ON r.id=m.release_id
+ WHERE t.source_status='present' GROUP BY r.group_id ORDER BY sum(p.plays) DESC,max(p.last) DESC,r.group_id`, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var group string
+		if err := rows.Scan(&group); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{subsonicZebra, subsonicBlue, subsonicCue, subsonicMaple} {
+			if f.albums[name].group == group {
+				names = append(names, name)
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return names
 }
 
 func TestPostgreSQLSubsonicBrowseSearchPagination(t *testing.T) {

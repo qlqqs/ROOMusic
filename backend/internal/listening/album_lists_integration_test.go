@@ -79,8 +79,12 @@ func TestPostgreSQLAlbumListsMatchFullAggregation(t *testing.T) {
 	for i := range 400 {
 		play(other, groups[1+i%30].tracks[0], baseTime.Add(30*time.Hour+time.Duration(i)*time.Second))
 	}
-	f.exec(t, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_at,started_at,played_seconds)
- SELECT u,tr,gen_random_uuid(),at,at-INTERVAL '120 seconds',120 FROM unnest($1::uuid[],$2::uuid[],$3::timestamptz[]) AS p(u,tr,at)`, users, tracks, times)
+	// 每两条一换、分两次写入：同一首隔一条出现，次数与最后播放时间要跨语句累加，第二次写入的时间有早有晚。
+	for part := range 2 {
+		f.exec(t, `INSERT INTO play_history(user_id,track_id,idempotency_key,played_at,started_at,played_seconds)
+ SELECT u,tr,gen_random_uuid(),at,at-INTERVAL '120 seconds',120 FROM unnest($1::uuid[],$2::uuid[],$3::timestamptz[]) WITH ORDINALITY AS p(u,tr,at,n)
+ WHERE n/2%2=$4`, users, tracks, times, part)
+	}
 	f.exec(t, `ANALYZE play_history`)
 
 	for _, tc := range []struct {
