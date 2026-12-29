@@ -35,12 +35,36 @@ type LogFilter struct {
 	Detail     bool
 }
 
+// problemsOnly 报告筛选结果是否只可能是警告及以上。
+func (f LogFilter) problemsOnly() bool {
+	return f.MinLevel != nil && f.MinLevel.Level() >= slog.LevelWarn ||
+		f.Level == slog.LevelWarn.String() || f.Level == slog.LevelError.String()
+}
+
+// LogRing 在内存里保留最近的日志。problems 只收警告及以上：每个请求都有一条访问日志，
+// 客户端整库同步时几秒就能把 recent 换一遍，较早的警告要从 problems 读。
 type LogRing struct {
-	mu          sync.Mutex
+	mu       sync.Mutex
+	recent   logBuffer
+	problems logBuffer
+	errors   chan LogRecord
+	disk     atomic.Pointer[rollingLog]
+}
+
+type logBuffer struct {
 	records     [LogCapacity]LogRecord
 	next, count int
-	errors      chan LogRecord
-	disk        atomic.Pointer[rollingLog]
+}
+
+func (b *logBuffer) add(record LogRecord) {
+	b.records[b.next] = record
+	b.next = (b.next + 1) % LogCapacity
+	b.count = min(b.count+1, LogCapacity)
+}
+
+// newest 返回倒数第 i 条，0 是最新的一条。
+func (b *logBuffer) newest(i int) LogRecord {
+	return b.records[(b.next-1-i+LogCapacity)%LogCapacity]
 }
 
 func NewLogRing() *LogRing { return &LogRing{errors: make(chan LogRecord, 32)} }
@@ -67,10 +91,14 @@ func (r *LogRing) Recent(filter LogFilter) []LogRecord {
 	if filter.MinLevel != nil {
 		minLevel = filter.MinLevel.Level()
 	}
+	source := &r.recent
+	if filter.problemsOnly() {
+		source = &r.problems
+	}
 	r.mu.Lock()
 	result := make([]LogRecord, 0, limit)
-	for i := 0; i < r.count && len(result) < limit; i++ {
-		record := r.records[(r.next-1-i+LogCapacity)%LogCapacity]
+	for i := 0; i < source.count && len(result) < limit; i++ {
+		record := source.newest(i)
 		if filter.MinLevel != nil && record.severity < minLevel {
 			continue
 		}
@@ -191,9 +219,8 @@ func (h *Handler) capture(ctx context.Context, record slog.Record) {
 		return
 	}
 	defer h.ring.mu.Unlock()
-	h.ring.records[h.ring.next] = entry
-	h.ring.next = (h.ring.next + 1) % LogCapacity
-	if h.ring.count < LogCapacity {
-		h.ring.count++
+	h.ring.recent.add(entry)
+	if entry.severity >= slog.LevelWarn {
+		h.ring.problems.add(entry)
 	}
 }

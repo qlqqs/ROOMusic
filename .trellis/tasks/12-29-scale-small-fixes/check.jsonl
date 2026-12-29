@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/database-migration-guidelines.md", "reason": "迁移与回退的验证、迁移号样本"}
+{"file": ".trellis/spec/backend/core0-runtime-contracts.md", "reason": "压缩判断的口径"}
+{"file": ".trellis/spec/backend/subsonic-contracts.md", "reason": "Subsonic 样本与验证要求"}
+{"file": ".trellis/spec/backend/diagnostics-contracts.md", "reason": "日志环读取口径"}
+{"file": ".trellis/spec/backend/quality-guidelines.md", "reason": "后端测试要求"}

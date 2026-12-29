@@ -112,7 +112,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | 接口 | 映射 | 要点 |
 | --- | --- | --- |
 | `star` / `unstar` | `personal.SetFavorites` | `id`、`albumId`、`artistId` 都可重复，至少给一个（否则 10）。先校验全部 ID，有一个不存在整体 70、不写入。整批在一个事务里，实际有变化时收藏 revision 只加一次；重复 star 保留原收藏时间。艺人按收藏的锚点规则：star 保留第一条等价请求的锚点，unstar 去掉本人的全部等价锚点 |
-| `getStarred2` | `personal.FavoriteCollection` | 一个只读快照读出三种收藏的全部条目和评分，目录摘要每批 1,000 条，不分页、不计数。次序与网页端“收藏”一致：保留不可用的专辑、艺人与缺失曲目；艺人的收藏时间取等价锚点里最新的 |
+| `getStarred2` | `personal.FavoriteCollection` | 一个只读快照读出三种收藏的全部条目和评分，目录摘要每批 1,000 条，不分页、不计数。次序与网页端“收藏”一致：保留不可用的专辑、艺人与缺失曲目；不可用专辑的 `name`、`sortName` 是收藏时保存的标题，标题为空时与网页端用同一句占位文字；艺人的收藏时间取等价锚点里最新的 |
 | `getPlaylists` | `personal.AllPlaylists` | 一个只读快照读出全部歌单，时长每批 200 个歌单聚合一次，不读封面组摘要，次序同网页端列表。只列本人的；`username` 是别人时 50 |
 | `getPlaylist` | `PlaylistTracks`、`personal.LoadBrowseTracks` | 已缺失的曲目只输出安全摘要，不带文件信息；别人的或不存在 70；`coverArt` 为 `pl-<歌单 ID>` |
 | `createPlaylist` | `Execute` | 没有 `playlistId`：新建，每个请求一个新的随机幂等键（协议没有幂等语义，同名同曲目再建是另一个歌单）。有 `playlistId`：读出当前歌单后 `replace_items` 整体替换 |

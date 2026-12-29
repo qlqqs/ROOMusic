@@ -105,7 +105,7 @@ func collectFavoriteAlbums(ctx context.Context, tx *sql.Tx, source Catalog, user
 				return nil, err
 			}
 			album = catalog.BrowseAlbum{ID: ref.id, AddedAt: created,
-				Representative: catalog.ReleaseSummary{Title: saved.Title, Artist: saved.Artist}}
+				Representative: catalog.ReleaseSummary{AlbumTitle: saved.Title, Title: saved.Title, Artist: saved.Artist}}
 		}
 		result.Albums = append(result.Albums, album)
 		result.Favorites.Albums = append(result.Favorites.Albums, FavoriteAlbumStatus{GroupID: ref.id, Favorited: true, CreatedAt: &created})

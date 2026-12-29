@@ -46,8 +46,8 @@ func TestC9LogRingCapacityFiltersAndSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if ring.count != 1000 {
-		t.Fatalf("容量=%d", ring.count)
+	if ring.recent.count != 1000 {
+		t.Fatalf("容量=%d", ring.recent.count)
 	}
 	if got := ring.Recent(LogFilter{End: start.Add(99 * time.Second)}); len(got) != 0 {
 		t.Fatalf("未淘汰旧记录: %+v", got)
