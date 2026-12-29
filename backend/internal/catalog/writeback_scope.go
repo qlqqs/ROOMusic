@@ -38,8 +38,7 @@ func (store *Store) writebackGroupMembers(ctx context.Context, params ListParams
 		if err != nil {
 			return nil, err
 		}
-		prefix, candidates := plan.normalizedCandidatesSQL(false, params.AttentionRequired)
-		query = plan.withArtistAliases(prefix + ` SELECT releases.id::text FROM releases JOIN (` + candidates +
+		query = plan.withArtistAliases(plan.matchingSourcesSQL(false) + ` SELECT releases.id::text FROM releases JOIN (` + plan.matchingCandidatesSQL(params.AttentionRequired) +
 			`) matched ON matched.id=releases.group_id WHERE ` + releasesql.ReleaseVisiblePredicate)
 		args = plan.args
 	}

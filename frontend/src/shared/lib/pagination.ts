@@ -1,3 +1,14 @@
+import { formatCount } from "./number";
+
+/** 总数的含义：eq 是精确数；gte 是下界，接口数到第 1,001 个就停，末页未知，翻页只看 has_more。 */
+export const TOTAL_RELATIONS = ["eq", "gte"] as const;
+type BoundedTotal = { total: number; total_relation: (typeof TOTAL_RELATIONS)[number] };
+
+/** 总数的写法：精确时是原数，只是下界时后面带“+”（“1,000+”）。 */
+export function boundedTotalText({ total, total_relation }: BoundedTotal): string {
+  return `${formatCount(total)}${total_relation === "gte" ? "+" : ""}`;
+}
+
 /** URL 里页码的上限：远超任何真实的页数，只用来挡住荒谬的值，避免把它们发给后端。 */
 const MAX_PAGE = 1_000_000;
 

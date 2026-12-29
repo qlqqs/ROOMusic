@@ -15,6 +15,12 @@
   opacity: 0.6;
 }
 
+.pageEmpty {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-13);
+}
+
 /* 首列：封面缩略图与歌名；歌名过长在自身末尾省略，封面不被挤压。 */
 .title {
   display: flex;

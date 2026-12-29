@@ -228,9 +228,11 @@
       }
     ],
     "pagination": {
+      "has_more": false,
       "page": 1,
       "page_size": 50,
-      "total": 9
+      "total": 9,
+      "total_relation": "eq"
     }
   },
   "status": 200

@@ -21,7 +21,12 @@ function setup(current: "curator" | "listener" = "listener") {
 }
 
 function songPage(page: number, total: number, items: SongPageDTO["items"] = []): Response {
-  return jsonResponse(200, { items, pagination: { page, page_size: 50, total } });
+  return jsonResponse(200, { items, pagination: { page, page_size: 50, total, total_relation: "eq", has_more: page * 50 < total } });
+}
+
+/** 命中超过 1,000 首：总数只是下界，实际有 1,060 首，末页是第 22 页。 */
+function cappedSongPage(page: number, items: SongPageDTO["items"]): Response {
+  return jsonResponse(200, { items: page <= 22 ? items : [], pagination: { page, page_size: 50, total: 1000, total_relation: "gte", has_more: page < 22 } });
 }
 
 describe("歌曲页", () => {
@@ -90,6 +95,39 @@ describe("歌曲页", () => {
     expect(Object.fromEntries(new URLSearchParams(history.location.search))).toEqual({ q: "Light", sort: "artist", page: "2" });
     expect(api.requestsTo("GET", tracksPath).map(({ path }) => new URL(path, "http://test").searchParams.get("page"))).toEqual(["99", "2"]);
     expect(screen.getByText("找到 51 首歌曲")).toBeTruthy();
+  });
+
+  it("筛选命中超过 1,000 首：数量写成下界，按有没有下一页翻页，不受下界推算的 20 页限制", async () => {
+    const api = setup();
+    const items = songVersionsPage().items.slice(0, 1);
+    api.on("GET", tracksPath, ({ path }) => cappedSongPage(Number(new URL(path, "http://test").searchParams.get("page")), items));
+    const { history } = renderApp({ path: "/songs?q=Light&page=20" });
+    await songTable();
+    expect(screen.getByText("找到 1,000+ 首歌曲")).toBeTruthy();
+    const nav = () => within(screen.getByRole("navigation", { name: "歌曲分页" }));
+    expect(nav().queryByText(/第 \d+ \/ \d+ 页/)).toBeNull();
+    for (const page of ["21", "22"]) {
+      await userEvent.click(nav().getByRole("link", { name: "下一页" }));
+      await waitFor(() => expect(nav().getByText(`第 ${page} 页`).parentElement?.getAttribute("aria-current")).toBe("page"));
+      expect(Object.fromEntries(new URLSearchParams(history.location.search))).toEqual({ q: "Light", page });
+    }
+    await waitFor(() => expect(nav().queryByRole("link", { name: "下一页" })).toBeNull());
+    expect(await songTable()).toBeTruthy();
+  });
+
+  it("筛选命中超过 1,000 首时越过末页：地址不改，提示此页没有结果，并能回到第一页", async () => {
+    const api = setup();
+    const items = songVersionsPage().items.slice(0, 1);
+    api.on("GET", tracksPath, ({ path }) => cappedSongPage(Number(new URL(path, "http://test").searchParams.get("page")), items));
+    const { history } = renderApp({ path: "/songs?q=Light&sort=artist&page=99" });
+    expect(await screen.findByText(/此页没有结果/)).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "歌曲" })).toBeNull();
+    expect(screen.queryByText("没有符合条件的歌曲")).toBeNull();
+    expect(Object.fromEntries(new URLSearchParams(history.location.search))).toEqual({ q: "Light", sort: "artist", page: "99" });
+    await userEvent.click(screen.getByRole("link", { name: "返回第一页" }));
+    await songTable();
+    expect(Object.fromEntries(new URLSearchParams(history.location.search))).toEqual({ q: "Light", sort: "artist" });
+    expect(api.requestsTo("GET", tracksPath).map(({ path }) => new URL(path, "http://test").searchParams.get("page"))).toEqual(["99", "1"]);
   });
 
   it.each(["curator", "listener"] as const)("空曲库按 %s 的角色提供操作", async (current) => {

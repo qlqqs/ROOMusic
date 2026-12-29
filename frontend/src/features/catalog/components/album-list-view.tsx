@@ -1,12 +1,13 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Disc3, FolderPlus, SearchX } from "lucide-react";
 import { type ReactNode, useRef } from "react";
-import { pageCountOf } from "../../../shared/lib/pagination";
+import { boundedTotalText } from "../../../shared/lib/pagination";
 import { useClampedPage } from "../../../shared/lib/use-clamped-page";
-import { buttonClassName, EmptyState, Pagination, Panel, QueryContent } from "../../../shared/ui";
+import { buttonClassName, EmptyState, Pagination, type PaginationLinkProps, Panel, QueryContent } from "../../../shared/ui";
 import { type AlbumSearch, isFiltered } from "../album-search";
 import type { ReleaseGroupSummaryDTO } from "../api/decoders";
 import { useAlbumPage } from "../hooks/use-album-page";
+import { knownPageCount, pageExtent } from "../list-pages";
 import { AlbumFilters } from "./album-filters";
 import { AlbumGrid, AlbumGridSkeleton } from "./album-grid";
 import styles from "./album-list-view.module.css";
@@ -23,7 +24,8 @@ function resultsTitle(search: AlbumSearch): string {
 }
 
 /**
- * 专辑列表：搜索、筛选与排序、卡片网格、分页。搜索词、筛选、排序与页码都在地址里（可刷新、可前进后退）；页码越界时用替换历史的方式改到末页。
+ * 专辑列表：搜索、筛选与排序、卡片网格、分页。搜索词、筛选、排序与页码都在地址里（可刷新、可前进后退）；页码越界时用替换历史的方式改到末页，
+ * 筛选结果太多、末页未知时改为提示此页没有结果。
  * 翻页与改筛选时旧结果保持可见并标明“正在更新”。isAdmin 只决定空库时的说明，后端仍独立鉴权。
  */
 export function AlbumListView({
@@ -51,13 +53,23 @@ export function AlbumListView({
     heading.focus({ preventScroll: true });
   };
   const pagination = query.data?.pagination;
+  const pageCount = knownPageCount(pagination);
   const outOfRange = useClampedPage({
     page: search.page ?? 1,
-    pageCount: pagination === undefined ? 0 : pageCountOf(pagination.total, pagination.page_size),
-    ready: pagination !== undefined && !query.isPlaceholderData,
+    pageCount: pageCount ?? 0,
+    ready: pageCount !== undefined && !query.isPlaceholderData,
     onOutOfRange: (lastPage) => void navigate({ to: "/albums", search: { ...search, page: lastPage > 1 ? lastPage : undefined }, replace: true }),
   });
   const filtered = isFiltered(search);
+  const pageLink = (target: number, props: PaginationLinkProps) => (
+    <Link
+      activeOptions={{ exact: true }}
+      to="/albums"
+      search={{ q: search.q, attention: search.attention, sort: search.sort, page: target > 1 ? target : undefined }}
+      onClick={showResultsTop}
+      {...props}
+    />
+  );
 
   return (
     <>
@@ -69,7 +81,7 @@ export function AlbumListView({
           pagination === undefined ? undefined : (
             <span className={styles.count}>
               {/* 读屏只在结果到达、数量变化时播报一次；“正在更新”只给看得见的人，不制造多余的播报。 */}
-              <span aria-live="polite">{m.albumTotal(filtered, pagination.total)}</span>
+              <span aria-live="polite">{m.albumTotal(filtered, pagination.total, boundedTotalText(pagination))}</span>
               {query.isPlaceholderData ? <span aria-hidden="true">{m.updating}</span> : null}
             </span>
           )
@@ -110,21 +122,14 @@ export function AlbumListView({
             }
             return (
               <div className={styles.results} aria-busy={query.isPlaceholderData}>
-                <AlbumGrid groups={data.items} search={search} renderPlay={renderAlbumPlay} />
-                <Pagination
-                  label={m.albumPagination}
-                  page={data.pagination.page}
-                  pageCount={pageCountOf(data.pagination.total, data.pagination.page_size)}
-                  renderLink={(target, props) => (
-                    <Link
-                      activeOptions={{ exact: true }}
-                      to="/albums"
-                      search={{ q: search.q, attention: search.attention, sort: search.sort, page: target > 1 ? target : undefined }}
-                      onClick={showResultsTop}
-                      {...props}
-                    />
-                  )}
-                />
+                {data.items.length === 0 && data.pagination.total_relation === "gte" ? (
+                  <p className={styles.pageEmpty}>
+                    {m.pageEmpty} {pageLink(1, { className: "", rel: "prev", children: m.backToFirstPage })}
+                  </p>
+                ) : (
+                  <AlbumGrid groups={data.items} search={search} renderPlay={renderAlbumPlay} />
+                )}
+                <Pagination label={m.albumPagination} {...pageExtent(data.pagination, search.page ?? 1, query.isPlaceholderData)} renderLink={pageLink} />
               </div>
             );
           }}

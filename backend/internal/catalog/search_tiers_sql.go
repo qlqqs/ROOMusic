@@ -18,10 +18,8 @@ func (p searchPlan) rankedStageSQL(rank int, attention bool) string {
 	for previous := 0; previous < rank; previous++ {
 		priorPages = append(priorPages, fmt.Sprintf("SELECT entity_id FROM tier%d_page", previous))
 	}
-	// 合法OFFSET也可能接近bigint上限；top-k额外取一行不能让极大页码变成数据库错误。
-	// 饱和的是整型表示范围，不是业务候选上限；实际页仍使用调用方完整OFFSET。
-	remaining, exclude := `(CASE WHEN $15::bigint>9223372036854775807-$14::bigint
- THEN 9223372036854775807 ELSE $14::bigint+$15::bigint END)`, "TRUE"
+	// 窗口饱和的是整型表示范围，不是业务候选上限；实际页仍使用调用方完整OFFSET。
+	remaining, exclude := pageWindowSQL("$14", "$15"), "TRUE"
 	if rank > 0 {
 		prior := strings.Join(priorPages, " UNION ALL ")
 		remaining += `-(SELECT count(*) FROM (` + prior + `) preceding)`
@@ -30,7 +28,7 @@ func (p searchPlan) rankedStageSQL(rank int, attention bool) string {
 	// 使用常量子计划作为整层开关；不是截断subject候选。低等级无需求时底层节点actual loops=0。
 	query := name + `_probe AS MATERIALIZED (` + rawHitProbeSQL(p.normalizedTierMatch(rank)) + `), ` + name + `_subjects AS MATERIALIZED (
  SELECT v.release_id,v.track_id FROM catalog_search_values v
- WHERE (` + remaining + `)>0 AND (SELECT n FROM ` + name + `_probe)<=4096 AND ` + p.normalizedTierMatch(rank) + ` GROUP BY v.release_id,v.track_id
+ WHERE (` + remaining + `)>0 AND (SELECT n FROM ` + name + `_probe)<=` + rawHitProbeLimitSQL + ` AND ` + p.normalizedTierMatch(rank) + ` GROUP BY v.release_id,v.track_id
  ), ` + name + `_entities AS MATERIALIZED (`
 	if p.kind == "tracks" {
 		query += `SELECT t.id AS entity_id FROM ` + name + `_subjects h JOIN tracks t ON t.id=h.track_id
@@ -69,7 +67,7 @@ func (p searchPlan) rankedStageSQL(rank int, attention bool) string {
 	query += `, ` + name + `_sparse_page AS MATERIALIZED (
  SELECT b.entity_id,` + fmt.Sprint(rank) + ` AS match_rank,COALESCE(tv.search_title,'') AS sort_title
  FROM ` + base + ` b `
-	query += `LEFT JOIN title_values tv ON tv.subject_id=` + titleSubject + ` WHERE (SELECT n FROM ` + name + `_probe) BETWEEN 1 AND 4096 AND (` + remaining + `)>0 AND ` + exclude
+	query += `LEFT JOIN title_values tv ON tv.subject_id=` + titleSubject + ` WHERE (SELECT n FROM ` + name + `_probe) BETWEEN 1 AND ` + rawHitProbeLimitSQL + ` AND (` + remaining + `)>0 AND ` + exclude
 	if attention {
 		condition := `releases.group_id=b.entity_id`
 		if p.kind == "releases" {
@@ -79,7 +77,7 @@ func (p searchPlan) rankedStageSQL(rank int, attention bool) string {
 			releasesql.ReleaseVisiblePredicate + ` AND ` + releasesql.ReleaseAttentionExpression + `>0)`
 	}
 	query += ` ORDER BY COALESCE(tv.search_title,'') COLLATE "C",b.entity_id LIMIT (` + remaining + `))`
-	broadGuard := exclude + ` AND (` + remaining + `)>0 AND (SELECT n FROM ` + name + `_probe)>4096`
+	broadGuard := exclude + ` AND (` + remaining + `)>0 AND (SELECT n FROM ` + name + `_probe)>` + rawHitProbeLimitSQL
 	return query + `, ` + name + `_page AS MATERIALIZED (
  SELECT * FROM ` + name + `_sparse_page UNION ALL SELECT * FROM (` + p.orderedTierSQL(rank, remaining, broadGuard, attention) + `) broad_page)`
 }

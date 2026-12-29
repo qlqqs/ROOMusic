@@ -97,7 +97,14 @@ func TestPostgreSQLSearchDenseAliasesKeepDeepPages(t *testing.T) {
  SELECT md5('search-dense-alias:'||i)::uuid,$1::uuid,i,'Track '||lpad(i::text,4,'0'),'周杰伦',$2::uuid,
  'dense-alias/'||i||'.flac','present',now(),'physical' FROM generate_series(1,1500)i`, release.mediumID, f.rootID)
 	f.track(release, "missing", "missing", nil)
+	// 首曲的作曲命中复制到超过探测阈值；别名来源只按有效署名各算一条，“Jay Chou” 仍走稀疏路径。
+	var dense string
+	if err := f.database.QueryRowContext(ctx, `INSERT INTO track_credits(track_id,role,name,position)
+ SELECT id,'composer','周杰伦',1 FROM tracks WHERE title='Track 0001' RETURNING track_id::text`).Scan(&dense); err != nil {
+		t.Fatal(err)
+	}
 	publishArtistReadFixture(t, f)
+	repeatCreditHits(f, dense, rawHitProbeLimit+1)
 	postgrestest.AnalyzeSchema(t, ctx, f.database)
 	f.database.SetMaxOpenConns(1)
 	for _, query := range []string{"周杰伦", "Jay Chou"} {

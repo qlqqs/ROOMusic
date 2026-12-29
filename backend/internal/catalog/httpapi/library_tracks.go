@@ -43,7 +43,7 @@ func (h *Handlers) listLibraryTracks(w http.ResponseWriter, r *http.Request) {
 	}
 	httpserver.WriteJSON(w, http.StatusOK, map[string]any{
 		"items":      result.Items,
-		"pagination": map[string]any{"page": page, "page_size": size, "total": result.Total},
+		"pagination": result.SearchPagination,
 	})
 }
 

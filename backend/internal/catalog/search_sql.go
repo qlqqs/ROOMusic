@@ -65,10 +65,8 @@ func (p searchPlan) countSQL(bounded bool, attention bool) string {
 	prefix, subject := p.hits, "hits"
 	var candidates string
 	if p.kind == "tracks" {
-		candidates = `SELECT t.id FROM tracks t JOIN media m ON m.id=t.medium_id
-		 WHERE t.source_status='present' AND
-		 (EXISTS (SELECT 1 FROM ` + subject + ` h WHERE h.track_id IS NOT NULL AND h.track_id=t.id)
-		 OR EXISTS (SELECT 1 FROM ` + subject + ` h WHERE h.release_id IS NOT NULL AND h.release_id=m.release_id))`
+		prefix += ", " + matchingTracksCTE(subject)
+		candidates = `SELECT id FROM matching_tracks`
 	} else {
 		// 这里只传播原始命中，不 UNION 去重/物化全部发行。计数从唯一实体基表早停。
 		prefix += `, matching_releases AS NOT MATERIALIZED (

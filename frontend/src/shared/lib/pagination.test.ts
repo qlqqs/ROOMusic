@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { pageCountOf, pageWindow, parsePageParam } from "./pagination";
+import { boundedTotalText, pageCountOf, pageWindow, parsePageParam } from "./pagination";
+
+describe("boundedTotalText", () => {
+  it.each([
+    [{ total: 999, total_relation: "eq" }, "999"],
+    [{ total: 1000, total_relation: "eq" }, "1,000"],
+    [{ total: 1000, total_relation: "gte" }, "1,000+"],
+  ] as const)("%j 写成 %s", (total, text) => {
+    expect(boundedTotalText(total)).toBe(text);
+  });
+});
 
 describe("parsePageParam", () => {
   it("接受 2 及以上的整数，数字与纯数字字符串都可以", () => {

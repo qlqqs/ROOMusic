@@ -112,7 +112,7 @@ export function respondToGroupList(groups: readonly ReleaseGroupSummaryDTO[], qu
     return [release.title, release.artist, release.album_artist ?? ""].some((text) => text.toLowerCase().includes(needle));
   });
   const start = (page - 1) * pageSize;
-  return { status: 200, body: { items: matches.slice(start, start + pageSize), pagination: { page, page_size: pageSize, total: matches.length } } };
+  return { status: 200, body: { items: matches.slice(start, start + pageSize), pagination: { page, page_size: pageSize, total: matches.length, total_relation: "eq", has_more: start + pageSize < matches.length } } };
 }
 
 /** 概览计数：与列表的 total 口径相同（全部、有关注项的组）。 */

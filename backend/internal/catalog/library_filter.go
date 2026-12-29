@@ -53,9 +53,7 @@ func (s *Store) SearchFiltered(ctx context.Context, p SearchParams, where json.R
 		if err != nil {
 			return SearchResult{}, err
 		}
-		result := SearchResult{Query: p.Query, Type: p.Type, CatalogState: state, Pagination: SearchPagination{
-			Page: p.Page, PageSize: p.PageSize, Total: h.total, TotalRelation: "eq", HasMore: int64(p.Page*p.PageSize) < h.total,
-		}}
+		result := SearchResult{Query: p.Query, Type: p.Type, CatalogState: state, Pagination: ExactPagination(p.Page, p.PageSize, h.total)}
 		if p.Type == "albums" {
 			items, err := snapshot.filteredAlbums(ctx, h)
 			if err != nil {

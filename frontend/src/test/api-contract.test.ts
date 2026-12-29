@@ -60,6 +60,7 @@ import {
   decodeReleaseEvidence,
   decodeReleaseGroupDetail,
   decodeReleaseGroupPage,
+  boundedPaginationDecoder,
 } from "../features/catalog/api/decoders";
 import {
   decodeActiveScan,
@@ -209,7 +210,7 @@ const redoPreviewContract: Contract = {
 // 旧 /releases 列表未被界面消费，合同测试复用生产摘要 decoder 验证兼容形状。
 const decodeLegacyReleasePage = d.defineDecoder(d.object({
   items: d.array(releaseSummaryDecoder, { max: 100 }),
-  pagination: d.object({ page: d.integer({ min: 1 }), page_size: d.integer({ min: 1, max: 100 }), total: d.integer({ min: 0 }) }),
+  pagination: boundedPaginationDecoder,
 }));
 
 // 界面采用成功后重新读取详情，响应形状在接口契约测试中验证。

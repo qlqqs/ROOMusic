@@ -595,7 +595,7 @@ export function toolSourcesOf(name: string, output: unknown, input?: unknown): {
   return sources;
 }
 
-/** 结果数量：输出的 pagination.total，没有分页时取 items 的长度；都没有、或工具没有单位时是 null。 */
+/** 结果数量：输出的 pagination.total（`total_relation` 为 gte 时只是下界，写成“1,000+”），没有分页时取 items 的长度；都没有、或工具没有单位时是 null。 */
 export function toolCountOf(name: string, input: unknown, output: unknown): string | null {
   const known = toolLabels[name];
   const unit = typeof known?.unit === "function" ? known.unit(input) : known?.unit;
@@ -604,7 +604,8 @@ export function toolCountOf(name: string, input: unknown, output: unknown): stri
   const total = isRecord(pagination) ? pagination["total"] : undefined;
   const items = output["items"];
   const count = typeof total === "number" ? total : Array.isArray(items) ? items.length : null;
-  return count === null ? null : t().unitCount(unit, count);
+  const atLeast = typeof total === "number" && isRecord(pagination) && pagination["total_relation"] === "gte";
+  return count === null ? null : t().unitCount(unit, count, atLeast);
 }
 
 /** 成功的工具调用右侧的说明：改动类工具的结果（“已收藏”“3 首”），其余是数量；都没有时是 null。 */
