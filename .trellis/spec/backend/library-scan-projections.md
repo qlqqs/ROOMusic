@@ -12,6 +12,11 @@
 | 搜索 | 发行有效标题、艺人、专辑艺人、厂牌、目录编号；曲目有效标题、艺人、作品名、作品编号及六种角色的姓名与位置。艺人投影从证据恢复显示署名时，将该曲目并入批末集合。扫描原文变化但有效值可能被人工或模型遮盖时，结合同代完成标记比较实际可索引原文及排序标题，只发布有差异的 subject。 |
 
 - 沿用曲目须更新最近观察时间。按写入前后的列值及子表实际增删判断变化，依据可空列使用空值安全比较。文件 ID、音频编码和文件修改时间等不进入上述投影。
+- 字段层刷新（`fieldlayers.RefreshReleases`、`RefreshScan`、`RefreshLyrics`）按 `(release_id,track_id,field,layer,source)` 比对新旧行，只删除多余的行、更新取值不同的行、插入缺少的行。没有差异时不写字段层，也就不推进 `catalog` 读取修订号、不标脏本地归组范围，因此依赖这两者的缓存要从自己读到的表取得变化，不能指望“刷新过一次”。写入规则：
+  - 先删除已移入本批的曲目在旧发行上的行，再删除多余的行并更新不显示的行，最后更新显示的行并插入。显示行的唯一索引逐行检查，次序不能合并或颠倒。
+  - 唯一键合成一个数组做连接条件。拆成多列比较时，规划器会只按发行编号归并，同一发行的行两两比较。
+  - 全部新行都以 `ON CONFLICT DO NOTHING` 参与插入，已有的行不重写。可重复读事务的快照过期时，由唯一索引或锁定旧行报出 `40001`，调用方重试。原有行数加插入行数不等于新行数，且不是快照过期时，返回取值行重复错误。
+  - 提醒刷新 `catalog_refresh_attention` 每次照常调用，不看字段层有没有写入。
 - 投影读取新的扫描输入时，必须同步更新变化判定。发行快照在 `ingest/persist_projection.go` 的 `readReleaseInputs`，沿用轨列在 `ingest/persist_track.go` 的 `UPDATE … RETURNING`，观察、编号、署名和标签证据在 `ingest/persist_children.go`。字段侧对应 `catalog_layer_values` 及其使用的 `catalog_release_scan_fields`、`catalog_track_scan_fields`；艺人侧对应 `internal/artistgraph/facts.go` 和 `role_credits.go`；搜索侧对应 `internal/searchindex/batch.go` 的两个取值查询。修改 `catalog_refresh_attention` 的跨成员输入还须核对 `internal/projections/scan.go`。以上 Go 路径均相对于 `backend/internal/catalog/`。
 - 沿用曲目的艺名输入取自艺人观察、标题客串和标签证据。艺人投影按这些输入维护 `tracks.artist`，显示值变化时刷新字段并核对该轨搜索。相同观察与证据再次扫描时，保留已恢复的显示艺名、字段行和有效署名行。
 - 核对角色拆分时，本轮重算的发行以本轮生成的主署名事实为准，其他发行使用已存主署名，MusicBrainz 对应仍可独立提供保护。主署名事实写入后再核对本批可拆角色的程序拆分行。同批首次提供或撤下唯一完整主艺名，都在当批生效。
