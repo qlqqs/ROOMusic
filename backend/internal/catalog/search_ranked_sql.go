@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"context"
 	"strings"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
@@ -27,7 +28,14 @@ func (p searchPlan) normalizedPageCTE(attention bool) string {
  )`
 }
 
-// 全库曲目列表只需有序 ID，搜索接口还要按页补全命中说明。
+// normalizedPageIDs 取一页有序实体 ID，不带命中说明；歌曲页与 search3 共用。
+func (s *Store) normalizedPageIDs(ctx context.Context, plan searchPlan, page BrowsePage) ([]string, error) {
+	query := plan.withArtistAliases(plan.normalizedPageCTE(false) + `
+ SELECT entity_id::text FROM page ORDER BY match_rank,sort_title COLLATE "C",page.entity_id`)
+	return s.artistIDs(ctx, query, append(plan.args, page.Limit, page.Offset)...)
+}
+
+// normalizedPageSQL 在取页之后按页补全命中说明，供搜索接口使用。
 func (p searchPlan) normalizedPageSQL(attention bool) string {
 	query := p.normalizedPageCTE(attention) + `, page_sources AS MATERIALIZED (`
 
