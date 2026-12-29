@@ -6,7 +6,17 @@
 
 所有GET先鉴权与参数校验。`GET /artists`：q≤200字节，initial=A–Z/kana/#，role九项白名单（release_artist、album_artist及下列七种曲目角色），sort=name/album_count，分页1/50、最大100。只列有present参与且未重定向的身份。`role=album_artist`匹配发行级release_artist或album_artist任一；`role=release_artist`仍只匹配本身，DTO同词表。名字按首字母分组、有效名列表键的 C 顺序、ID；专辑数排序不分组。列表键由 catalog_list_sort_key 去标点、折叠变音和大小写、压空白，并把词首英文 The 移到末尾。artist_profiles.list_sort_key 供列表与首字母使用，sort_key 仍供搜索。改名或撤销时刷新两键。首字母采用固定Unicode17 Unihan kMandarin首音表，不扩为拼音搜索。
 
-`ArtistSummary={id,name,initial_group,album_count,track_count,roles,available,image}`，数字为全角色去重可见group/present轨数，role筛选只筛身份。发行级署名的曲目参与取其全部轨。摘要读取先按身份/来源去重，再将发行级展开的present轨与轨级present轨取完整并集，按当前归组计数；九项角色分别做present存在性判断，避免先物化“角色×曲目”再重复去重。不能由去重轨集合丢弃角色，也不缓存可能过期的参与数；详情含missing参与明细仍用原完整参与关系。
+`ArtistSummary={id,name,initial_group,album_count,track_count,roles,available,image}`，数字为全角色去重可见group/present轨数，role筛选只筛身份。发行级署名的曲目参与取其全部轨。`roles` 由九项角色各做一次 present 存在性判断，非空即 `available=true`，与图片一样始终现读，不能由去重轨集合反推。两项计数的来源按入口分：
+
+| 入口 | 计数来源 |
+| --- | --- |
+| `GET /artists`、`list_artists`、专辑艺人索引、建议框与搜索页艺人栏、`search3` 艺人栏 | [艺人缓存](./subsonic-endpoints-contracts.md#411-浏览缓存)（`artists_library.go`）；缓存里没有的艺人在同一条摘要语句里现算 |
+| `GET /artists/{id}`、`getArtist` | 与各角色计数或专辑列表出自同一份参与明细，写入后立即反映 |
+| `LoadArtistSummaries`（收藏、评分列表和治理候选在自己的事务里读取） | `artistCountsCTE` 现算 |
+
+`artistCountsCTE` 是计数口径的唯一定义，缓存用它对全部艺人算一次。它先按身份与来源去重，再按（艺人、发行）合并：发行级参与包含该发行的全部 present 轨，与曲目级计数取较大值就是并集，不物化全部（艺人、曲目）对。
+
+列表的成员、次序、总数和角色、首字母筛选都取自艺人缓存，不在请求里判断全部艺人的可见性。重定向（`artist_overrides`）和 `q` 在请求快照里现查：`q` 按规范键字面包含匹配 `artist_search_names`，有效主名与别名都在其中，走三字或短片段索引。写入期间列表最多滞后一个重建周期，此时已没有 present 参与的艺人从页内略去。
 
 - `GET /artists/{id}`：artist/revision/name_source/names/names_pagination/role_counts/redirect_artist_id；首批20名字；旧重定向ID仍200，保留安全摘要，子路由解析canonical；空身份available=false而不是404。
 - `/names` 分页返回 `{id,key_id,name,is_display_name,origin}`。署名行的 `key_id` 是拆分所用的名字键。手动别名行的 `origin="manual"`、`key_id=null`，`id` 是删除接口所用的别名 ID。详情的首批 `names` 采用同一结构。与有效主名文字相等的行标记 `is_display_name=true`。

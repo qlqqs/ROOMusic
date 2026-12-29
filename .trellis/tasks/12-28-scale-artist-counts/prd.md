@@ -17,7 +17,7 @@
 
 ### R1 全部艺人的计数与可见性按修订号在后台算一份
 
-- 用 browse-cache 的 `revisionCache`（等待规则以 `subsonic-endpoints-contracts.md` §4.1.1 为准）缓存：每个艺人的专辑数、曲目数、是否可见，以及默认排序、按专辑数排序两种顺序（存下标或紧凑 ID，不存字符串切片）。一次构建用一条或少数几条整库聚合语句，算法与 `artistCountsCTE`、`selectedArtistsCTE` 的口径逐项相同。
+- 用 `platform/revisioncache` 的 `Cache[T]`（浏览缓存与待认领集合都用它，等待规则以 `subsonic-endpoints-contracts.md` §4.1.1 为准）缓存：每个艺人的专辑数、曲目数、是否可见，以及默认排序、按专辑数排序两种顺序（存下标或紧凑 ID，不存字符串切片）。一次构建用一条或少数几条整库聚合语句，算法与 `artistCountsCTE`、`selectedArtistsCTE` 的口径逐项相同。
 - 缓存键只用重计算所读表所属的域（`catalog`）。读 `indexes` 域的轻量条件（例如 `artist_overrides` 的重定向）不进这份缓存，在请求时判断或放进按 `indexes` 修订号的小缓存，免得成员收藏、评分、操作记录让整份计数重建。实现时核对两条 CTE 实际读到的表，结论写进报告。
 - 15 万艺人时缓存约 10 MB 以内，报告里给出估算。
 

@@ -58,7 +58,7 @@ type Store struct {
 // NewStore 返回读取 database 的 Store。
 func NewStore(database Queryer) *Store {
 	return &Store{database: database, browse: &browseCaches{lifecycle: context.Background(),
-		library: newBrowseCache[*browseLibrary]("library"), artists: newBrowseCache[[]BrowseArtist]("artists"),
+		library: newBrowseCache[*browseLibrary]("library"), artists: newBrowseCache[[]BrowseArtist]("artists"), artistLibrary: newBrowseCache[*artistLibrary]("artist_library"),
 		stats: newBrowseCache[CatalogStats]("stats"), presentTracks: newBrowseCache[int64]("present_tracks")}}
 }
 

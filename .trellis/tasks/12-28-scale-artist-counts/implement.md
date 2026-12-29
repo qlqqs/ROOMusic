@@ -2,7 +2,7 @@
 
 ## 前置
 
-- 基线：集成分支 `qlqqs/scale-200k`，在 browse-cache 合入之后开工作目录（复用 `browse_cache.go`，并改 `browse_search.go`）。分支 `qlqqs/scale-200k-artist-counts`。无迁移。
+- 基线：集成分支 `qlqqs/scale-200k`，在 browse-cache 合入之后开工作目录（复用 `platform/revisioncache`，并改 `browse_search.go`）。分支 `qlqqs/scale-200k-artist-counts`。无迁移。
 
 ## 次序（实现代理）
 

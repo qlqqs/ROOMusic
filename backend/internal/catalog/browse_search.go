@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/releasesql"
@@ -19,7 +20,20 @@ type BrowseSearchResult struct {
 
 // BrowseSearch 的三栏各自按绝对偏移分页，不查询总数；同步空查询也覆盖没有搜索投影的曲库。
 func (s *Store) BrowseSearch(ctx context.Context, p BrowseSearchParams) (BrowseSearchResult, error) {
+	var artists *artistLibrary
 	var albumIDs, songIDs []string
+	if p.Artists.Limit > 0 {
+		var err error
+		if p.Query != "" {
+			artists, err = s.artistCounts(ctx)
+		} else {
+			artists, _, err = s.artistLibrary(ctx)
+		}
+		// 艺人整理期间不返回艺人栏，专辑和歌曲照常。
+		if err != nil && !errors.Is(err, ErrArtistCatalogPreparing) {
+			return BrowseSearchResult{}, err
+		}
+	}
 	if p.Query == "" {
 		var err error
 		if p.Albums.Limit > 0 {
@@ -36,12 +50,12 @@ func (s *Store) BrowseSearch(ctx context.Context, p BrowseSearchParams) (BrowseS
 	return searchSnapshot(ctx, s, func(snapshot *Store, state CatalogState, generation int64) (BrowseSearchResult, error) {
 		var r BrowseSearchResult
 		var err error
-		if p.Artists.Limit > 0 && state.ArtistsState == "ready" {
+		if artists != nil && state.ArtistsState == "ready" {
 			if p.Query == "" {
-				r.Artists, err = snapshot.browseArtistPage(ctx, "", &p.Artists)
+				r.Artists, err = snapshot.browseArtistPage(ctx, artists, "", p.Artists)
 			} else {
 				var hits []SearchArtistItem
-				hits, _, err = snapshot.searchArtistsOffset(ctx, p.Query, 1, p.Artists.Limit, p.Artists.Offset, false)
+				hits, _, err = snapshot.searchArtistsOffset(ctx, artists, p.Query, 1, p.Artists.Limit, p.Artists.Offset, false)
 				if err == nil {
 					summaries := make([]ArtistSummary, len(hits))
 					for i, h := range hits {

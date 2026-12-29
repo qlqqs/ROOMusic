@@ -83,6 +83,13 @@ func (s *Store) Search(ctx context.Context, params SearchParams) (SearchResult, 
 	if params.Type != "albums" && params.Type != "tracks" && params.Type != "artists" {
 		return SearchResult{}, ErrUnsupportedSearchType
 	}
+	var artists *artistLibrary
+	if params.Type == "artists" {
+		var err error
+		if artists, err = s.artistCounts(ctx); err != nil {
+			return SearchResult{}, err
+		}
+	}
 	return searchSnapshot(ctx, s, func(snapshot *Store, state CatalogState, generation int64) (SearchResult, error) {
 		result := SearchResult{Query: params.Query, Type: params.Type, CatalogState: state, Items: emptySearchItems(params.Type),
 			Pagination: ExactPagination(params.Page, params.PageSize, 0)}
@@ -93,7 +100,7 @@ func (s *Store) Search(ctx context.Context, params SearchParams) (SearchResult, 
 			if state.ArtistsState != "ready" {
 				return SearchResult{}, ErrArtistCatalogPreparing
 			}
-			items, pagination, err := snapshot.searchArtists(ctx, params.Query, params.Page, params.PageSize, true)
+			items, pagination, err := snapshot.searchArtists(ctx, artists, params.Query, params.Page, params.PageSize, true)
 			result.Items = items
 			result.Pagination = pagination
 			return result, err
@@ -131,6 +138,10 @@ func boundedSearchTotal(total int64) (int64, string) {
 
 // SearchSuggestions 每栏仅取 limit+1，不执行实体总数探测；两栏共享状态与目录快照。
 func (s *Store) SearchSuggestions(ctx context.Context, query string, limit int) (SearchSuggestions, error) {
+	artists, err := s.artistCounts(ctx)
+	if err != nil {
+		return SearchSuggestions{}, err
+	}
 	return searchSnapshot(ctx, s, func(snapshot *Store, state CatalogState, generation int64) (SearchSuggestions, error) {
 		result := SearchSuggestions{Query: query, CatalogState: state, AvailableTypes: []string{"albums", "tracks"},
 			Artists: SearchSuggestionSection[SearchArtistItem]{Items: []SearchArtistItem{}},
@@ -141,7 +152,7 @@ func (s *Store) SearchSuggestions(ctx context.Context, query string, limit int) 
 		}
 		for _, kind := range result.AvailableTypes {
 			if kind == "artists" {
-				items, pagination, err := snapshot.searchArtists(ctx, query, 1, limit, false)
+				items, pagination, err := snapshot.searchArtists(ctx, artists, query, 1, limit, false)
 				if err != nil {
 					return SearchSuggestions{}, err
 				}

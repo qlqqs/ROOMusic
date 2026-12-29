@@ -6,8 +6,6 @@ import (
 	"fmt"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/internal/artistgraph"
-	"github.com/qlqq/roomusic/backend/internal/catalog/internal/searchindex"
-	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
 func artistSnapshot[T any](ctx context.Context, s *Store, read func(*Store) (T, error)) (T, error) {
@@ -76,7 +74,7 @@ func (s *Store) LoadArtist(ctx context.Context, id string) (ArtistDetail, error)
 			return ArtistDetail{}, err
 		}
 		// 旧身份详情保留自身摘要，只有子路由自动解析到合并后的身份。
-		summaries, err := snapshot.loadArtistSummaries(ctx, []string{id})
+		summaries, err := snapshot.loadArtistSummaries(ctx, []string{id}, nil)
 		if err != nil {
 			return ArtistDetail{}, err
 		}
@@ -100,18 +98,26 @@ func (s *Store) LoadArtist(ctx context.Context, id string) (ArtistDetail, error)
 		}
 		result.Names = names.Items
 		result.NamesPagination = names.Pagination
+		// 角色为空的一行是全部角色去重后的合计，专辑数与曲目数和各角色计数出自同一份参与明细。
 		rows, err := snapshot.database.QueryContext(ctx, `WITH `+artistParticipationCTE+`
- SELECT role,count(DISTINCT track_id),count(DISTINCT track_id) FILTER (WHERE present)
- FROM artist_participation GROUP BY role ORDER BY `+artistRoleOrder, []string{id})
+ SELECT role,count(DISTINCT track_id),count(DISTINCT track_id) FILTER (WHERE present),count(DISTINCT group_id) FILTER (WHERE present)
+ FROM artist_participation GROUP BY GROUPING SETS ((role),()) ORDER BY `+artistRoleOrder, []string{id})
 		if err != nil {
 			return result, err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var count ArtistRoleCount
-			if err := rows.Scan(&count.Role, &count.Total, &count.Present); err != nil {
+			var role sql.NullString
+			var albums int64
+			if err := rows.Scan(&role, &count.Total, &count.Present, &albums); err != nil {
 				return result, err
 			}
+			if !role.Valid {
+				result.Artist.AlbumCount, result.Artist.TrackCount = albums, count.Present
+				continue
+			}
+			count.Role = role.String
 			result.RoleCounts = append(result.RoleCounts, count)
 		}
 		return result, rows.Err()
@@ -123,59 +129,21 @@ const artistVisiblePredicate = `EXISTS (
  EXISTS (SELECT 1 FROM tracks t WHERE t.id=e.track_id AND t.source_status='present') OR
  EXISTS (SELECT 1 FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=e.release_id AND t.source_status='present')))`
 
-func selectedArtistsCTE() string {
-	return `WITH selected AS (
- SELECT a.id,p.list_sort_key AS sort_key,p.initial_group FROM artists a JOIN artist_profiles p ON p.artist_id=a.id
- LEFT JOIN artist_overrides o ON o.artist_id=a.id WHERE o.redirect_artist_id IS NULL AND ` + artistVisiblePredicate + `
- AND ($1='' OR p.sort_key LIKE '%'||$1||'%' ESCAPE '~' OR EXISTS (SELECT 1 FROM artist_search_names n WHERE n.artist_id=a.id AND n.normalized_value LIKE '%'||$1||'%' ESCAPE '~'))
- AND ($2='' OR p.initial_group=$2) AND ($3='' OR EXISTS (SELECT 1 FROM artist_effective_credits e WHERE e.artist_id=a.id AND (e.role=$3 OR ($3='album_artist' AND e.role='release_artist' AND e.release_id IS NOT NULL)) AND (
- EXISTS(SELECT 1 FROM tracks t WHERE t.id=e.track_id AND t.source_status='present') OR EXISTS(SELECT 1 FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=e.release_id AND t.source_status='present')))))`
-}
-
-func (s *Store) artistListCount(ctx context.Context, query, initial, role string) (int64, error) {
-	if err := textnorm.LoadEmbedded(); err != nil {
-		return 0, err
-	}
-	args := []any{searchindex.EscapeLike(textnorm.SearchText(query)), initial, role}
-	var count int64
-	err := s.database.QueryRowContext(ctx, selectedArtistsCTE()+` SELECT count(*) FROM selected`, args...).Scan(&count)
-	return count, err
-}
-
+// ListArtists 的成员、次序和总数取自艺人缓存，写入期间可能落后。可能等待后台重建，调用方不能占着数据库连接。
 func (s *Store) ListArtists(ctx context.Context, params ArtistListParams) (ArtistPage[ArtistSummary], error) {
+	library, _, err := s.artistLibrary(ctx)
+	if err != nil {
+		return ArtistPage[ArtistSummary]{}, err
+	}
 	return artistSnapshot(ctx, s, func(snapshot *Store) (ArtistPage[ArtistSummary], error) {
 		result := ArtistPage[ArtistSummary]{Items: []ArtistSummary{}, Pagination: ArtistPagination{Page: params.Page, PageSize: params.PageSize}}
-		prefix := selectedArtistsCTE()
-		total, err := snapshot.artistListCount(ctx, params.Query, params.Initial, params.Role)
+		ids, total, err := snapshot.artistPage(ctx, library, params, BrowsePage{Limit: params.PageSize, Offset: (params.Page - 1) * params.PageSize})
 		if err != nil {
 			return result, err
 		}
 		result.Pagination.Total = total
-		key := textnorm.SearchText(params.Query)
-		args := []any{searchindex.EscapeLike(key), params.Initial, params.Role}
-		order := `CASE WHEN initial_group='kana' THEN 'ZZ' WHEN initial_group='#' THEN 'ZZZ' ELSE initial_group END COLLATE "C",sort_key COLLATE "C",id`
-		from := " FROM selected"
-		if params.Sort == "album_count" {
-			prefix += ", " + artistCountsCTE("SELECT id FROM selected")
-			from += " LEFT JOIN counts c ON c.artist_id=selected.id"
-			order = `COALESCE(c.albums,0) DESC,sort_key COLLATE "C",id`
-		}
-		ids, err := snapshot.artistIDs(ctx, prefix+` SELECT id::text`+from+` ORDER BY `+order+` LIMIT $4 OFFSET $5`, append(args, params.PageSize, (params.Page-1)*params.PageSize)...)
-		if err != nil {
-			return result, err
-		}
-		summaries, err := snapshot.loadArtistSummaries(ctx, ids)
-		if err != nil {
-			return result, err
-		}
-		for _, id := range ids {
-			item, ok := summaries[id]
-			if !ok {
-				return result, fmt.Errorf("%w: missing artist summary", ErrQuery)
-			}
-			result.Items = append(result.Items, item)
-		}
-		return result, nil
+		result.Items, err = snapshot.presentArtists(ctx, ids, library)
+		return result, err
 	})
 }
 

@@ -7,11 +7,12 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/textnorm"
 )
 
-func (s *Store) searchArtists(ctx context.Context, query string, page, size int, count bool) ([]SearchArtistItem, SearchPagination, error) {
-	return s.searchArtistsOffset(ctx, query, page, size, (page-1)*size, count)
+func (s *Store) searchArtists(ctx context.Context, library *artistLibrary, query string, page, size int, count bool) ([]SearchArtistItem, SearchPagination, error) {
+	return s.searchArtistsOffset(ctx, library, query, page, size, (page-1)*size, count)
 }
 
-func (s *Store) searchArtistsOffset(ctx context.Context, query string, page, size, offset int, count bool) ([]SearchArtistItem, SearchPagination, error) {
+// searchArtistsOffset 的匹配与可见性在本快照里判断，library 只提供计数。
+func (s *Store) searchArtistsOffset(ctx context.Context, library *artistLibrary, query string, page, size, offset int, count bool) ([]SearchArtistItem, SearchPagination, error) {
 	items := []SearchArtistItem{}
 	pagination := SearchPagination{Page: page, PageSize: size, TotalRelation: "eq"}
 	if err := textnorm.LoadEmbedded(); err != nil {
@@ -86,7 +87,7 @@ func (s *Store) searchArtistsOffset(ctx context.Context, query string, page, siz
 	if err != nil {
 		return nil, pagination, err
 	}
-	summaries, err := s.loadArtistSummaries(ctx, ids)
+	summaries, err := s.countedArtistSummaries(ctx, ids, library)
 	if err != nil {
 		return nil, pagination, err
 	}

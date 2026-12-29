@@ -300,7 +300,11 @@ func TestPostgreSQLBrowseCacheMatchesLegacyQueries(t *testing.T) {
 	})
 
 	t.Run("专辑艺人索引", func(t *testing.T) {
-		want, err := s.browseArtistPage(ctx, "album_artist", nil)
+		library, catalog, err := s.artistLibrary(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, _, err := s.buildArtistIndex(ctx, library, catalog)
 		if err != nil {
 			t.Fatal(err)
 		}
