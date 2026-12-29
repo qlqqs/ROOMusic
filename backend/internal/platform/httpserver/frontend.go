@@ -116,7 +116,7 @@ func serveFrontend(webAssets fs.FS, indexHTML []byte) http.Handler {
 		}
 		if asset, ok := compressed[requestedPath]; ok {
 			varyByEncoding(responseWriter.Header())
-			if request.Header.Get("Range") == "" && acceptsGzip(request) {
+			if request.Header.Get("Range") == "" && AcceptsGzip(request) {
 				asset.serve(responseWriter, request)
 				return
 			}

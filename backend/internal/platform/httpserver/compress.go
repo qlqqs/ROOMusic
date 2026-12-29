@@ -77,7 +77,7 @@ func Compress(next http.Handler) http.Handler {
 		}
 		compressed := &compressWriter{
 			ResponseWriter: w,
-			allowed:        r.Method != http.MethodHead && r.Header.Get("Range") == "" && acceptsGzip(r),
+			allowed:        r.Method != http.MethodHead && r.Header.Get("Range") == "" && AcceptsGzip(r),
 		}
 		next.ServeHTTP(compressed, r)
 		// 处理函数 panic 时不收尾：补上 gzip 结尾会让客户端把中断的响应当成完整内容。
@@ -229,8 +229,8 @@ func compressibleType(contentType string) bool {
 	return compressibleTypes[strings.ToLower(strings.TrimSpace(mediaType))]
 }
 
-// acceptsGzip 报告 Accept-Encoding 是否列出 gzip 且 q 不为 0。
-func acceptsGzip(r *http.Request) bool {
+// AcceptsGzip 报告 Accept-Encoding 是否列出 gzip 且 q 不为 0。自己压缩响应的处理函数也用它判断。
+func AcceptsGzip(r *http.Request) bool {
 	for _, value := range r.Header.Values("Accept-Encoding") {
 		for item := range strings.SplitSeq(value, ",") {
 			coding, parameters, _ := strings.Cut(item, ";")

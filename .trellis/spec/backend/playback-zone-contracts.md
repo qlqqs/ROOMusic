@@ -196,7 +196,7 @@ next_stream 未预载                         → 在备用播放器预载（不
 
 - `file` 只认 `index.m3u8`、`init.mp4`、`<十进制片号>.m4s`，列表用相对地址。取用条件同长流但**可重复取**；片号未产出、已删除或文件名不认识得 `404 not_found`。
 - 增长型 EVENT 列表（`VERSION:7`、`TARGETDURATION:4`、`START:TIME-OFFSET=0,PRECISE=YES`），条目只增不删，流自然结束（放完或格式边界）时写 `ENDLIST`；
-  `stream_seconds` 即列表时间线上的位置。不足 3 片且未结束时列表请求最多等 10 秒；带 `Accept-Encoding: gzip` 时列表 gzip。
+  `stream_seconds` 即列表时间线上的位置。不足 3 片且未结束时列表请求最多等 10 秒；`Accept-Encoding` 列出 `gzip` 且 q 不为 0 时列表 gzip，与[全站压缩](./core0-runtime-contracts.md#响应压缩)同一判断。
 - 初始化段与分片 `audio/mp4`，带长度、支持 Range。片长约 4 秒；结束时刻早于“播放头 − 30 秒”的分片被删除；会话关闭后之后的请求 410。
 - 分片里无损是 `alac`，有损是 AAC-LC 256 kbps（`aac`）。格式边界仍用接续流（新的播放列表）。
 

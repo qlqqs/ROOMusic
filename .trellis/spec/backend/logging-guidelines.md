@@ -168,9 +168,12 @@ Subagent 响应当作执行已提交的证据。批准引用、执行状态和�
 ## 管家诊断日志环与配置事件（C9）
 
 `cmd/roomusic/main.go` 用 `diagnostics.NewHandler` 包装原 JSON Handler，并通过
-`app.WithDiagnostics` 将同一个进程内环交给管理员诊断工具和诊断导出接口。容量固定 1000，重启清空；
+`app.WithDiagnostics` 将同一个进程内环交给管理员诊断工具和诊断导出接口。日志环分主环与警告环，容量各 1000，重启清空；
 原 Handler 先输出，环使用 TryLock，竞争时丢弃本次环记录，不等待、不建立队列。
 旁路脱敏或入环出错不得改变原 Handler 的输出、返回值和业务行为。
+
+主环收全部级别，警告环另存一份 WARN 及以上的记录：每个请求都有一条 Info 访问日志，客户端整库同步时几秒就能把主环换一遍。
+`Recent` 的 `MinLevel` 为 WARN 或以上，或 `Level` 是 `WARN`、`ERROR` 时读警告环，否则读主环，其余筛选条件相同。
 
 日志环保存 `{time,level,fields,detail?}`。`fields` 是白名单字段，`detail` 是仅供管理员管家读取的凭据脱敏原文。
 

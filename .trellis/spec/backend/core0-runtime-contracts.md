@@ -126,7 +126,7 @@ M1a 没有改变后端 API、数据库或运行边界，后端只新增了生成
 - 白名单类型的响应不论是否压缩都带 `Vary: Accept-Encoding`。压缩时去掉 `Content-Length` 与 `Accept-Ranges`，强 `ETag` 改为 `W/"…"`；`IfNoneMatchHits` 本来就是弱比较。
 - `Flush` 先刷 gzip 再刷下层，客户端能立即解出已写部分。处理函数 panic 时不写 gzip 结尾，客户端按中断处理。
 - `compress.go` 的 `uncompressedRoutes` 登记永不压缩的路由：播放事件流、管家对话的流式接口、播放区与 Sonos、UPnP 的流、`/rest/` 的 `stream`、`download`、`getCoverArt`、封面、备份下载。
-  它们的类型本来就不在白名单里，这一层防止以后改了类型。新增事件流、音频、图片或文件下载路由时一并登记。HLS 列表由处理函数自己 gzip。
+  它们的类型本来就不在白名单里，这一层防止以后改了类型。新增事件流、音频、图片或文件下载路由时一并登记。HLS 列表由处理函数自己 gzip，是否压缩同样用 `httpserver.AcceptsGzip` 判断。
 - `assets/` 下白名单类型且不小于 1 KiB 的文件在 `Frontend()` 启动时用最高级别压好放进内存，接受 gzip 且不带 `Range` 的请求直接得到压缩内容，带准确的 `Content-Length`。
   入口页不预压缩，与其他文本响应一样由 `Compress` 处理。
 

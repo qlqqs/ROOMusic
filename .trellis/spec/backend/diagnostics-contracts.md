@@ -12,7 +12,7 @@
 | `status` | 管家 `get_system_status` 使用的 `SystemStatus`。含构建信息、启动时刻、运行秒数、数据库连通性、主池与只读池状态、迁移版本、曲库统计和分类错误列表 |
 | `disks` | 管家 `get_disk_usage` 的 `items` 数组。每项含用途、目录末级名称、总字节数、可用字节数，末级名称命中凭据规则时替换成 `[redacted]`，音乐根另有 `root_id`。单项探测失败时保留该项，两项容量为 null，`error_code` 为 `disk_unavailable` |
 | `features` | 功能设置摘要，字段见下表 |
-| `problem_logs` | 遍历整个日志环，按时间从新到旧取最多 100 条 WARN 及以上日志 |
+| `problem_logs` | 从只收 WARN 及以上的[警告环](./logging-guidelines.md#管家诊断日志环与配置事件c9)按时间从新到旧取最多 100 条，不受访问日志数量影响 |
 | `logs` | 最近 100 条各级别日志。两份日志列表每条均含 `time`、`level`、`fields`，无匹配项时返回 `[]` |
 
 | `features` 子项 | 字段 |
