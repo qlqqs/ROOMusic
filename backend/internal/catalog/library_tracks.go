@@ -210,9 +210,7 @@ func orderedTracksSQL(sort, filter, window string) string {
 
 func (s *Store) libraryRankedTrackIDs(ctx context.Context, plan searchPlan, page BrowsePage) ([]string, error) {
 	if plan.mode == "normalized" {
-		query := plan.withArtistAliases(plan.normalizedPageCTE(false) + `
- SELECT entity_id::text FROM page ORDER BY match_rank,sort_title COLLATE "C",page.entity_id`)
-		return s.artistIDs(ctx, query, append(plan.args, page.Limit, page.Offset)...)
+		return s.normalizedPageIDs(ctx, plan, page)
 	}
 	// 旧搜索的曲目页按标题排序。歌曲页保留同一匹配关系，按曲目的最佳命中等级排在标题之前。
 	return s.pagedTrackIDs(ctx, page, "WITH "+plan.hits+", "+plan.entityHitsSQL()+`, ranked AS (

@@ -421,6 +421,7 @@ func (f *searchParityFixture) requireRaisedLimitParity(t *testing.T) {
 type planNode struct {
 	Type     string     `json:"Node Type"`
 	Relation string     `json:"Relation Name"`
+	Index    string     `json:"Index Name"`
 	CTE      string     `json:"CTE Name"`
 	Parent   string     `json:"Parent Relationship"`
 	Subplan  string     `json:"Subplan Name"`

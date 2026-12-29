@@ -95,6 +95,7 @@ func (s *Store) BrowseSearch(ctx context.Context, p BrowseSearchParams) (BrowseS
 	})
 }
 
+// browseSearchIDs 取专辑栏或歌曲栏的一页 ID，只认各组当前可见代表版本本身的命中，等级相同时按标题与 ID 排。
 func (s *Store) browseSearchIDs(ctx context.Context, query, kind string, page BrowsePage, state CatalogState, generation int64) ([]string, error) {
 	plan := newSearchPlan(query, kind, state.SearchMode, generation)
 	if plan.empty {
@@ -105,7 +106,12 @@ func (s *Store) browseSearchIDs(ctx context.Context, query, kind string, page Br
 	if err != nil {
 		return nil, err
 	}
-	// 同一首曲目可以同时命中名字、别名和署名。先取各来源的最佳等级，再按命中组选择可见的默认版本。
+	if plan.mode == "normalized" {
+		plan.representativeOnly = true
+		return s.normalizedPageIDs(ctx, plan, page)
+	}
+	// 搜索投影重建期间才走到这里，匹配本来就要扫描全表。
+	// 同一首曲目可以同时命中名字和艺人。先取各来源的最佳等级，再按命中组选择可见的默认版本。
 	querySQL := "WITH " + plan.hits + `, subjects AS MATERIALIZED (
  SELECT release_id,track_id,min(match_rank) AS match_rank FROM hits GROUP BY release_id,track_id
  ), matches AS MATERIALIZED (
@@ -138,7 +144,7 @@ func (s *Store) browseSearchIDs(ctx context.Context, query, kind string, page Br
  ORDER BY s.match_rank,lower(t.title) COLLATE "C",s.track_id`
 	}
 	querySQL += pageSQL + fmt.Sprintf(" LIMIT $%d OFFSET $%d", len(plan.args)+1, len(plan.args)+2)
-	return s.artistIDs(ctx, plan.withArtistAliases(querySQL), append(plan.args, page.Limit, page.Offset)...)
+	return s.artistIDs(ctx, querySQL, append(plan.args, page.Limit, page.Offset)...)
 }
 
 // syncSongIDs 从缓存的同步顺序里取一页。同一代次内各页前后一致，换代后接着翻的页可能与之前的重叠或遗漏，由客户端下次同步补齐。

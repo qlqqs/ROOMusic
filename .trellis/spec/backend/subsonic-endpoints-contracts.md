@@ -35,7 +35,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 | `getAlbum` | `BrowseAlbumTracks` | 默认版本的全部碟，按（碟、序号）排序；只有碟有标题时给 `discTitles` |
 | `getSong` | `LoadBrowseTracks` | 缺失曲目 → 70 |
 | `getAlbumList2` | 见下表 | `size` 默认 10、上限 500；`offset` 只计可用专辑 |
-| `search3` | `BrowseSearch` | `query` 必填，`""` 与空串都表示全部；三栏各自 `*Count`（默认 20、上限 500）和 `*Offset`。沿用网页端搜索的规范化、别名与 legacy 匹配。艺人投影未就绪时艺人栏为空，不报错。空查询的专辑栏与歌曲栏按偏移切浏览缓存里的顺序，不在数据库里翻页 |
+| `search3` | `BrowseSearch` | `query` 必填，`""` 与空串都表示全部；三栏各自 `*Count`（默认 20、上限 500）和 `*Offset`。沿用网页端搜索的规范化、别名与 legacy 匹配。带词时专辑栏与歌曲栏只认各组当前可见代表版本本身的命中，其他版本的命中不算；与网页搜索一样逐层取页，只算到 `offset+count`，同一等级内按规范化标题、ID 排，见[搜索合同](./search-contracts.md#已实装的查询策略内部细节)。投影重建期间（legacy）整体排序，同级按 `lower(标题)`。艺人投影未就绪时艺人栏为空，不报错。空查询的专辑栏与歌曲栏按偏移切浏览缓存里的顺序，不在数据库里翻页 |
 | `getRandomSongs` | `RandomTracks` | `size`、`genre`、`fromYear`、`toYear`；只取在场曲目 |
 | `getSimilarSongs` | `similar.Service.Query`、`LoadBrowseTracks` | 起点为歌曲、专辑组或艺人 UUID。 `count` 默认 50、上限 500，歌曲起点从结果排除。响应 `similarSongs.song` |
 | `getSimilarSongs2` | 同上 | 起点为艺人 UUID，数量同上，响应 `similarSongs2.song`。两个接口在起点待分析、分析不可用或找不到起点时均返回空歌曲列表，待分析时提升起点曲目优先级。见[声音相似曲目合同](./sonic-similarity-contracts.md) |

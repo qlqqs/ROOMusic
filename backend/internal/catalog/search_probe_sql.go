@@ -40,6 +40,12 @@ func (p searchPlan) normalizedEntityMatchSQL(entity, release, predicate string) 
 	if p.kind == "tracks" {
 		return `(` + subjectMatchSQL("track_id="+entity, predicate) + ` OR ` + subjectMatchSQL("release_id="+release, predicate) + `)`
 	}
+	if p.representativeOnly {
+		// release 已是当前可见代表，只查它本身。OFFSET 0 保留逐个判断，避免规划器先算出全部曲目的命中再做哈希。
+		return `(` + subjectMatchSQL("release_id="+release, predicate) + `
+ OR EXISTS (SELECT 1 FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=` + release + ` AND t.source_status='present'
+  AND ` + subjectMatchSQL("track_id=t.id", predicate) + ` OFFSET 0))`
+	}
 	link := "r.group_id=" + entity
 	if p.kind == "releases" {
 		link = "r.id=" + entity
@@ -59,6 +65,13 @@ const searchReleaseVisiblePredicate = `EXISTS (
  WHERE visible_media.release_id=releases.id AND visible_tracks.source_status='present' OFFSET 0
 )`
 
+// candidateIsRepresentativeSQL 判断发行 candidate 是否为本组当前可见的代表版本。
+const candidateIsRepresentativeSQL = `candidate.id=(
+  SELECT releases.id FROM ` + releasesql.ReleaseSource + `
+  WHERE releases.group_id=candidate.group_id AND ` + searchReleaseVisiblePredicate + `
+  ORDER BY ` + releasesql.ReleaseGroupMemberOrder + ` LIMIT 1
+ )`
+
 // orderedEntitiesSQL 的前缀键只支持增量排序，后面仍比较完整标题，超过128 scalar不会被截词或误排。
 func (p searchPlan) orderedEntitiesSQL() string {
 	if p.kind == "tracks" {
@@ -74,16 +87,16 @@ func (p searchPlan) orderedEntitiesSQL() string {
 	}
 	// 先沿发行标题索引有序探测，只保留各组当前代表；不用为热门词先聚合全库在场曲目。
 	// 同标题最后仍按group ID排序，不能沿用发行ID；OFFSET 0保留有序候选流，LIMIT在完整匹配之后。
-	return `SELECT placement.group_id AS entity_id,s.search_title AS sort_title,s.sort_prefix FROM (
+	representative := ""
+	if p.representativeOnly {
+		representative = ",s.subject_id AS release_id"
+	}
+	return `SELECT placement.group_id AS entity_id,s.search_title AS sort_title,s.sort_prefix` + representative + ` FROM (
  SELECT subject_id,search_title,left(search_title,128) COLLATE "C" AS sort_prefix
  FROM catalog_projection_subject_state WHERE subject_kind='release' AND search_applied_generation=$7
  ORDER BY sort_prefix,search_title COLLATE "C",subject_id OFFSET 0
  ) s JOIN LATERAL (
- SELECT candidate.group_id FROM releases candidate WHERE candidate.id=s.subject_id AND candidate.id=(
-  SELECT releases.id FROM ` + releasesql.ReleaseSource + `
-  WHERE releases.group_id=candidate.group_id AND ` + searchReleaseVisiblePredicate + `
-  ORDER BY ` + releasesql.ReleaseGroupMemberOrder + ` LIMIT 1
- ) OFFSET 0
+ SELECT candidate.group_id FROM releases candidate WHERE candidate.id=s.subject_id AND ` + candidateIsRepresentativeSQL + ` OFFSET 0
  ) placement ON TRUE
  ORDER BY s.sort_prefix,s.search_title COLLATE "C",placement.group_id OFFSET 0`
 }
@@ -100,12 +113,18 @@ func (p searchPlan) orderedTierSQL(rank int, remaining, exclude string, attentio
 	release := ""
 	if p.kind == "tracks" {
 		release = "placement.release_id"
+	} else if p.representativeOnly {
+		release = "b.release_id"
 	}
 	predicate := p.matchPredicate + fmt.Sprintf(" AND (%s)=%d", normalizedSearchRank, rank)
 	query := `SELECT b.entity_id,` + fmt.Sprint(rank) + ` AS match_rank,b.sort_title FROM (` + p.orderedEntitiesSQL() + `) b `
 	if p.kind == "tracks" {
-		query += `JOIN LATERAL (SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id
- WHERE t.id=b.entity_id AND t.source_status='present' OFFSET 0) placement ON TRUE `
+		candidate, representative := "", ""
+		if p.representativeOnly {
+			candidate, representative = ` JOIN releases candidate ON candidate.id=m.release_id`, ` AND `+candidateIsRepresentativeSQL
+		}
+		query += `JOIN LATERAL (SELECT m.release_id FROM tracks t JOIN media m ON m.id=t.medium_id` + candidate + `
+ WHERE t.id=b.entity_id AND t.source_status='present'` + representative + ` OFFSET 0) placement ON TRUE `
 	}
 	query += `WHERE ` + exclude + ` AND ` + p.normalizedEntityMatchSQL("b.entity_id", release, predicate)
 	if attention {
