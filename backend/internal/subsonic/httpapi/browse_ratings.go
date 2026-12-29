@@ -12,11 +12,7 @@ import (
 
 // 同一响应的三类实体共用批量本人状态读取。全库艺人索引和多碟详情按 personal 的上限分批。
 func (h *Handlers) ratedEntities(r *http.Request, artists []catalog.BrowseArtist, albums []catalog.BrowseAlbum, tracks []catalog.BrowseTrack) (protocol.SearchResult, error) {
-	out := protocol.SearchResult{
-		Artists: make([]protocol.Artist, 0, len(artists)),
-		Albums:  make([]protocol.Album, 0, len(albums)),
-		Songs:   make([]protocol.Song, 0, len(tracks)),
-	}
+	out := newSearchResult(len(artists), len(albums), len(tracks))
 	for len(artists)+len(albums)+len(tracks) > 0 {
 		artistBatch := artists[:min(len(artists), 1000)]
 		albumBatch := albums[:min(len(albums), 1000)]
@@ -37,48 +33,61 @@ func (h *Handlers) ratedEntities(r *http.Request, artists []catalog.BrowseArtist
 		if err != nil {
 			return protocol.SearchResult{}, err
 		}
-		// 状态读取会去重并统一小写，按 ID 对齐。
-		byArtist := make(map[string]subsonic.PersonalState, len(ratings.Artists))
-		for _, v := range ratings.Artists {
-			byArtist[v.ArtistID] = subsonic.PersonalState{Rating: v.Rating}
-		}
-		for _, v := range favorites.Artists {
-			state := byArtist[v.ArtistID]
-			state.StarredAt = v.CreatedAt
-			byArtist[v.ArtistID] = state
-		}
-		byAlbum := make(map[string]subsonic.PersonalState, len(ratings.Albums))
-		for _, v := range ratings.Albums {
-			byAlbum[v.GroupID] = subsonic.PersonalState{Rating: v.Rating}
-		}
-		for _, v := range favorites.Albums {
-			state := byAlbum[v.GroupID]
-			state.StarredAt = v.CreatedAt
-			byAlbum[v.GroupID] = state
-		}
-		byTrack := make(map[string]subsonic.PersonalState, len(ratings.Tracks))
-		for _, v := range ratings.Tracks {
-			byTrack[v.TrackID] = subsonic.PersonalState{Rating: v.Rating}
-		}
-		for _, v := range favorites.Tracks {
-			state := byTrack[v.TrackID]
-			state.StarredAt = v.CreatedAt
-			byTrack[v.TrackID] = state
-		}
-		for _, item := range artistBatch {
-			out.Artists = append(out.Artists, subsonic.Artist(item, byArtist[strings.ToLower(item.ID)]))
-		}
-		for _, item := range albumBatch {
-			out.Albums = append(out.Albums, subsonic.Album(item, byAlbum[strings.ToLower(item.ID)]))
-		}
-		for _, item := range trackBatch {
-			out.Songs = append(out.Songs, subsonic.Song(item, byTrack[strings.ToLower(item.TrackID)]))
-		}
+		appendRated(&out, artistBatch, albumBatch, trackBatch, ratings, favorites)
 		artists = artists[len(artistBatch):]
 		albums = albums[len(albumBatch):]
 		tracks = tracks[len(trackBatch):]
 	}
 	return out, nil
+}
+
+func newSearchResult(artists, albums, tracks int) protocol.SearchResult {
+	return protocol.SearchResult{
+		Artists: make([]protocol.Artist, 0, artists),
+		Albums:  make([]protocol.Album, 0, albums),
+		Songs:   make([]protocol.Song, 0, tracks),
+	}
+}
+
+// appendRated 把实体连同本人状态映射进响应。状态读取会去重并统一小写，按 ID 对齐。
+func appendRated(out *protocol.SearchResult, artists []catalog.BrowseArtist, albums []catalog.BrowseAlbum, tracks []catalog.BrowseTrack,
+	ratings personal.RatingLookup, favorites personal.FavoriteLookup) {
+	byArtist := make(map[string]subsonic.PersonalState, len(ratings.Artists))
+	for _, v := range ratings.Artists {
+		byArtist[v.ArtistID] = subsonic.PersonalState{Rating: v.Rating}
+	}
+	for _, v := range favorites.Artists {
+		state := byArtist[v.ArtistID]
+		state.StarredAt = v.CreatedAt
+		byArtist[v.ArtistID] = state
+	}
+	byAlbum := make(map[string]subsonic.PersonalState, len(ratings.Albums))
+	for _, v := range ratings.Albums {
+		byAlbum[v.GroupID] = subsonic.PersonalState{Rating: v.Rating}
+	}
+	for _, v := range favorites.Albums {
+		state := byAlbum[v.GroupID]
+		state.StarredAt = v.CreatedAt
+		byAlbum[v.GroupID] = state
+	}
+	byTrack := make(map[string]subsonic.PersonalState, len(ratings.Tracks))
+	for _, v := range ratings.Tracks {
+		byTrack[v.TrackID] = subsonic.PersonalState{Rating: v.Rating}
+	}
+	for _, v := range favorites.Tracks {
+		state := byTrack[v.TrackID]
+		state.StarredAt = v.CreatedAt
+		byTrack[v.TrackID] = state
+	}
+	for _, item := range artists {
+		out.Artists = append(out.Artists, subsonic.Artist(item, byArtist[strings.ToLower(item.ID)]))
+	}
+	for _, item := range albums {
+		out.Albums = append(out.Albums, subsonic.Album(item, byAlbum[strings.ToLower(item.ID)]))
+	}
+	for _, item := range tracks {
+		out.Songs = append(out.Songs, subsonic.Song(item, byTrack[strings.ToLower(item.TrackID)]))
+	}
 }
 
 // 已缺失的评分专辑不占客户端的分页位置；沿本人评分顺序取页，分批补齐可见专辑。

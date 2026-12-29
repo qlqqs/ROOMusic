@@ -74,7 +74,7 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 
 ### 4.3 封面 `getCoverArt`
 
-- `id` 按前缀找资源：`al-` 专辑封面；`ar-` 艺人图，没有时回退到该艺人一张专辑的封面；`pl-` 本人歌单第一张有封面的组。找不到 → 70，客户端显示自己的占位图。
+- `id` 按前缀找资源：`al-` 专辑封面；`ar-` 艺人图，没有时回退到该艺人一张专辑的封面；`pl-` 本人歌单前四个不同的组（按条目顺序，只看在场曲目）里第一张封面，经 `personal.PlaylistCover` 按窗口读取，找到即停，不算歌单统计。找不到 → 70，客户端显示自己的占位图。
 - `size` 归到五档：0（原图，不缩放）、64、128、256、512、1024（大于 512 一律 1024）。
 - 缩放用 `golang.org/x/image/draw` 的 CatmullRom。输出 JPEG（质量 85），原图是带透明的 PNG 时输出 PNG。能读 JPEG、PNG、GIF、WebP。
 - 解码与缩放走 `platform/imagefit.Decode`：原图像素总数超过 4096×4096 时直接失败，不解码；全进程按像素数分配名额，规则见[运行合同](./core0-runtime-contracts.md#图片解码名额)，等待名额时请求取消立即返回。
@@ -104,14 +104,14 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 
 ### 4.5 收藏、歌单与歌词
 
-浏览、收藏、歌单、点唱机输出的实体都经 `ratedEntities`：同一次只读事务里批量读评分（`LookupRatings`）和收藏时间（`LookupFavorites`），填进 `PersonalState{Rating, StarredAt}`，输出 `userRating` 与 `starred`。
+浏览、歌单、点唱机输出的实体都经 `ratedEntities`：同一次只读事务里批量读评分和收藏时间（`LookupBrowseState`），填进 `PersonalState{Rating, StarredAt}`，输出 `userRating` 与 `starred`。`getStarred2` 的评分和收藏时间随收藏一起读出，两者共用 `appendRated` 的映射。
 
 | 接口 | 映射 | 要点 |
 | --- | --- | --- |
 | `star` / `unstar` | `personal.SetFavorites` | `id`、`albumId`、`artistId` 都可重复，至少给一个（否则 10）。先校验全部 ID，有一个不存在整体 70、不写入。整批在一个事务里，实际有变化时收藏 revision 只加一次；重复 star 保留原收藏时间。艺人按收藏的锚点规则：star 保留第一条等价请求的锚点，unstar 去掉本人的全部等价锚点 |
-| `getStarred2` | 收藏三张列表 | 与网页端“收藏”一致：保留不可用的专辑、艺人与缺失曲目；艺人的收藏时间取等价锚点里最新的 |
-| `getPlaylists` | `personal.Playlists` | 只列本人的；`username` 是别人时 50 |
-| `getPlaylist` | `PlaylistTracks` | 别人的或不存在 70；`coverArt` 为 `pl-<歌单 ID>` |
+| `getStarred2` | `personal.FavoriteCollection` | 一个只读快照读出三种收藏的全部条目和评分，目录摘要每批 1,000 条，不分页、不计数。次序与网页端“收藏”一致：保留不可用的专辑、艺人与缺失曲目；艺人的收藏时间取等价锚点里最新的 |
+| `getPlaylists` | `personal.AllPlaylists` | 一个只读快照读出全部歌单，时长每批 200 个歌单聚合一次，不读封面组摘要，次序同网页端列表。只列本人的；`username` 是别人时 50 |
+| `getPlaylist` | `PlaylistTracks`、`personal.LoadBrowseTracks` | 已缺失的曲目只输出安全摘要，不带文件信息；别人的或不存在 70；`coverArt` 为 `pl-<歌单 ID>` |
 | `createPlaylist` | `Execute` | 没有 `playlistId`：新建，每个请求一个新的随机幂等键（协议没有幂等语义，同名同曲目再建是另一个歌单）。有 `playlistId`：读出当前歌单后 `replace_items` 整体替换 |
 | `updatePlaylist` | `Execute` | `name` 改名，`songIndexToRemove`（按原顺序的零基下标）删除后再追加 `songIdToAdd`；改名与曲目变化合为一次 revision。`public`、`comment` 接受但忽略，歌单始终私有 |
 | `deletePlaylist` | `Execute` | 读取 `id`，缺失或为空返回 10，UUID 非法、别人的或不存在返回 70，系统歌单返回 50 |
@@ -125,6 +125,8 @@ ID 直接用 ROOMusic 的 UUID：歌曲是曲目 ID，专辑是专辑组 ID，�
 ### 4.6 播放流与听歌记录
 
 - **客户端设备**：鉴权成功后，`/rest/` 的每个请求都按（用户、客户端名 `c`）登记或取回一台 `subsonic` 设备（`zones.EnsureClientDevice`，规则见 `playback-zone-contracts.md`），把它的播放区放进请求上下文。`stream` 用它的设置，并刷新 `last_seen_at`。
+
+`stream`、`download` 的每个请求（含每个 Range 分段）用 `catalog.PresentTrackAudio` 判断曲目是否在场、能否直发，不读曲目摘要；在场条件与 `LoadTrackSummaries` 共用同一处定义。
 
 `stream` 按顺序取第一个满足的情况：
 

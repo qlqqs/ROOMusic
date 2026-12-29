@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,8 +69,47 @@ func (s *Service) Playlists(ctx context.Context, userID string, page Page) (Play
 	return PlaylistsPage{Items: summaries, Pagination: page.pagination(total)}, nil
 }
 
+// ownedPlaylistsSQL 是本人歌单列表的次序，分页列表与整份读取共用。
+const ownedPlaylistsSQL = `SELECT ` + playlistColumns + ` FROM personal_playlists WHERE user_id=$1::uuid ORDER BY (system_kind IS NOT NULL) DESC, updated_at DESC,personal_playlists.id ASC`
+
 func readPlaylistPage(ctx context.Context, tx *sql.Tx, userID string, size int, offset int64) ([]PlaylistState, error) {
-	return readPlaylistStates(ctx, tx, size, `SELECT `+playlistColumns+` FROM personal_playlists WHERE user_id=$1::uuid ORDER BY (system_kind IS NOT NULL) DESC, updated_at DESC,personal_playlists.id ASC LIMIT $2 OFFSET $3`, userID, size, offset)
+	return readPlaylistStates(ctx, tx, size, ownedPlaylistsSQL+` LIMIT $2 OFFSET $3`, userID, size, offset)
+}
+
+// PlaylistDuration 是只需要状态与总时长的歌单投影。
+type PlaylistDuration struct {
+	PlaylistState
+	DurationSeconds float64
+}
+
+// 每个歌单的统计要遍历它的全部条目，分批限制单条语句的工作量。
+const playlistStatsBatchSize = 200
+
+// AllPlaylists 在一个只读快照里读出本人全部歌单及时长，次序与分页列表相同；不读封面。
+func (s *Service) AllPlaylists(ctx context.Context, userID string) ([]PlaylistDuration, error) {
+	tx, err := s.readTx(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin all playlists: %w", err)
+	}
+	defer tx.Rollback()
+	states, err := readPlaylistStates(ctx, tx, 0, ownedPlaylistsSQL, userID)
+	if err != nil {
+		return nil, err
+	}
+	summaries := playlistSummaries(states)
+	for batch := range slices.Chunk(summaries, playlistStatsBatchSize) {
+		if err := projectPlaylistPage(ctx, tx, userID, batch); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("finish all playlists: %w", err)
+	}
+	result := make([]PlaylistDuration, len(summaries))
+	for i, summary := range summaries {
+		result[i] = PlaylistDuration{PlaylistState: summary.PlaylistState, DurationSeconds: summary.DurationSeconds}
+	}
+	return result, nil
 }
 
 func readPlaylistStates(ctx context.Context, tx *sql.Tx, capacity int, query string, args ...any) ([]PlaylistState, error) {
@@ -156,6 +196,68 @@ func (s *Service) Playlist(ctx context.Context, userID, playlistID string) (Play
 		return PlaylistDetail{}, fmt.Errorf("finish playlist: %w", err)
 	}
 	return PlaylistDetail{Playlist: summaries[0]}, nil
+}
+
+// PlaylistCover 返回歌单封面的资源 ID：前四个不同的组里第一个有封面的，没有时为空。
+// 条目按倍增窗口读取，每个窗口新出现的组当即核对封面，找到就不再往后读。
+func (s *Service) PlaylistCover(ctx context.Context, userID, playlistID string) (string, error) {
+	ids, err := normalizeIDs([]string{playlistID}, 1)
+	if err != nil {
+		return "", err
+	}
+	tx, err := s.readTx(ctx)
+	if err != nil {
+		return "", fmt.Errorf("begin playlist cover: %w", err)
+	}
+	defer tx.Rollback()
+	if _, err := ownedPlaylistState(ctx, tx, userID, ids[0]); err != nil {
+		return "", err
+	}
+	resourceID, err := firstPlaylistCover(ctx, tx, s.catalogFor(tx), userID, ids[0])
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("finish playlist cover: %w", err)
+	}
+	return resourceID, nil
+}
+
+func firstPlaylistCover(ctx context.Context, tx *sql.Tx, source Catalog, userID, playlistID string) (string, error) {
+	var groups []CoverGroup
+	var offset int64
+	for size := firstCoverWindow; ; size = min(size*2, TrackLimit) {
+		refs, err := readPlaylistItemPage(ctx, tx, userID, playlistID, size, offset)
+		if err != nil {
+			return "", err
+		}
+		trackIDs := make([]string, len(refs))
+		for i, ref := range refs {
+			trackIDs[i] = ref.TrackID
+		}
+		checked := len(groups)
+		groups, err = appendCoverGroups(ctx, source, groups, trackIDs)
+		if err != nil {
+			return "", err
+		}
+		added := make([]string, 0, maxCoverGroups)
+		for _, group := range groups[checked:] {
+			added = append(added, group.GroupID)
+		}
+		artworks, err := coverArtworks(ctx, source, added)
+		if err != nil {
+			return "", err
+		}
+		for _, id := range added {
+			if artwork := artworks[id]; artwork != nil {
+				return artwork.ResourceID, nil
+			}
+		}
+		if len(refs) < size || len(groups) == maxCoverGroups {
+			return "", nil
+		}
+		offset += int64(size)
+	}
 }
 
 func (s *Service) PlaylistItems(ctx context.Context, userID, playlistID string, page Page) (PlaylistItemsPage, error) {
@@ -255,13 +357,7 @@ func (s *Service) ContainingTrack(ctx context.Context, userID, trackID string) (
 
 // projectPlaylists 读取所选歌单的完整统计，并一次补齐封面组摘要。
 func projectPlaylists(ctx context.Context, tx *sql.Tx, source Catalog, userID string, states []PlaylistState) ([]PlaylistSummary, error) {
-	result := make([]PlaylistSummary, len(states))
-	ids := make([]string, len(states))
-	indexes := make(map[string]int, len(states))
-	for i, state := range states {
-		ids[i], indexes[state.ID] = state.ID, i
-		result[i] = PlaylistSummary{PlaylistState: state, CoverGroups: []CoverGroup{}}
-	}
+	result := playlistSummaries(states)
 	if len(states) == 0 {
 		return result, nil
 	}
@@ -269,11 +365,11 @@ func projectPlaylists(ctx context.Context, tx *sql.Tx, source Catalog, userID st
 		if err := projectSinglePlaylist(ctx, tx, source, userID, &result[0]); err != nil {
 			return nil, err
 		}
-	} else if err := projectPlaylistPage(ctx, tx, userID, ids, indexes, result); err != nil {
+	} else if err := projectPlaylistPage(ctx, tx, userID, result); err != nil {
 		return nil, err
 	}
-	groupIDs := make([]string, 0, len(states)*4)
-	seenGroups := make(map[string]bool, len(states)*4)
+	groupIDs := make([]string, 0, len(states)*maxCoverGroups)
+	seenGroups := make(map[string]bool, len(states)*maxCoverGroups)
 	for _, summary := range result {
 		for _, group := range summary.CoverGroups {
 			if !seenGroups[group.GroupID] {
@@ -282,28 +378,24 @@ func projectPlaylists(ctx context.Context, tx *sql.Tx, source Catalog, userID st
 			}
 		}
 	}
-	if len(groupIDs) == 0 {
-		return result, nil
-	}
-	groups, err := source.LoadReleaseGroupSummaries(ctx, groupIDs)
+	artworks, err := coverArtworks(ctx, source, groupIDs)
 	if err != nil {
-		return nil, fmt.Errorf("load playlist covers: %w", err)
+		return nil, err
 	}
 	for i := range result {
 		for j, cover := range result[i].CoverGroups {
-			group, ok := groups[cover.GroupID]
-			if !ok {
-				return nil, fmt.Errorf("playlist cover group missing")
-			}
-			if group.Available {
-				if group.Representative == nil {
-					return nil, fmt.Errorf("playlist cover representative missing")
-				}
-				result[i].CoverGroups[j].Artwork = group.Representative.Artwork
-			}
+			result[i].CoverGroups[j].Artwork = artworks[cover.GroupID]
 		}
 	}
 	return result, nil
+}
+
+func playlistSummaries(states []PlaylistState) []PlaylistSummary {
+	result := make([]PlaylistSummary, len(states))
+	for i, state := range states {
+		result[i] = PlaylistSummary{PlaylistState: state, CoverGroups: []CoverGroup{}}
+	}
+	return result
 }
 
 func projectSinglePlaylist(ctx context.Context, tx *sql.Tx, source Catalog, userID string, summary *PlaylistSummary) error {
@@ -366,7 +458,12 @@ const playlistPageStatsSQL = `WITH RECURSIVE facts AS NOT MATERIALIZED (` + cata
   array_to_string(c.groups,',')
  FROM last_cover c LEFT JOIN totals t USING(playlist_id)`
 
-func projectPlaylistPage(ctx context.Context, tx *sql.Tx, userID string, ids []string, indexes map[string]int, summaries []PlaylistSummary) error {
+func projectPlaylistPage(ctx context.Context, tx *sql.Tx, userID string, summaries []PlaylistSummary) error {
+	ids := make([]string, len(summaries))
+	indexes := make(map[string]int, len(summaries))
+	for i, summary := range summaries {
+		ids[i], indexes[summary.ID] = summary.ID, i
+	}
 	rows, err := tx.QueryContext(ctx, playlistPageStatsSQL, userID, ids)
 	if err != nil {
 		return fmt.Errorf("read playlist statistics: %w", err)

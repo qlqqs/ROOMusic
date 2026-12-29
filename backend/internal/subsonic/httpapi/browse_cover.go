@@ -29,14 +29,9 @@ func (h *Handlers) coverResource(r *http.Request) (string, error) {
 	case "ar":
 		return h.browse.Catalog.ArtistArtwork(r.Context(), id)
 	case "pl":
-		d, err := h.browse.Personal.Playlist(r.Context(), memberID(r), id)
-		if err != nil {
-			return "", err
-		}
-		for _, cover := range d.Playlist.CoverGroups {
-			if cover.Artwork != nil {
-				return cover.Artwork.ResourceID, nil
-			}
+		key, err := h.browse.Personal.PlaylistCover(r.Context(), memberID(r), id)
+		if err != nil || key != "" {
+			return key, err
 		}
 	}
 	return "", errNotFound

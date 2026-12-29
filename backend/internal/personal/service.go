@@ -38,6 +38,8 @@ type Catalog interface {
 	LoadTrackCollectionStats(context.Context, []string) (catalog.TrackCollectionStats, error)
 	LoadTrackSummaries(context.Context, []string) (map[string]catalog.TrackSummary, error)
 	LoadReleaseGroupSummaries(context.Context, []string) (map[string]catalog.PersonalReleaseGroupSummary, error)
+	LoadBrowseAlbums(context.Context, []string) ([]catalog.BrowseAlbum, error)
+	LoadPersonalSyncTracks(context.Context, []string) ([]catalog.BrowseTrack, error)
 }
 
 type Service struct {
