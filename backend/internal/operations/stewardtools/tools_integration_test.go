@@ -10,6 +10,7 @@ import (
 
 	"github.com/qlqq/roomusic/backend/internal/catalog/governance"
 	"github.com/qlqq/roomusic/backend/internal/identity"
+	"github.com/qlqq/roomusic/backend/internal/operations"
 	"github.com/qlqq/roomusic/backend/internal/operations/stewardtools"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres"
 	"github.com/qlqq/roomusic/backend/internal/platform/postgres/postgrestest"
@@ -38,7 +39,7 @@ func TestPostgreSQLStewardOperationToolRolePrivacyAndPagination(t *testing.T) {
 	for i := 0; i < 55; i++ {
 		exec(`INSERT INTO operations(id,actor_id,operation_type,target_type,target_id,idempotency_key,fingerprint,expected_revision,result_revision,before_state,after_state,response,request_id) VALUES($1,$2,'release_correction','release',$3,$4,'synthetic-fingerprint',1,2,'{"private_path":"/synthetic-only/private","lyrics":"synthetic-private-lyrics"}','{}','{"private":"synthetic-private-response"}','synthetic-private-request')`, uuid.New(), actor, release, uuid.New())
 	}
-	definitions := stewardtools.StewardTools(db, governance.CorrectionOperations())
+	definitions := stewardtools.StewardTools(db, operations.NewReader(db), governance.CorrectionOperations())
 	if len(definitions) != 1 || definitions[0].MinRole != tool.RoleAdmin || definitions[0].Scope != tool.ScopeRead {
 		t.Fatalf("contract=%+v", definitions)
 	}

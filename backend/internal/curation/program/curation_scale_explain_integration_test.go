@@ -394,7 +394,7 @@ func (m *scaleMeasurement) measureReviewEntries(f scaleFixture, w *curation.Writ
 		return fmt.Sprintf("%d 项，含另一会话在途项", len(ids)), err
 	}, nil)
 	m.measure("ReadArtistCandidateQueue/identity", func(ctx context.Context) (string, error) {
-		p, err := governance.ReadArtistCandidateQueue(ctx, m.db, "identity", false, 1, 50)
+		p, err := governance.NewStore(m.db).ReadArtistCandidateQueue(ctx, "identity", false, 1, 50)
 		if err == nil && p.Pagination.Total != 32 {
 			t.Fatalf("身份候选队列与夹具不符：%d 项", p.Pagination.Total)
 		}

@@ -117,7 +117,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | `list_scans` | 管理员 | 分页 | `library.Service.ListScans` → `{items, pagination}` | `root_progress` 只有 `{index, total, id}`，没有根目录名称 |
 | `get_scan_report` | 管理员 | `id`*、分页 | `GetScanReport`（分页作用于 `added_albums.items`） | — |
 | `get_scan_status` | 成员 | 无 | `ActiveScan` → `{scan}`，无活动扫描时 `null` | `root_progress` 没有名称；成员另外没有 `id` |
-| `list_operations` | 管理员 | `release_id`、`group_id`、`artist_id`（并集）、分页 | `operations.List` + 各 `Kind.Describe` → `{items: [{id, type, created_at, release, album, artist, changes, reverts, reverted_by, revertible, origin}], pagination}` | 没有操作者、请求标识、前后状态原文 |
+| `list_operations` | 管理员 | `release_id`、`group_id`、`artist_id`（并集）、分页 | `operations.Reader.List` + 各 `Kind.Describe` → `{items: [{id, type, created_at, release, album, artist, changes, reverts, reverted_by, revertible, origin}], pagination}` | 没有操作者、请求标识、前后状态原文 |
 
 - 两个工具的 `where` 取 `{"all":[...]}` 或 `{"any":[...]}`，可再嵌一层组，最多八个 `{field,op,value}`。同一可见版本满足条件才命中，同组有多个命中版本时取 ID 最小者；曲目必须现存，按其当前版本判断专辑条件。可叠加关键词；待关注按整组判断。管家工具数量不变。
 - 专辑字段为 `album.title/artist/year/label/catalog_number/barcode/types/media_type/added_at/latest_scan_added/mb_match`，曲目字段为 `track.title/artist/artist_link/number/disc/duration/isrc`。类型、链接名及 ISRC 按任一项匹配。入库时间用 RFC 3339，时长用秒。仅管理员可选 `*.source.*`（人工、模型、扫描、外部、程序显示层）、`album.mb_match`（`release/release_group/none`）和 `album.latest_scan_added`（最后成功扫描）。成员使用这些字段时返回 `validation_failed` 和“仅管理员可筛选 <字段>”。聊天和 MCP 入口都会把 `permission_denied` 的说明换成“无权调用此工具”，使用 `validation_failed` 可保留具体字段名。

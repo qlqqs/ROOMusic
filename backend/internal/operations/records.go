@@ -198,33 +198,54 @@ func listFilter(params ListParams) (where string, arguments []any) {
 	return " WHERE " + strings.Join(filters, " AND "), arguments
 }
 
-// allRecordsCount 保存全部记录的条数。每次写入 operations 都推进 indexes 修订号，同一个键的结果不会变，有效期只用来清掉旧键。
-var allRecordsCount = shortcache.Cache[int64]{TTL: time.Minute}
+// Reader 从连接池读取操作记录，并缓存全部记录的条数；网页与管家共用一个。
+type Reader struct {
+	database *sql.DB
+	// total 的键是修订号，同一个键的结果不会变，有效期只用来清掉旧键。
+	total shortcache.Cache[int64]
+}
 
-// allRecordsCountKeySQL 先区分数据库，再取 operations 所属域的修订号。
-const allRecordsCountKeySQL = `SELECT concat_ws('/',current_database(),'catalog_read_revisions'::regclass::oid,indexes) FROM catalog_read_versions WHERE id`
+// NewReader 返回读取 database 的操作记录读取对象。
+func NewReader(database *sql.DB) *Reader {
+	return &Reader{database: database, total: shortcache.Cache[int64]{TTL: time.Minute}}
+}
 
-// countRecords 返回满足筛选的条数。没有筛选时要扫完整张表，按修订号缓存；修订号先于条数读取，条数不会比键旧。
-func countRecords(ctx context.Context, database Queryer, where string, arguments []any) (int64, error) {
-	count := func(ctx context.Context) (total int64, err error) {
-		err = database.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations o"+where, arguments...).Scan(&total)
-		return total, err
-	}
+// List 与包级 List 返回相同的内容，不带筛选时总数取自缓存。
+func (r *Reader) List(ctx context.Context, params ListParams) (Page, error) {
+	return list(ctx, r.database, params, r.count)
+}
+
+// allRecordsCountKeySQL 取 operations 所属域的修订号，每次写入 operations 都会推进它。
+const allRecordsCountKeySQL = `SELECT indexes::text FROM catalog_read_versions WHERE id`
+
+// count 没有筛选时要扫完整张表，按修订号缓存；修订号先于条数读取，条数不会比键旧。
+func (r *Reader) count(ctx context.Context, database Queryer, where string, arguments []any) (int64, error) {
 	if where != "" {
-		return count(ctx)
+		return countRecords(ctx, database, where, arguments)
 	}
 	var key string
 	if err := database.QueryRowContext(ctx, allRecordsCountKeySQL).Scan(&key); err != nil {
 		return 0, err
 	}
-	// 读取由同时到达的请求共用，发起者离开时不取消。
-	return allRecordsCount.Get(key, func() (int64, error) { return count(context.WithoutCancel(ctx)) })
+	return r.total.Get(key, func() (int64, error) {
+		// 读取由同时到达的请求共用，发起者离开时不取消。
+		return countRecords(context.WithoutCancel(ctx), database, where, arguments)
+	})
 }
 
-// List 按时间倒序（再按 ID 倒序）返回一页记录。不带筛选时总数来自缓存，database 不能是写过操作记录的事务。
+func countRecords(ctx context.Context, database Queryer, where string, arguments []any) (total int64, err error) {
+	err = database.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations o"+where, arguments...).Scan(&total)
+	return total, err
+}
+
+// List 按时间倒序（再按 ID 倒序）返回一页记录，总数每次现算；供在事务里读取的调用方使用。
 func List(ctx context.Context, database Queryer, params ListParams) (Page, error) {
+	return list(ctx, database, params, countRecords)
+}
+
+func list(ctx context.Context, database Queryer, params ListParams, count func(context.Context, Queryer, string, []any) (int64, error)) (Page, error) {
 	where, arguments := listFilter(params)
-	total, err := countRecords(ctx, database, where, arguments)
+	total, err := count(ctx, database, where, arguments)
 	if err != nil {
 		return Page{}, fmt.Errorf("%w: count operations: %w", ErrQuery, err)
 	}

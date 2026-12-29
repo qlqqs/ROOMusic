@@ -448,7 +448,7 @@ func TestPostgreSQLArtistCandidateExternalPageChecksSeparationOnce(t *testing.T)
 
 	ctx := i18n.WithLocale(context.Background(), i18n.ZhCN)
 	database, tracer := f.traced()
-	page, err := ReadArtistCandidateQueue(ctx, database, "same_external", false, 1, 50)
+	page, err := NewStore(database).ReadArtistCandidateQueue(ctx, "same_external", false, 1, 50)
 	if err != nil {
 		t.Fatalf("整页读取失败：%v", err)
 	}

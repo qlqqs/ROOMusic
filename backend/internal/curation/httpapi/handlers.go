@@ -375,7 +375,10 @@ func (h *Handlers) classifications(w http.ResponseWriter, r *http.Request, _ ide
 		h.respond(w, r, nil, err)
 		return
 	}
-	result, err := h.classificationsCache.Get(strconv.FormatInt(rev, 10), func() (curation.Classifications, error) { return h.writer.Classifications(r.Context(), h.versions) })
+	result, err := h.classificationsCache.Get(strconv.FormatInt(rev, 10), func() (curation.Classifications, error) {
+		// 读取由同时到达的请求共用，发起者离开时不取消。
+		return h.writer.Classifications(context.WithoutCancel(r.Context()), h.versions)
+	})
 	h.respond(w, r, result, err)
 }
 

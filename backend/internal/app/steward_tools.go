@@ -40,6 +40,7 @@ type stewardToolServices struct {
 	logger          *slog.Logger
 	scans           *library.Service
 	kinds           []operations.Kind
+	records         *operations.Reader
 	zones           *zones.Service
 	history         *listening.Service
 	personalLibrary *personal.Service
@@ -69,7 +70,7 @@ func (services stewardToolServices) definitions(configuration *stewardConfig, re
 		definitions = append(definitions, services.configuredTools(configuration)...)
 	}
 	definitions = append(definitions, apitools.Definitions(services.mux, services.logger, catalogtools.NameAdoptionPreview(catalog.NewStore(services.database)), names)...)
-	definitions = append(definitions, operationtools.StewardTools(services.database, services.kinds...)...)
+	definitions = append(definitions, operationtools.StewardTools(services.database, services.records, services.kinds...)...)
 	definitions = append(definitions, zonestools.StewardTools(services.zones, catalog.NewStore(services.database))...)
 	definitions = append(definitions, listeningtools.StewardTools(services.history)...)
 	definitions = append(definitions, personaltools.StewardTools(services.personalLibrary)...)

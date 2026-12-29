@@ -13,6 +13,8 @@ type Store struct {
 	database catalog.Queryer
 	// claims 缓存待认领集合，只有读取连接池的 Store 才有。
 	claims *claimCache
+	// candidates 缓存艺人候选的待处理计数，只有读取连接池的 Store 才有。
+	candidates *artistCandidateReads
 }
 
 // NewStore 返回读取 database 的治理 Store。
@@ -20,6 +22,7 @@ func NewStore(database catalog.Queryer) *Store {
 	store := &Store{database: database}
 	if pool, ok := database.(catalog.ReadTransactionBeginner); ok {
 		store.claims = newClaimCache(pool)
+		store.candidates = newArtistCandidateReads(pool)
 	}
 	return store
 }

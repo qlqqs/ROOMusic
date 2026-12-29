@@ -28,13 +28,20 @@ const visibleCandidateArtistsSQL = `WITH visible_artists AS NOT MATERIALIZED (
  EXISTS (SELECT FROM tracks t WHERE t.id=c.track_id AND t.source_status='present') OR
  EXISTS (SELECT FROM media m JOIN tracks t ON t.medium_id=m.id WHERE m.release_id=c.release_id AND t.source_status='present'))))`
 
-// artistCandidateCounts 保存三个待处理计数。键对应计数读到的全部内容，同一个键的结果不会变，有效期只用来清掉旧键。
-var artistCandidateCounts = shortcache.Cache[ArtistCandidateCounts]{TTL: time.Minute}
+// artistCandidateReads 保存候选列表用的连接池与三个待处理计数。键对应计数读到的全部内容，同一个键的结果不会变，有效期只用来清掉旧键。
+type artistCandidateReads struct {
+	pool   catalog.ReadTransactionBeginner
+	counts shortcache.Cache[ArtistCandidateCounts]
+}
 
-// artistCandidateCountsKeySQL 先区分数据库，再区分计数读到的内容。
+func newArtistCandidateReads(pool catalog.ReadTransactionBeginner) *artistCandidateReads {
+	return &artistCandidateReads{pool: pool, counts: shortcache.Cache[ArtistCandidateCounts]{TTL: time.Minute}}
+}
+
+// artistCandidateCountsKeySQL 对应计数读到的内容。
 // 名字键、绑定、作用域覆盖、两张信号表、忽略和不同身份名字对不推进修订号，但只随四个域里的表同事务写入。
 // 模型建议在采纳开始和放弃时单独改状态，所以待决定的艺人身份建议另算一份摘要。
-const artistCandidateCountsKeySQL = `SELECT concat_ws('/',current_database(),'catalog_read_revisions'::regclass::oid,catalog+indexes+merge_inputs+inbox,
+const artistCandidateCountsKeySQL = `SELECT concat_ws('/',catalog+indexes+merge_inputs+inbox,
  (SELECT md5(string_agg(x.id::text,',' ORDER BY x.id)) FROM curation_model_exceptions x WHERE x.status='open' AND x.tool='resolve_artist_identity'))
  FROM catalog_read_versions WHERE id`
 
@@ -56,14 +63,15 @@ func readArtistCandidateCounts(ctx context.Context, tx *sql.Tx) (ArtistCandidate
 }
 
 // ReadArtistCandidateQueue 在同一快照中读取计数的键与当前页，计数没有缓存时也在这个快照里现算。名字计数只含待处理项。
-func ReadArtistCandidateQueue(ctx context.Context, db *sql.DB, kind string, ignored bool, page, size int) (ArtistCandidateQueue, error) {
+// 只用于读取连接池的 Store。
+func (s *Store) ReadArtistCandidateQueue(ctx context.Context, kind string, ignored bool, page, size int) (ArtistCandidateQueue, error) {
 	result := ArtistCandidateQueue{Pagination: catalog.ArtistPagination{Page: page, PageSize: size}}
 	if page < 1 || size < 1 || size > 100 || (kind != "name" && kind != "same_external" && kind != "identity") || (ignored && kind != "name") {
 		return result, invalidArtistScope()
 	}
 	// 计数由同时到达的请求共用，发起者离开时不取消。
 	shared := context.WithoutCancel(ctx)
-	tx, err := db.BeginTx(shared, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	tx, err := s.candidates.pool.BeginTx(shared, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return result, err
 	}
@@ -75,7 +83,7 @@ func ReadArtistCandidateQueue(ctx context.Context, db *sql.DB, kind string, igno
 	if err := tx.QueryRowContext(ctx, artistCandidateCountsKeySQL).Scan(&key); err != nil {
 		return result, err
 	}
-	result.Summary, err = artistCandidateCounts.Get(key, func() (ArtistCandidateCounts, error) { return readArtistCandidateCounts(shared, tx) })
+	result.Summary, err = s.candidates.counts.Get(key, func() (ArtistCandidateCounts, error) { return readArtistCandidateCounts(shared, tx) })
 	if err != nil {
 		return result, err
 	}

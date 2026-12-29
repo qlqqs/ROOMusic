@@ -23,9 +23,10 @@
   操作者用户名经 `identity.Guard.Usernames` 批量取。响应不含请求体、前后状态原文、路径与密钥。
 - M7 A：列表另接受 `source=curation`、`provider`、`batch_id`，与目标筛选之间是“并且”（无效值 `400 invalid_input`，`batch_id` 非 UUID `400 invalid_id`）；
   属于批次的记录带 `batch_id`，不属于的省略这个键，所以既有样本不变。
-- 不带任何筛选时，`total` 取自 `operations.List` 里的缓存：键是 `catalog_read_versions` 的 `indexes`，每次写入 `operations` 都推进它，
-  所以总数与现算一致，后台持续写入时每次读取仍重新统计。键里另带数据库与版本表的标识，有效期 1 分钟只用来清掉旧键。
-  带筛选的总数每次现算。
+- 列表经 `operations.Reader` 读取，`app` 建一份，网页接口与管家的 `list_operations` 共用。不带任何筛选时，`total` 取自它持有的缓存：
+  键是 `catalog_read_versions` 的 `indexes`，每次写入 `operations` 都推进它，所以总数与现算一致，后台持续写入时每次读取仍重新统计；
+  有效期 1 分钟只用来清掉旧键，共用的统计不随发起请求取消。带筛选的总数每次现算。
+  包级 `operations.List` 供在事务里读取的调用方使用，不经过缓存。
 - 记录永久保留，没有清理，不提供“回滚到某点”。
 
 ### 4.4 操作分组与按发行撤销批次
