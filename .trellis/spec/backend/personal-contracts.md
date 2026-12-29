@@ -195,6 +195,7 @@ PUT/DELETE 不需幂等键。READ COMMITTED 事务先确保本人 state，再锁
 - `personal/httpapi` 与 `app`：每个写方法403→401→400、未知/重复/尾JSON、静态路由405/Allow、全部70份设计§11.2真实 handler 样本、重放字节稳定、安全503与完整计数。样本目录 `app/testdata/api-samples/favorites/`、`playlists/`、`errors/personal-*`。
 - 样本套件各管范围：旧 recorder 的清理/对比跳过上述personal范围，personal recorder只管理自己70个；更新任一套不能删除另一套。
 - catalog 新读测试：10,000 facts/1,000组上限、missing/空组、当前归属、无效时长、安全封面、单连接/重复ID。
+- Subsonic 整份读取：`TestPostgreSQLFavoriteCollection(ReportsPreparingArtists|KeepsOneSnapshot)`（艺人投影重建时与分页接口同一错误；读取途中别的连接改了收藏与曲目状态，结果仍属同一快照）；接口层对照见 [Subsonic 合同 §10](./subsonic-contracts.md#10-测试)。
 - 依赖规则和race/vet按本任务指定范围；集成必须实际运行，0 SKIP。性能诊断启用 `ROOMUSIC_CATALOG_EXPLAIN=1`，不能把无URL的Skip当通过。
 - 数据库仅隔离 Compose 项目 `roomusic-test-m5p`，空闲端口、随机库名、`--env-file /dev/null`，本次URL传测试，用完 `down -v`；不得操作业务数据库或其他实现线项目。具体实测证据见个人性能报告（本机归档 `.trellis/tasks/archive/2026-11/11-04-classical-m5-favorites/research/m5-personal-performance.md`）和Catalog 执行计划报告（本机归档 `.trellis/tasks/archive/2026-11/11-04-classical-m5-favorites/research/m5-personal-catalog-explain.md`）。
 

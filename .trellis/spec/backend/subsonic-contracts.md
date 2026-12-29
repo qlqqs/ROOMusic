@@ -200,6 +200,7 @@ Subsonic 的 `p=` 登录成功**不**补写副本：只有网页入口知道该�
 | `TestPostgreSQLSubsonicMigrationRoundTrip` | 0081 up → down → up |
 | `TestPostgreSQLSubsonicPersonal*`、`TestSubsonicPersonalWireEncoding` | [§4.5](./subsonic-endpoints-contracts.md#45-收藏歌单与歌词)：收藏双向互通与锚点、批量原子性、歌单读写与版本冲突、他人歌单 50/70、歌词三种形态与旧接口匹配 |
 | `TestPostgreSQLSubsonicStream*` | [§4.6](./subsonic-endpoints-contracts.md#46-播放流与听歌记录)：直发与 Range、均衡后渲染的 PCM 与会话一致、码率、APE/DSF/CUE、`timeOffset`、不控速、断开后进程回收、并发名额、目录停用、客户端设备与网页端设置、scrobble 幂等与正在播放 |
+| `TestPostgreSQLSubsonic(Starred2MatchesPagedReads\|Starred2EmptyAndPreparing\|PlaylistsMatchPagedReads\|PlaylistDetailMatchesPreviousReads\|PlaylistCoverMatchesPreviousRule\|AudioMatchesSummaryReads)` | 与改前分页写法的参照实现（`subsonic/httpapi/personal_reads_legacy_test.go`）逐字节对照 JSON 与 XML：`getStarred2` 一个只读事务、语句数不随页数增长；`getPlaylists` 0/1/21/45/201 个歌单且不读组摘要；`getPlaylist` 缺失曲目只有安全摘要；`pl-` 封面按窗口读、找到即停；`stream`/`download` 不读曲目摘要。事务与语句用 pgx 跟踪器计数 |
 | `TestPostgreSQLSubsonicJukeboxPlaybackAndQueue`、`…GroupGain` | 点唱机各 action 与网页快照、队列、事件流一致；设备与编组音量 |
 | `TestPostgreSQLSubsonicJukeboxRecentPlayback`、`…WebSettings` | 自动选择、没有播放区时错误 0、本人隔离；网页端 GET/PUT 状态码矩阵 |
 | `TestPostgreSQLSubsonicJukeboxRetriesWithLatestIndex`、`…RejectsPersistentRevisionConflicts` | 冲突后按新下标重试；持续冲突返回 0 且没有部分写入 |
