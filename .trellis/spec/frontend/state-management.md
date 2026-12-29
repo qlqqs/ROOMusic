@@ -106,7 +106,9 @@ documented defaults without sending arbitrary backend fields.
 解析成数字，`?q=1984` 按原文本处理）、`attention`（只有 `required` 保留）、`sort`（M5 ⑥：只有 `added_at_desc` 写进地址，按标题是默认值不写；
 其他值丢弃）、`page`（≥2 才写）。换排序与提交搜索、切换筛选一样回到第 1 页并保留其他条件，翻页、清除搜索与“清除筛选”保留排序。专辑与艺人列表共用 `FilterField`，输入停顿 250ms 写入地址，回车或失焦立即写入；一次输入过程首次 push、之后 replace，清空或失焦结束本次过程，后退回到输入前的列表；
 提交搜索、清除、切换筛选时把页码置为 `undefined`，翻页只改页码；搜索框里输入过程中的草稿是局部状态，地址变化（前进、后退、清除）时由地址重新派生。
-越界页码的规范化抽成 `shared/lib/use-clamped-page.ts`（扫描记录同样使用）。点页码链接时把结果区标题滚到视野顶部并聚焦（页码链接在结果下方，不挪的话新的一页停在滚到底的位置，
+越界页码的规范化抽成 `shared/lib/use-clamped-page.ts`（扫描记录同样使用）。专辑、歌曲列表的分页带 `total_relation`：`eq` 时按上面的约定夹到末页；
+`gte` 时总数只是下界（筛选结果超过 1,000），数量写“1,000+”（`shared/lib/pagination.ts` 的 `boundedTotalText`，与搜索结果共用），翻页只看 `has_more`，越过末页时不改地址，
+显示“此页没有结果。”与“返回第一页”。取哪种范围由 `features/catalog/list-pages.ts` 决定，分页字段的互相校验在 `boundedPaginationDecoder`，搜索结果复用它。点页码链接时把结果区标题滚到视野顶部并聚焦（页码链接在结果下方，不挪的话新的一页停在滚到底的位置，
 键盘用户要倒着穿过整页卡片），改搜索词或筛选不挪焦点。
 
 M1a 的 URL 形状已定：`/`、`/setup`、`/login?redirect=`、`/library`（可带 `scan_page`）、`/library/scans/$scanId`、`/members`；旧 hash 链接与

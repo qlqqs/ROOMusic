@@ -2,13 +2,21 @@ package catalog
 
 import "strings"
 
+// aliasedValues 让查询片段改从带艺人别名的命中值读取；所在语句的开头须由 withArtistAliases 定义这一来源。
+func (p searchPlan) aliasedValues(query string) string {
+	if !p.artistAliases || p.mode != "normalized" {
+		return query
+	}
+	return strings.ReplaceAll(query, "catalog_search_values", "search_values_with_artists")
+}
+
 // withArtistAliases 保留既有搜索的计数、稀疏/密集分页和深页语义；只扩展命中值来源。
 // 姓名先按索引筛选，再沿有效署名传播，不把某轨的署名传播到兄弟曲目。
 func (p searchPlan) withArtistAliases(query string) string {
 	if !p.artistAliases || p.mode != "normalized" {
 		return query
 	}
-	query = strings.ReplaceAll(query, "catalog_search_values", "search_values_with_artists")
+	query = p.aliasedValues(query)
 	prefix := `matching_artist_names AS MATERIALIZED (
  SELECT n.id,n.artist_id,n.original_value,n.normalized_value,n.short_grams,n.loose_value,n.loose_grams,n.compact_value,n.compact_grams
  FROM artist_search_names n

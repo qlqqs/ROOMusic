@@ -24,7 +24,7 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 - `GET /api/v1/artworks/{resource_id}?size=64|128|256|512|1024`：认证后读取受管封面，`size` 是缩略图最长边的档位，省略时返回原图；响应带 `ETag`，支持 `If-None-Match` 的 `304`（见第 3 节）。
 - `GET /api/v1/tracks/{id}/lyrics`：认证后读取曲目的内嵌歌词（所有登录成员；非 UUID 400、不存在或非 `present` 404；没有歌词是 200 加 `lyrics: null`）。
   它与发行接口同属 catalog 的只读投影，提取、保存、解析规则与响应形状见[内嵌歌词合同](./lyrics-contracts.md)。
-- `GET /api/v1/tracks?q=<string>&sort=title|added_at_desc|artist&page=<int>&page_size=<int>`：歌曲页（2026-12-17，所有登录成员）。返回 `{items:[TrackSummary], pagination:{page,page_size,total}}`，同一首歌的各版本各占一行，只列 `present` 曲目；`q` 沿用全局搜索的解析与命中规则（含版本说明），有 `q` 且排序为 `title` 时按相关度。没有 `q` 时 `total` 在打开快照之前从[按修订号的缓存](./subsonic-endpoints-contracts.md#411-浏览缓存)取得，写入期间可能滞后；播放队列的 `total` 用来判断截断，仍在快照内现算。`title` 走标题投影索引；`added_at_desc` 取 `COALESCE(t.source_created_at, r.created_at) DESC`（文件建立时间，缺值退回所在发行的 `created_at`），同值按发行与曲序；`artist` 取曲目第一位艺人的归一值，缺投影时退回有效艺人文本，同值再按发行与曲序。这两种排序键跨表，查询拆成两路各取前 offset+limit 行再合并排序取页（2026-12-20，迁移 0193）：加入时间按有无文件建立时间分走 `tracks_present_created_idx` 与 `releases_created_idx`；艺人按有无首位艺人投影分走 `catalog_search_track_artist_order_idx`（归一值前 128 字，C 排序规则下与按全文排序等价）与缺投影曲目的反连接。非法 `q` 400 `invalid_query`，非法排序 400 `invalid_sort`，数据库不可用 503。
+- `GET /api/v1/tracks?q=<string>&sort=title|added_at_desc|artist&page=<int>&page_size=<int>`：歌曲页（2026-12-17，所有登录成员）。返回 `{items:[TrackSummary], pagination}`（分页字段见第 3 节“列表分页”），同一首歌的各版本各占一行，只列 `present` 曲目；`q` 沿用全局搜索的解析与命中规则（含版本说明），有 `q` 且排序为 `title` 时按相关度。没有 `q` 时 `total` 在打开快照之前从[按修订号的缓存](./subsonic-endpoints-contracts.md#411-浏览缓存)取得，写入期间可能滞后；播放队列的 `total` 用来判断截断，仍在快照内现算，带 `q` 时也精确。`title` 走标题投影索引；`added_at_desc` 取 `COALESCE(t.source_created_at, r.created_at) DESC`（文件建立时间，缺值退回所在发行的 `created_at`），同值按发行与曲序；`artist` 取曲目第一位艺人的归一值，缺投影时退回有效艺人文本，同值再按发行与曲序。这两种排序键跨表，无 `q` 时查询拆成两路各取前 offset+limit 行再合并排序取页（2026-12-20，迁移 0193）：加入时间按有无文件建立时间分走 `tracks_present_created_idx` 与 `releases_created_idx`；艺人按有无首位艺人投影分走 `catalog_search_track_artist_order_idx`（归一值前 128 字，C 排序规则下与按全文排序等价）与缺投影曲目的反连接。带 `q` 时的两路见[搜索合同](./search-contracts.md#已实装的查询策略内部细节)。非法 `q` 400 `invalid_query`，非法排序 400 `invalid_sort`，数据库不可用 503。
 - `GET /api/v1/tracks/queue?q&sort&order=list|random&seed=<uuid>`：歌曲页“播放全部 / 随机播放”。筛选与排序同列表；返回 `{order,seed,items,total,returned,limit:10000,truncated}`，`random` 按 `md5(seed:id)` 排序、同种子结果稳定，`list` 的 `seed` 为 `null`。参数校验与艺人队列共用（`parseTrackQueue`）。两条路由注册在 `/tracks/{id}` 之前。10 万曲目规模下各排序首页与第 1000 页的列表查询各不超过 500ms（`TestPostgreSQLLibraryTracksExplain`）。
 - 历史、收藏与歌单消费的批量安全摘要、上限、缺失语义和同快照约定见[目录批量摘要合同](./catalog-summary-contracts.md)。
 - 管理员写接口（M3，合同见[受治理操作合同](./governance-contracts.md)）：`GET|PATCH /api/v1/releases/{id}/corrections`、
@@ -137,7 +137,9 @@ M5 ④新增规范化搜索与在线投影：完整规则见[搜索合同](./sea
 
 - **共同参数与错误码**与 `/releases` 相同，组另有独立的 `sort` 白名单：`page`、`page_size`（默认 1/50，最大 100）、`q`（最多 200 字节）、
   `attention=required`，错误码 `invalid_pagination`、`invalid_query`、`invalid_attention`；详情的非 UUID 为
-  `400 invalid_id`。响应是 `{items:[组摘要], pagination:{page,page_size,total}}`，`total` 是满足条件的组数。
+  `400 invalid_id`。响应是 `{items:[组摘要], pagination}`。
+- **列表分页**：`/releases`、`/release-groups`、`/tracks` 的 `pagination` 都是 `{page,page_size,total,total_relation,has_more}`。不带 `q` 时 `total` 精确、`total_relation=eq`。
+  带 `q` 时最多数到第 1,001 个：不超过 1,000 为精确值与 `eq`，超过为 `total=1000`、`gte`，此时 `total` 是下界，翻页只看 `has_more`（取页多取一行得出）。超过末页返回空 `items`，其余字段照常。
 - **可见性**：成员 Release 的可见条件与 `/releases` 相同（至少一条 `present` 曲目）。组至少有一个可见成员才出现；
   `release_count` 只数可见成员；只有不可见成员的组、不存在的组，详情返回 `404 not_found`。
 - **代表版本**：管理员指定的默认版本（M4）排在最前，但只在它是这个组的可见成员时生效，否则静默失效、回到自动规则；其余是可见成员中年份最早者

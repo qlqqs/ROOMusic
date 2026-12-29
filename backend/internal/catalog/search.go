@@ -85,7 +85,7 @@ func (s *Store) Search(ctx context.Context, params SearchParams) (SearchResult, 
 	}
 	return searchSnapshot(ctx, s, func(snapshot *Store, state CatalogState, generation int64) (SearchResult, error) {
 		result := SearchResult{Query: params.Query, Type: params.Type, CatalogState: state, Items: emptySearchItems(params.Type),
-			Pagination: SearchPagination{Page: params.Page, PageSize: params.PageSize, TotalRelation: "eq"}}
+			Pagination: ExactPagination(params.Page, params.PageSize, 0)}
 		if params.Type == "artists" {
 			if state.ArtistsState == "unavailable" {
 				return SearchResult{}, ErrUnsupportedSearchType

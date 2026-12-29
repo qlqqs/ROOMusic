@@ -101,7 +101,7 @@ schema 子集（输入、输出都按此编译，出现其他关键字注册失�
 | 工具 | 最低身份 | 参数（* 必填） | 调用的读取方法与输出 | 相对 REST 去掉或收窄的内容 |
 | --- | --- | --- | --- | --- |
 | `search_library` | 成员 | `type`*：`albums/tracks/artists`、`q`（≤ 200，无 `where` 时必填）、`where`、分页 | 关键词用 `Search`；`SearchFiltered` 另给每项 `matched`，专辑另带 `matched_release_id` | 仅专辑和曲目支持条件 |
-| `list_albums` | 成员 | `q`、`attention`：`required`、`where`、分页 | `ListReleaseGroups` 或 `FilterReleaseGroups` → `{items, pagination}`；带条件时每组另附 `matched_release_id` 和 `matched` | — |
+| `list_albums` | 成员 | `q`、`attention`：`required`、`where`、分页 | `ListReleaseGroups` 或 `FilterReleaseGroups` → `{items, pagination}`，`pagination` 含 `total_relation` 与 `has_more`：只带 `q` 时 `gte` 表示总数是下界，用 `where` 时总数精确；带条件时每组另附 `matched_release_id` 和 `matched` | — |
 | `get_album` | 成员 | `id`*、分页 | `LoadReleaseGroup`；`pagination` 只分 `releases`，另带 `releases_truncated` | 版本最多是服务层给出的前 100 个 |
 | `get_release` | 成员 | `id`*、分页 | 版本摘要、头信息、`media`、署名、证据摘要；`pagination` 对所有介质的曲目统一分页，空介质不返回 | 没有歌词；曲目来源只有文件名 |
 | `get_track` | 成员 | `id`* | `LoadTrackSummaries` 的摘要 + `detail`（所在版本里的 `ReleaseTrack`，缺失曲目为 `null`） | 没有歌词 |

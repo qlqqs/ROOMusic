@@ -1,5 +1,6 @@
 import { decode as d } from "../../../shared/api";
 import { citationsDecoder, externalText, mediaLangDecoder, mediaSourceOf, mediaTextDecoder } from "../../../shared/api/media-text";
+import { TOTAL_RELATIONS } from "../../../shared/lib/pagination";
 
 // 上限与后端一致（backend/internal/catalog/read.go、groups.go）：超界的响应整体拒绝，而不是截断后显示。
 const MAX_PAGE_ITEMS = 100; // 每页最多 100 个组（maxReleaseRows）
@@ -78,21 +79,41 @@ const releaseGroupSummaryWithAddedAtShape = { ...releaseGroupSummaryShape, added
 // 扫描报告（library）经 api/decoders 模块直接复用它，保证两处对专辑卡片字段的校验一致。
 export const releaseGroupSummaryWithAddedAtDecoder = d.object(releaseGroupSummaryWithAddedAtShape);
 
-// 歌曲列表（api/songs.ts）复用同一个分页解码器。
-export const paginationDecoder = d.object({
+/** 带筛选词的列表与搜索结果的计数上限：超过时 total 固定为 1,000，total_relation 为 gte。 */
+export const BOUNDED_COUNT_LIMIT = 1000;
+
+const boundedPaginationShape = d.object({
   page: d.integer({ min: 1 }),
   page_size: d.integer({ min: 1, max: MAX_PAGE_ITEMS }),
   total: d.integer({ min: 0 }),
+  total_relation: d.oneOf(TOTAL_RELATIONS),
+  has_more: d.boolean(),
 });
+
+// 专辑、歌曲列表与全局搜索结果的分页。计数与页查询来自同一快照，三者不能互相矛盾：
+// - eq：has_more 恰好等于“本页之后还有结果”（page × page_size < total）；
+// - gte：实际至少 1,001 条，本页结束位置不到 1,001 时一定还有下一页，has_more 不能是 false。
+export const boundedPaginationDecoder: d.Decoder<d.Infer<typeof boundedPaginationShape>> = (input, path) => {
+  const pagination = boundedPaginationShape(input, path);
+  const pageEnd = pagination.page * pagination.page_size;
+  if (pagination.total_relation === "gte") {
+    if (pagination.total !== BOUNDED_COUNT_LIMIT) throw new d.DecodeError(`${path}.total`, `total_relation 为 gte 时 total 应为 ${BOUNDED_COUNT_LIMIT}`);
+    if (!pagination.has_more && pageEnd <= BOUNDED_COUNT_LIMIT) throw new d.DecodeError(`${path}.has_more`, "结果超过 1,000 条时，这一页之后一定还有结果");
+  } else if (pagination.has_more !== pageEnd < pagination.total) {
+    throw new d.DecodeError(`${path}.has_more`, "与精确总数矛盾");
+  }
+  return pagination;
+};
+export type BoundedPaginationDTO = d.Infer<typeof boundedPaginationShape>;
 
 const releaseGroupPageDecoder = d.object({
   items: d.array(releaseGroupSummaryDecoder, { max: MAX_PAGE_ITEMS }),
-  pagination: paginationDecoder,
+  pagination: boundedPaginationDecoder,
 });
 
 const releaseGroupAddedPageDecoder = d.object({
   items: d.array(releaseGroupSummaryWithAddedAtDecoder, { max: MAX_PAGE_ITEMS }),
-  pagination: paginationDecoder,
+  pagination: boundedPaginationDecoder,
 });
 
 /** “最近新增”固定最多 8 项，按加入时间倒序。 */

@@ -86,7 +86,7 @@ CATM 会话租约与 CATP 事务写锁均使用 `(命名空间, hashtext(current
 
 q 去首尾空白后最多 200 UTF-8 字节；新接口拒绝非法 UTF-8 与非空白控制字符为 `400 invalid_query`。单字符可搜，空白返回空数组、精确 0。limit 非法为 `400 invalid_limit`；分页沿用首值与偏移溢出校验。查询/安全补全失败整页 `503 database_unavailable`，不回传半页。
 
-专用分页 `{page,page_size,total,total_relation,has_more}`：在完整匹配关系按实体去重后探测 LIMIT 1001；≤1000 返回精确值与 eq，≥1001 返回 1000/gte。页查询独立取 page_size+1 决定 has_more；第 21 页以后仍可浏览，空页仍返回全局下界。不替换其他接口的精确 total。
+专用分页 `{page,page_size,total,total_relation,has_more}`：在完整匹配关系按实体去重后探测 LIMIT 1001；≤1000 返回精确值与 eq，≥1001 返回 1000/gte。`GET /releases`、`/release-groups`、`/tracks` 带 q 时用同一计数与分页字段（`SearchPagination`），无 q 时总数精确、`total_relation=eq`。页查询独立取 page_size+1 决定 has_more；第 21 页以后仍可浏览，空页仍返回全局下界。不替换其他接口的精确 total。
 
 专辑项 `{group:ReleaseGroupSummary,matched_release_id,match}`；曲目项为完整安全 TrackSummary 加 match。match 必传 `{kind,field,role,original,artist_id,alias,release_id,track_id}`，nullable 项显式 null；④ artist_id/alias 恒 null。原文来自命中的有效字段，不返回规范键、路径/rootID/指纹或 HTML。
 
@@ -104,22 +104,24 @@ q 去首尾空白后最多 200 UTF-8 字节；新接口拒绝非法 UTF-8 与非
 
 各分支取 exact/prefix/contains 等级 0/1/2，`rank=等级×2+偏移`（N=0，L=1），两种去标点写法同级，值及实体取所有命中中最小的 rank。六层顺序为原值完全相同 → 去标点完全相同 → 原值开头相同 → 去标点开头相同 → 原值包含 → 去标点包含；`match.kind` 仍按 `rank/2` 返回 `exact|prefix|contains`，`original` 保留实际命中原文。legacy 仍使用原三等级。六层同层按规范化标题 COLLATE C、稳定 ID。说明同等级按自身标题、署名、厂牌、编号与固定角色序打平。发行命中来自有效发行字段或 present 子轨标题/艺人/六类 credit；曲目命中来自自身字段或所属发行字段，某轨 credit 不传播到兄弟轨。专辑按可见成员命中后按 group 去重；代表仍是既有默认/年份规则，matched_release_id 另给实际命中成员。
 
-状态、路径选择、计数、分页及补全使用同一只读 RR 快照；对这类速度敏感的查询按[统一数据库规范](./database-guidelines.md)在事务内局部关闭 JIT（`SET LOCAL jit = off`），不改变数据库全局设置。legacy 下旧两路由匹配/排序不变；新专辑栏复用旧发行谓词，曲目栏只查原表标题/艺人及有效发行标题/艺人/专辑艺人。新投影发布后旧两路由有 q 时默认按相关性排序；组列表显式 `sort=added_at_desc` 保留 F 线的加入时间顺序，仍按完整规范化匹配过滤。无 q 保留原序及精确总数。搜索组摘要同时保留全部可见成员最早的 `added_at`，不能误用代表版本时间。
+状态、路径选择、计数、分页及补全使用同一只读 RR 快照；对这类速度敏感的查询按[统一数据库规范](./database-guidelines.md)在事务内局部关闭 JIT（`SET LOCAL jit = off`），不改变数据库全局设置。legacy 下旧两路由匹配/排序不变；新专辑栏复用旧发行谓词，曲目栏只查原表标题/艺人及有效发行标题/艺人/专辑艺人。新投影发布后旧两路由有 q 时默认按相关性排序；组列表显式 `sort=added_at_desc` 保留 F 线的加入时间顺序，仍按完整规范化匹配过滤。无 q 保留原序及精确总数；三个列表带 q 时总数有界，规则同上文专用分页。搜索组摘要同时保留全部可见成员最早的 `added_at`，不能误用代表版本时间。
 
 ## 已实装的查询策略（内部细节）
 
 - 保留 trigram/short-gram GIN，另用 `md5(normalized_value)` 定长索引定位完全相同层，之后仍比较完整规范键；哈希不是身份判定或安全校验，碰撞不能形成误命中。避免把可达 64 KiB 的键放进 B-tree。
 - `catalog_projection_subject_state.search_title` 与值表/完成标记同事务生成；`catalog_projection_title_order_idx` 用前 128 scalar 作增量排序前缀，SQL 后续仍比较完整标题和 UUID，不截词。组排序标题仍来自当前代表发行，归组/默认版本不复制到该列。
 - 依上述六层依次求完整排序的 top(offset+limit+1)。更高层填满所需窗口时不展开低层；未填满说明该层已完整耗尽，低层仅排除这些已命中的实体。这是精确分页等价变换，不是固定候选上限。深页仍可遍历全部匹配。
-- 逐层探测覆盖该层完整匹配；1,001 实体及 4,097 原始值探测覆盖 N∪L1∪L2。每层最多读取 4,097 条原始搜索值来**选择稀疏/密集 SQL 路径**；不是结果候选、实体总数或页数上限。稀疏路径从 GIN 命中出发；密集路径按完整实体标题序做参数化 EXISTS，并在完整语义下取得该页。建议没有 1,001 实体总数探测，但允许这一内部执行策略判定。重复命中超过 4,096、跨各等级/深页及超长同前缀标题有专门集成反例。
-- 新结果总数仍从唯一实体基表经完整 EXISTS/IN 半连接取前 1,001 实体，没有先物化/聚合全体实体。稀疏路径只在同一快照探测确认原始命中≤4,096后物化**完整原始命中**，不 LIMIT 该集合，不物化传播后的全体实体；这样避免关系索引让 planner 反向逐轨扫描值表。原始策略探测不参与 `total`/`has_more`。旧两路由仍精确 count。
+- 逐层探测覆盖该层完整匹配；1,001 实体及原始值探测覆盖 N∪L1∪L2。每层最多读取 `rawHitProbeLimit+1` 条原始搜索值来**选择稀疏/密集 SQL 路径**（`rawHitProbeLimit`＝65,536，计数、分层取页与加入时间排序共用这一个常量）。阈值按几万行取：作曲家名这类词原始命中几万、涉及的实体只有几百，走密集路径凑不满一页会扫完全库；不是结果候选、实体总数或页数上限。稀疏路径从 GIN 命中出发；密集路径按完整实体标题序做参数化 EXISTS，并在完整语义下取得该页。建议没有 1,001 实体总数探测，但允许这一内部执行策略判定。重复命中超过阈值、跨各等级/深页及超长同前缀标题有专门集成反例。
+- 有界计数取前 1,001 个实体。稀疏路径只在同一快照探测确认原始命中不超过 `rawHitProbeLimit` 后物化**完整原始命中**，不 LIMIT 该集合，避免关系索引让 planner 反向逐轨扫描值表；专辑、发行从唯一实体基表做 IN 判断，曲目从命中传播（`matchingTracksCTE`：曲目命中直接取，发行命中经介质展开，UNION 去重），不从全部曲目逐行判断。密集路径沿实体基表逐个匹配，找满就停。原始策略探测不参与 `total`/`has_more`。精确计数只用于歌曲页播放队列，从全部命中传播。
+- 歌曲页带 q 按加入时间、艺人排序也按探测分两路：稀疏时只给 `matching_tracks` 里的曲目算排序键（`OFFSET 0` 边界），再排序取页；密集时沿排序索引逐首匹配，凑满就停。不能写成“排序索引扫描 + 与命中集合半连接”，规划器会为凑满一页对每行重扫命中集合。旧搜索只走前一路。
+- 专辑页带 q 按加入时间排序（`addedAtPageSQL`）用同一探测：稀疏时从命中传播出组，只为这些组算可见成员最早的 `created_at`；密集时沿 `releases_created_idx` 倒序走发行，只在组内最早的可见成员处产出该组，再做完整匹配，凑满就停。两路都按 `added_at DESC, group_id DESC`，摘要由 `loadSearchGroups` 按页读取。
 - PostgreSQL 在当前 locale 中用 `[[:alnum:]]{3}` 分别判断一般键、编号键及两者去标点键是否具备连续三个字母/数字（可提取 trigram 的保守充分条件）。不足时使用 short-gram GIN，并把完整 LIKE 保留为残差；不在 Go 中仅凭 rune 数猜词法。这样避免复用的通用计划对不可提取 trigram 的短词做整棵 trigram 索引扫描。普通与编号的原键、去标点键分别相同时合并重复分支，未启用的 L1/L2 不展开；参数仍绑定。
 - 密集路径的关联 EXISTS 先按 track_id/release_id 读取当前来源的全部字段（子查询 `OFFSET 0` 保留边界），再应用完整匹配残差。不能让通用计划把全局热门词 GIN 命中重复执行数千次；语句复用后的 HTTP 热测及来源边界单测同时覆盖。
 - 搜索与浏览缓存的重建共用 catalog 的 `readWithLocalJITOff`，只在只读 RR 事务内 `SET LOCAL jit = off`；没有全局 JIT、`enable_*`、`plan_cache_mode` 或最短查询长度开关。语句复用后的热测同样纳入验收，不能只用新连接的单次 EXPLAIN 声称达标。
 - 密集专辑候选沿发行规范标题索引流，只保留各组按既有默认/年份/创建时间/ID规则选出的当前可见代表；完整匹配仍检查全组成员。最后同标题按 **group ID** 打平，不误用发行 ID。`releases(group_id,id)` 支持局部成员查找；可见性 EXISTS 按发行早停，避免首屏之前聚合十万轨。
 - top-k 的 OFFSET 加 `limit+1` 采用先判断剩余额度的 bigint 安全加法；极大但合法的页码仍返回空页与正确总数，不能变成 503，不能收紧旧分页合同。
 - 仅对已选页补最佳命中说明与安全摘要。专辑说明分别读取发行值和 present 曲目值，避免对每首兄弟轨重复读取发行值；六类 credit 不传播到兄弟轨。
-- I10热门艺人说明按track与release两条来源分支分别定位后UNION ALL，保持专辑发行值只在发行来源行读取、轨级署名不传播兄弟轨；来源先取齐字段再匹配，不限制候选。0030为有效署名新增身份＋track/release覆盖索引，避免每个页内来源重扫热门身份全部署名。原值归属仍须唯一artist且名字原文一致。旧列表精确计数从完整命中来源传播再按实体去重，不做1001截断；新接口仍保留有界计数与原策略探测。
+- I10热门艺人说明按track与release两条来源分支分别定位后UNION ALL，保持专辑发行值只在发行来源行读取、轨级署名不传播兄弟轨；来源先取齐字段再匹配，不限制候选。0030为有效署名新增身份＋track/release覆盖索引，避免每个页内来源重扫热门身份全部署名。原值归属仍须唯一artist且名字原文一致。歌曲页播放队列的精确计数从完整命中来源传播再按实体去重，不做1001截断。
 
 ## 验证
 
@@ -141,7 +143,7 @@ q 去首尾空白后最多 200 UTF-8 字节；新接口拒绝非法 UTF-8 与非
 
 `artists_state`进入preparing/ready，状态epoch组合两项能力代次。建议页ready时available_types含artists，未就绪不查询半图；艺人结果读取未就绪返回503 artist_catalog_preparing。旧专辑/曲目检索继续服务，所有摘要refs在同快照检查ready。
 
-名字匹配先查artist_search_names，再经有效署名关系传播到发行/曲目；单轨credit不得泄漏到兄弟轨。主名匹配用artist_name，别名为artist_alias并返回明确artist_id/alias及传播role；计数/排序/分页仍沿原1000阈值，旧路由精确total不变。艺人数组项目为`{artist:ArtistSummary,match}`。
+名字匹配先查artist_search_names，再经有效署名关系传播到发行/曲目；单轨credit不得泄漏到兄弟轨。主名匹配用artist_name，别名为artist_alias并返回明确artist_id/alias及传播role；计数/排序/分页仍沿原1000阈值。艺人数组项目为`{artist:ArtistSummary,match}`。
 
 规范化搜索在同一快照为已选页的角色署名命中补充 `match.artist_id`。身份按同曲目同角色的有效署名与原文边界匹配，规则见[艺人合同](./artist-contracts.md)。仅匹配唯一有效身份时返回 ID，其余返回 null；命中原文仍由 `match.original` 提供。
 

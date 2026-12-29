@@ -37,7 +37,7 @@ func (handlers *Handlers) listReleaseGroups(responseWriter http.ResponseWriter, 
 	}
 	httpserver.WriteJSON(responseWriter, http.StatusOK, map[string]any{
 		"items":      result.Items,
-		"pagination": map[string]any{"page": params.Page, "page_size": params.PageSize, "total": result.Total},
+		"pagination": result.SearchPagination,
 	})
 }
 

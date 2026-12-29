@@ -30,13 +30,20 @@ type SearchTrackItem struct {
 	Match SearchMatch `json:"match"`
 }
 
-// SearchPagination 与旧目录的精确计数分页分开，1,000 是计数预算而非可翻页上限。
+// SearchPagination 用于搜索与带筛选词的列表，1,000 是计数预算而非可翻页上限：
+// TotalRelation 为 gte 时 Total 只是下界，翻页看 HasMore。
 type SearchPagination struct {
 	Page          int    `json:"page"`
 	PageSize      int    `json:"page_size"`
 	Total         int64  `json:"total"`
 	TotalRelation string `json:"total_relation"`
 	HasMore       bool   `json:"has_more"`
+}
+
+// ExactPagination 是总数精确时的分页，是否还有下一页由总数得出。
+func ExactPagination(page, pageSize int, total int64) SearchPagination {
+	return SearchPagination{Page: page, PageSize: pageSize, Total: total, TotalRelation: "eq",
+		HasMore: total-int64(page-1)*int64(pageSize) > int64(pageSize)}
 }
 
 // SearchParams 已由 HTTP 边界验证；支持专辑、曲目及已发布的艺人。
