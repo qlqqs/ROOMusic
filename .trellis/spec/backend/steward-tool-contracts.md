@@ -12,6 +12,8 @@
 
 受保护的会话写入按路径家族拒用。目录浏览与全局诊断导出的读取项标记为 `ModelSafe=false`，清单给出拒用理由。单专辑诊断报告 `GET /api/v1/admin/diagnostics/release-groups/{id}` 适用通用读取。诊断 SQL 使用独立只读账号，文件诊断的绝对路径限定在实例数据目录和部署目录。完整边界见 [ADR 0005 第 3 节](../../../docs/architecture/adr/0005-steward-data-and-egress.md)。
 
+同时接受 `page` 和 `page_size` 的具名读取接口，结果超过 64 KiB 时自动缩页（`apitools` 的 `fitPage`）。页长逐次减半，除不尽原偏移时再减到能整除，新页始终从原页首项开始。先按首次结果里各项的字节数算出哪一档放得下，直接用这一档重新读取，一般只重查一次，仍超出时继续减半。返回的 `pagination` 是实际页码与页长。缩到单项仍超出时，`api_list_conflicts` 与 `api_get_match_candidate` 返回 `result_too_large`，其余按通用规则截断。
+
 后台整理和后台调查各用独立注册表。调查从对话工具中自动选取 `ScopeRead`，另加入 `file_issue_report`。个人范围的 `find_api` 和 `call_api` 即使标记为 `ReadOnly` 也不进入调查；每次预览和调用仍检查身份与可用条件。
 
 写工具沿用 shared 预览。方案项、预览和开始／结束事件提供 `label`、`sensitive`、`user_fields`；预览另有 `summary`。会话详情的 `messages[].tool_calls[]` 仅对延迟工具按当前注册表补上 `label` 和布尔值 `sensitive`。用户字段为 `{name,label,secret,optional?}`。确认接口的 `user_values` 以方案项 ID 和字段名索引，只在当前执行请求内传递。可选字段省略表示沿用原值，显式提交空串表示清除密钥或代理密码；不写入管家数据库、模型历史、日志或事件。已批准项恢复时若填写值已失效，记为失败并要求重新发起。

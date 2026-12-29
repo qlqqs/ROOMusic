@@ -169,10 +169,10 @@ func (d diagnosticSettings) features(ctx context.Context) (any, error) {
 	} else {
 		out.UpdateCheck = &updateSummary{Enabled: u.Enabled, ForcedOff: u.ForcedOff}
 	}
-	if i, err := d.insights.Status(ctx); err != nil {
+	if enabled, err := d.insights.Enabled(ctx); err != nil {
 		codes = append(codes, "features_insights_unavailable")
 	} else {
-		out.Insights = &insightsSummary{Enabled: i.Enabled}
+		out.Insights = &insightsSummary{Enabled: enabled}
 	}
 	if len(codes) > 0 {
 		return out, codes

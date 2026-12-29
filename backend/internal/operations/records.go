@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/platform/i18n"
+	"github.com/qlqq/roomusic/backend/internal/platform/shortcache"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 )
 
@@ -197,11 +198,34 @@ func listFilter(params ListParams) (where string, arguments []any) {
 	return " WHERE " + strings.Join(filters, " AND "), arguments
 }
 
-// List 按时间倒序（再按 ID 倒序）返回一页记录。
+// allRecordsCount 保存全部记录的条数。每次写入 operations 都推进 indexes 修订号，同一个键的结果不会变，有效期只用来清掉旧键。
+var allRecordsCount = shortcache.Cache[int64]{TTL: time.Minute}
+
+// allRecordsCountKeySQL 先区分数据库，再取 operations 所属域的修订号。
+const allRecordsCountKeySQL = `SELECT concat_ws('/',current_database(),'catalog_read_revisions'::regclass::oid,indexes) FROM catalog_read_versions WHERE id`
+
+// countRecords 返回满足筛选的条数。没有筛选时要扫完整张表，按修订号缓存；修订号先于条数读取，条数不会比键旧。
+func countRecords(ctx context.Context, database Queryer, where string, arguments []any) (int64, error) {
+	count := func(ctx context.Context) (total int64, err error) {
+		err = database.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations o"+where, arguments...).Scan(&total)
+		return total, err
+	}
+	if where != "" {
+		return count(ctx)
+	}
+	var key string
+	if err := database.QueryRowContext(ctx, allRecordsCountKeySQL).Scan(&key); err != nil {
+		return 0, err
+	}
+	// 读取由同时到达的请求共用，发起者离开时不取消。
+	return allRecordsCount.Get(key, func() (int64, error) { return count(context.WithoutCancel(ctx)) })
+}
+
+// List 按时间倒序（再按 ID 倒序）返回一页记录。不带筛选时总数来自缓存，database 不能是写过操作记录的事务。
 func List(ctx context.Context, database Queryer, params ListParams) (Page, error) {
 	where, arguments := listFilter(params)
-	var total int64
-	if err := database.QueryRowContext(ctx, "SELECT COUNT(*) FROM operations o"+where, arguments...).Scan(&total); err != nil {
+	total, err := countRecords(ctx, database, where, arguments)
+	if err != nil {
 		return Page{}, fmt.Errorf("%w: count operations: %w", ErrQuery, err)
 	}
 	next := len(arguments) + 1
