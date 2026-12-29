@@ -32,7 +32,7 @@ clearly named application service, not a circular callback chain.
 
 `platform/revisioncache` 是只依赖标准库的机制包：按修订号缓存一份只读结果，后台单飞重建。`catalog`（浏览缓存）、`catalog/governance`（待认领集合）与 `inbox`（待处理索引）可导入；等待上限、重建间隔下限与失败日志由使用方给出，不把 SQL 或业务判断放进来。
 
-`platform/shortcache` 是只依赖标准库与 `golang.org/x/sync/singleflight` 的机制包：合并同键的并发读取，成功结果短暂保存。`catalog/governance`（艺人候选计数）、`catalog/httpapi`（曲库计数）、`operations`（操作记录总数）、`curation/httpapi`（整理进度与分类）、`subsonic/httpapi`（扫描时的曲目数）与 `app`（后台队列）可导入；键与有效期由使用方给出，加载函数用 `context.WithoutCancel`，发起请求断开不影响同时等待的请求。不把 SQL 或业务判断放进来。
+`platform/shortcache` 是只依赖标准库与 `golang.org/x/sync/singleflight` 的机制包：合并同键的并发读取，成功结果短暂保存。`catalog/governance`（艺人候选计数）、`catalog/httpapi`（曲库计数）、`operations`（操作记录总数）、`curation/httpapi`（整理进度与分类）、`subsonic/httpapi`（扫描时的曲目数）与 `app`（后台队列）可导入；键与有效期由使用方给出，加载函数用 `context.WithoutCancel`，发起请求断开不影响同时等待的请求。不把 SQL 或业务判断放进来。 不随发起者取消由 `TestSharedReadsOutliveTheInitiatingRequest`（app）与 `TestScanStatusCountOutlivesTheInitiatingRequest`（subsonic/httpapi）覆盖。
 
 `platform/weborigin` 是只依赖标准库的平台叶子包；`identity` 与 `platform/config` 允许导入它，共用来源解析与规范化。
 

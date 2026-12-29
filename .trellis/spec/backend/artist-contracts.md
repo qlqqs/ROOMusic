@@ -149,7 +149,7 @@ scan 层发行 `release_artist/album_artist` 与专辑艺人 correction 层为�
 
 候选有两种读取：候选列表与收件箱索引整库计算；收件箱一页按键读取（`ReadInboxArtists`），名字候选先由两位艺人反查名字键，再只解析两端都在其中的信号，同一外部艺人按外部编号，身份候选按编号。两种读取共用信号解析、分组与排除的 SQL 片段。人工覆盖的排除写成 `NOT EXISTS`，不写成左连接后取空：覆盖表为空时后者被估成一行，整库计算会退化成逐行全扫。
 
-候选列表的三个待处理计数由读取连接池的 `governance.Store` 缓存，经 `shortcache` 保存 1 分钟，当前页每次现算；计数的键、计数与当前页在同一只读快照里读取。键由两部分组成：`catalog_read_versions` 中 `catalog`、`indexes`、`merge_inputs`、`inbox` 四个修订号之和，以及待决定的艺人身份建议（`curation_model_exceptions`）的编号摘要。开始采纳或放弃建议只改这张表、不推进修订号，所以要另算摘要。计数读到的其余表只随四个域里的表同事务写入，新增写入路径要保持这一点。共用的统计不随发起请求取消。
+候选列表的三个待处理计数由读取连接池的 `governance.Store` 缓存，经 `shortcache` 保存 1 分钟，当前页每次现算；计数的键、计数与当前页在同一只读快照里读取。键由两部分组成：`catalog_read_versions` 中 `catalog`、`indexes`、`merge_inputs`、`inbox` 四个修订号之和，以及待决定的艺人身份建议（`curation_model_exceptions`）的编号摘要。开始采纳或放弃建议只改这张表、不推进修订号，所以要另算摘要。计数读到的其余表只随四个域里的表同事务写入，新增写入路径要保持这一点。共用的统计不随发起请求取消。 测试 `TestPostgreSQLArtistCandidate(CountsFollowRevisions|IdentityCountFollowsSuggestionState|CountsBelongToTheirStore)`。
 
 一一对应信号按 UUID 排列名字键和写法，`role` 标明左侧是 `album_artist` 或 `track_artist`。候选读取按角色提供 `album_artist_name` 和 `track_artist_name`，与两位艺人的 ID 顺序无关。同一组先按理由去重，再取最多三个例子，证据总数保留所有出处。
 

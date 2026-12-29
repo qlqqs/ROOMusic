@@ -26,7 +26,7 @@
 - 列表经 `operations.Reader` 读取，`app` 建一份，网页接口与管家的 `list_operations` 共用。不带任何筛选时，`total` 取自它持有的缓存：
   键是 `catalog_read_versions` 的 `indexes`，每次写入 `operations` 都推进它，所以总数与现算一致，后台持续写入时每次读取仍重新统计；
   有效期 1 分钟只用来清掉旧键，共用的统计不随发起请求取消。带筛选的总数每次现算。
-  包级 `operations.List` 供在事务里读取的调用方使用，不经过缓存。
+  包级 `operations.List` 供在事务里读取的调用方使用，不经过缓存。测试 `TestPostgreSQL(ReaderCountsAllRecordsOncePerRevision|ListInTransactionKeepsReaderCacheClean|ReadersKeepSeparateTotals)`。
 - 记录永久保留，没有清理，不提供“回滚到某点”。
 
 ### 4.4 操作分组与按发行撤销批次
