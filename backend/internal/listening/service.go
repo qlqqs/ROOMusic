@@ -1,5 +1,6 @@
 // Package listening 拥有播放历史：每个用户各自的真实播放记录（play_history 表）、计一次播放的服务端校验、
-// “最近播放的发行”、按曲目汇总的历史读取与删除。记录引用曲目 ID，发行归属属于 catalog，只经 catalog 的公开读取函数换算，
+// “最近播放的发行”、按曲目汇总的历史读取与删除。每首曲目的次数与最后播放时间在 play_history_track_stats，
+// 由 play_history 上的触发器维护，代码不直接写。记录引用曲目 ID，发行归属属于 catalog，只经 catalog 的公开读取函数换算，
 // 这里不读目录的私有表。本包不含 HTTP；用户 ID、幂等键与曲目 ID 都必须是 UUID 文本，由传输层校验。
 package listening
 

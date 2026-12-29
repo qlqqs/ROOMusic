@@ -156,11 +156,14 @@ func TestPostgreSQLHistoryHTTPValidationAndFailures(t *testing.T) {
 	}
 	mustExec(t, app, `UPDATE sessions SET expires_at=NOW()+interval '1 hour' WHERE user_id=$1::uuid`, member.id)
 	// 鉴权可用而历史表暂时不可用：三个路由统一 503，不把错误当空结果。
+	// 列表读汇总表，删除写播放记录表，两张表一起改名。
 	mustExec(t, app, `ALTER TABLE play_history RENAME TO history_unavailable`)
+	mustExec(t, app, `ALTER TABLE play_history_track_stats RENAME TO history_stats_unavailable`)
 	for _, route := range routes {
 		requireAPIError(t, app.request(t, route.method, route.path, nil, &member, nil), 503, "database_unavailable")
 	}
 	mustExec(t, app, `ALTER TABLE history_unavailable RENAME TO play_history`)
+	mustExec(t, app, `ALTER TABLE history_stats_unavailable RENAME TO play_history_track_stats`)
 	// 鉴权自身查库失败仍遵守既有 401 合同。
 	mustExec(t, app, `ALTER TABLE sessions RENAME TO sessions_unavailable`)
 	for _, route := range routes {

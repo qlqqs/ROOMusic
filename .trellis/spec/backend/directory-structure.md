@@ -167,7 +167,7 @@ C2 的 B3 已将治理实现移到 `catalog/governance`，其 `Store` 经 `NewSt
   经 library 公开合同核对目录；`playback/analysis` 是只管 ffmpeg 与 PCM 计算的叶子包，由 `app.OpenAnalysis` 探测并装配，见[后台音频分析合同](./audio-analysis-contracts.md)。
 - `catalog` 核心的 `track_analysis.go` 拥有表 `track_analyses`（2026-11-08，迁移 0033）：待分析候选、分析结果写入、按曲目读取（含按 Roon 的曲目与专辑增益）与进度计数；
   `catalog/httpapi` 的分析接口不导入 `playback/analysis`，分析器版本由 `app` 经 `WithAnalysisVersion` 注入。
-- `listening` 拥有播放历史（`play_history` 表）：计次门槛的服务端校验、按用户隔离的记录、最近播放的发行与清除；曲目时长与所在发行只经
+- `listening` 拥有播放历史（`play_history` 表）与每首曲目的汇总（`play_history_track_stats`，由 `play_history` 上的触发器维护，代码不直接写）：计次门槛的服务端校验、按用户隔离的记录、最近播放的发行与清除；曲目时长与所在发行只经
   `catalog.LoadTrackDuration`、`catalog.LoadTrackPlacements` 读取，HTTP 层经 identity 鉴权，所有 SQL 都带 `user_id`，路径与请求体里没有用户 ID。
   见[播放历史合同](./listening-contracts.md)。
 - `personal` 拥有收藏及歌单的本人关系、集合/歌单修订号、成功幂等收据与撤销凭证；只经 `catalog` 批量读取安全事实，
