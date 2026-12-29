@@ -62,8 +62,9 @@ func (h *Handlers) legacyStarred2(r *http.Request) protocol.Response {
 			album := item.Album
 			value, ok := byID[album.GroupID]
 			if !ok {
+				// 改前的占位没有 AlbumTitle，名字是空串；现在有意改为收藏时保存的标题，参照随之补上，其余仍是改前写法。
 				value = catalog.BrowseAlbum{ID: album.GroupID, AddedAt: item.CreatedAt,
-					Representative: catalog.ReleaseSummary{Title: album.Title, Artist: album.Artist}}
+					Representative: catalog.ReleaseSummary{AlbumTitle: album.Title, Title: album.Title, Artist: album.Artist}}
 			}
 			albums = append(albums, value)
 		}

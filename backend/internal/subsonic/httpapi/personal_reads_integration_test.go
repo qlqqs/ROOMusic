@@ -3,10 +3,12 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/qlqq/roomusic/backend/internal/catalog"
+	"github.com/qlqq/roomusic/backend/internal/catalog/testsupport"
 	"github.com/qlqq/roomusic/backend/internal/personal"
 	"github.com/qlqq/roomusic/backend/internal/platform/uuid"
 	"github.com/qlqq/roomusic/backend/internal/playback"
@@ -167,6 +170,78 @@ func TestPostgreSQLSubsonicStarred2EmptyAndPreparing(t *testing.T) {
 	empty, _, _ := f.requireSameResponse(f.request(f.member), f.handlers.getStarred2, f.handlers.legacyStarred2, "json", "xml")
 	if body := f.encode("json", empty); !strings.Contains(body, `"starred2":{"artist":[],"album":[],"song":[]}`) {
 		t.Fatalf("空收藏应是三个空数组：%s", body)
+	}
+}
+
+// 曲目全部缺失的收藏专辑沿用收藏时保存的标题，保存的标题为空时与网页收藏页同一句占位；可用专辑的输出不变。
+func TestPostgreSQLSubsonicStarredUnavailableAlbumNames(t *testing.T) {
+	f := newPersonalReadsFixture(t)
+	f.library(3, 2)
+	f.artistsReady()
+	saved, untitled, present := fixtureID(groupKind, 1), fixtureID(groupKind, 2), fixtureID(groupKind, 3)
+	for _, id := range []string{saved, untitled, present} {
+		if response := f.handlers.star(f.request(f.member, "albumId", id)); response.Error != nil {
+			t.Fatalf("收藏专辑：%+v", response.Error)
+		}
+	}
+	// 按客户端收到的 JSON 核对，两个接口的专辑都以 ID 为键。
+	read := func(name string, handle func(*http.Request) protocol.Response) map[string]map[string]any {
+		t.Helper()
+		var body struct {
+			Response map[string]json.RawMessage `json:"subsonic-response"`
+		}
+		var starred struct {
+			Albums []map[string]any `json:"album"`
+		}
+		encoded := f.encode("json", handle(f.request(f.member)))
+		if err := json.Unmarshal([]byte(encoded), &body); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(body.Response[name], &starred); err != nil {
+			t.Fatalf("%s 响应 %s：%v", name, encoded, err)
+		}
+		albums := map[string]map[string]any{}
+		for _, album := range starred.Albums {
+			albums[album["id"].(string)] = album
+		}
+		if len(albums) != 3 {
+			t.Fatalf("%s 列出 %d 张专辑，期望 3 张：%s", name, len(albums), encoded)
+		}
+		return albums
+	}
+	endpoints := map[string]func(*http.Request) protocol.Response{"starred2": f.handlers.getStarred2, "starred": f.handlers.getStarred}
+	before := map[string]map[string]map[string]any{}
+	for name, handle := range endpoints {
+		before[name] = read(name, handle)
+	}
+
+	// 收藏之后改名，区分保存的标题与现在的标题。
+	f.exec(`UPDATE releases SET title='改名后的专辑' WHERE id=$1`, fixtureID(releaseKind, 1))
+	testsupport.RefreshFieldLayers(t, f.database, fixtureID(releaseKind, 1))
+	f.exec(`UPDATE favorite_albums SET saved_title='' WHERE group_id=$1`, untitled)
+	f.exec(`UPDATE tracks SET source_status='missing' WHERE id=ANY($1::text[]::uuid[])`, libraryTracks(1, 4))
+
+	page, err := f.handlers.browse.Personal.FavoriteAlbums(t.Context(), f.member.ID, personal.Page{Number: 1, Size: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	web := map[string]personal.PersonalAlbum{}
+	for _, item := range page.Items {
+		web[item.Album.GroupID] = item.Album
+	}
+	for name, handle := range endpoints {
+		after := read(name, handle)
+		for id, want := range map[string]string{saved: "专辑 1", untitled: "暂时不可用的专辑"} {
+			if web[id].Available || web[id].Title != want {
+				t.Fatalf("网页收藏页的专辑为 %+v，期望不可用、标题 %q", web[id], want)
+			}
+			if album := after[id]; album["name"] != want || album["sortName"] != want || album["songCount"] != 0.0 {
+				t.Errorf("%s 的不可用专辑为 %v，期望 name、sortName 为 %q", name, album, want)
+			}
+		}
+		if before[name][present]["name"] != "专辑 3" || !reflect.DeepEqual(after[present], before[name][present]) {
+			t.Errorf("%s 的可用专辑由 %v 变为 %v", name, before[name][present], after[present])
+		}
 	}
 }
 
