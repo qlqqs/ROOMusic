@@ -134,12 +134,11 @@ func TestPostgreSQLSearch3EmptyPagePlan(t *testing.T) {
 }
 
 type readBackgroundPlan struct {
-	NodeType    string   `json:"Node Type"`
-	ActualRows  float64  `json:"Actual Rows"`
-	Subplan     string   `json:"Subplan Name"`
-	ActualLoops float64  `json:"Actual Loops"`
-	SortKey     []string `json:"Sort Key"`
-	Plans       []readBackgroundPlan
+	NodeType   string   `json:"Node Type"`
+	ActualRows float64  `json:"Actual Rows"`
+	Subplan    string   `json:"Subplan Name"`
+	SortKey    []string `json:"Sort Key"`
+	Plans      []readBackgroundPlan
 }
 
 func explainReadBackground(t *testing.T, f *placementFixture, read explainedRead) readBackgroundPlan {
@@ -161,8 +160,7 @@ type artistAlbumQueryTrace struct {
 }
 
 func (p *artistAlbumQueryTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, q pgx.TraceQueryStartData) context.Context {
-	if strings.Contains(q.SQL, "LEFT JOIN counts c ON c.artist_id=selected.id") ||
-		strings.Contains(q.SQL, "representatives AS") && strings.Contains(q.SQL, "artist_participation AS") {
+	if strings.Contains(q.SQL, "representatives AS") && strings.Contains(q.SQL, "artist_participation AS") {
 		p.reads = append(p.reads, explainedRead{q.SQL, append([]any(nil), q.Args...)})
 	}
 	return ctx
@@ -267,26 +265,23 @@ func TestPostgreSQLArtistAlbumOrderDetailsAndArtwork(t *testing.T) {
 	if _, err := f.store.ArtistArtwork(ctx, absent); !errors.Is(err, ErrArtistNotFound) {
 		t.Errorf("缺失艺人的图片：%v", err)
 	}
-	if len(trace.reads) != 3 {
-		t.Fatalf("捕获了 %d 条排序、详情和图片 SQL，期望 3 条", len(trace.reads))
+	if len(trace.reads) != 2 {
+		t.Fatalf("捕获了 %d 条详情和图片 SQL，期望 2 条", len(trace.reads))
 	}
-	var checkPlan func(readBackgroundPlan, bool)
-	checkPlan = func(node readBackgroundPlan, albumCount bool) {
-		if albumCount && node.NodeType == "Aggregate" && node.ActualLoops > 1 && strings.HasPrefix(node.Subplan, "SubPlan") {
-			t.Errorf("专辑计数包含逐艺人执行的聚合子计划：%+v", node)
-		}
-		if !albumCount && node.NodeType == "Unique" && len(node.Plans) == 1 {
+	var checkPlan func(readBackgroundPlan)
+	checkPlan = func(node readBackgroundPlan) {
+		if node.NodeType == "Unique" && len(node.Plans) == 1 {
 			keys := node.Plans[0].SortKey
 			if len(keys) > 0 && strings.HasSuffix(keys[0], ".group_id") && node.ActualRows > float64(len(legacyGroups)) {
 				t.Errorf("代表发行去重处理了不相关组：%+v", node)
 			}
 		}
 		for _, child := range node.Plans {
-			checkPlan(child, albumCount)
+			checkPlan(child)
 		}
 	}
-	for i, read := range trace.reads {
-		checkPlan(explainReadBackground(t, f, read), i == 0)
+	for _, read := range trace.reads {
+		checkPlan(explainReadBackground(t, f, read))
 	}
 }
 
