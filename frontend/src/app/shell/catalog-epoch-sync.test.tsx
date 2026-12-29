@@ -35,7 +35,7 @@ describe("外壳目录状态自动同步", () => {
     const { api, publish, state, reads } = setup();
     api.on("GET", "/api/v1/release-groups", () => jsonResponse(200, {
       items: albumGroups(1, () => ({ title: state().search_mode === "legacy" ? "旧目录结果" : "新目录结果" })),
-      pagination: { page: 1, page_size: 12, total: 1 },
+      pagination: { page: 1, page_size: 12, total: 1, total_relation: "eq", has_more: false },
     }));
     renderApp({ path: "/albums?q=爱" });
     await tick(100);
