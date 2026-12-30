@@ -25,8 +25,49 @@
   }
 }
 
+/*
+ * 整页宽屏：占满标题行与输入框之间的高度（对话区是纵向 flex），内容收进与它们同一列（--steward-column 由整页算好）。
+ * 滚动条两侧对称留位，内容与标题行、输入框居中在同一条线上；上下边缘渐隐，代替原来横贯全宽的分隔线。
+ */
+.thread[data-wide] {
+  flex: 1 1 0;
+  scrollbar-gutter: stable both-edges;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 var(--space-4), #000 calc(100% - var(--space-8)), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--space-4), #000 calc(100% - var(--space-8)), transparent);
+}
+
+.thread[data-wide] .threadBody {
+  width: min(100%, var(--steward-column));
+  padding: var(--space-4) 0 var(--space-8);
+}
+
+/* 整页宽屏的空白新对话：开头、输入框与建议作为一组，在对话区里竖直居中（开头与建议的自动外边距把这一组夹在中间）。 */
+.blankIntro,
+.blankSuggestions {
+  display: grid;
+  gap: var(--space-3);
+  width: var(--steward-column);
+  margin-inline: auto;
+}
+
+.blankIntro {
+  margin-block: auto var(--space-2);
+}
+
+.blankSuggestions {
+  margin-block-end: auto;
+  padding-bottom: var(--space-8);
+}
+
 .loading {
   padding: var(--space-4);
+}
+
+/* 整页宽屏：加载中与读取失败收进对话那一列（--steward-column 由整页算好）。 */
+.loading[data-wide] {
+  width: var(--steward-column);
+  margin-inline: auto;
+  padding-inline: 0;
 }
 
 /* 用户的话：右侧浅底。 */
@@ -279,6 +320,14 @@
 .guideDock {
   padding: var(--space-3) var(--space-4) var(--space-4);
   border-top: 1px solid var(--color-divider);
+}
+
+/* 整页宽屏：与标题、输入框同一列，上面不画横贯全宽的分隔线。 */
+.guideDock[data-wide] {
+  width: var(--steward-column);
+  margin-inline: auto;
+  padding-inline: 0;
+  border-top: 0;
 }
 
 /* 输入框下的模型选择框：细边框、芯片图标、模型名（省略号）与箭头，最宽约为工具行的一半。 */

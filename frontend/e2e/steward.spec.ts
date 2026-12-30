@@ -1,4 +1,5 @@
-import { expectNoHorizontalOverflow } from "./support/checks";
+import type { Locator } from "@playwright/test";
+import { expectNoHorizontalOverflow, expectNoSeriousViolations } from "./support/checks";
 import { expect, test } from "./support/fixtures";
 import { heading } from "./support/locators";
 import { tabBar } from "./support/settings";
@@ -126,6 +127,123 @@ test.describe("管家对话", () => {
       await expect(entry).toBeFocused();
     });
   }
+
+  for (const { width, height } of [{ width: 1440, height: 900 }, { width: 2560, height: 1440 }]) {
+    test(`${width}px：整页的标题、对话内容与输入框在同一列；空白新对话的介绍、输入框与建议居中成组`, async ({ page, backend }) => {
+      await page.setViewportSize({ width, height });
+      await backend.start({ signedInAs: "curator" });
+      const mock = await installStewardMock(page);
+      const seeded = seedConversation(mock, "上一次的对话", "上个月新加了哪些专辑？");
+      await page.goto(`/steward/${seeded.id}`);
+      const conversation = page.getByRole("region", { name: "对话" });
+      const input = conversation.getByRole("textbox", { name: "回复小蓝" });
+      await expect(conversation.getByText("上个月新加了哪些专辑？")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+
+      const boxOf = async (label: string, target: Locator) => {
+        const box = await target.boundingBox();
+        if (box === null) throw new Error(`${label}没有布局`);
+        return box;
+      };
+      // 标题行、对话内容（回合的外层）与输入框的外框。
+      const composerBox = input.locator("xpath=..");
+      const region = await boxOf("对话区", conversation);
+      const composer = await boxOf("输入框", composerBox);
+      const header = await boxOf("标题行", conversation.getByRole("heading", { level: 1 }).locator("xpath=.."));
+      const body = await boxOf("对话内容", conversation.locator("[data-wide] > div").filter({ hasText: "上个月新加了哪些专辑？" }).first());
+      for (const [label, box] of [["标题行", header], ["对话内容", body]] as const) {
+        expect(Math.abs(box.x - composer.x), `${label}与输入框左缘对齐（${box.x} 与 ${composer.x}）`).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.width - composer.width), `${label}与输入框同宽（${box.width} 与 ${composer.width}）`).toBeLessThanOrEqual(1);
+      }
+      expect(composer.width, "列宽下限").toBeGreaterThanOrEqual(719);
+      expect(composer.width, "列宽上限").toBeLessThanOrEqual(881);
+      expect(Math.abs(composer.width - (width === 1440 ? 720 : 880)), `${width}px 的列宽（实际 ${composer.width}）`).toBeLessThanOrEqual(1);
+      expect(Math.abs(composer.x - region.x - (region.x + region.width - composer.x - composer.width)), "这一列在对话区里居中").toBeLessThanOrEqual(1);
+      await expectNoHorizontalOverflow(page, `整页对话 @${width}px`);
+
+      // 空白新对话：同一列，这一组在对话区里上下居中，标题只给读屏。
+      await page.getByRole("navigation", { name: "对话" }).getByRole("button", { name: "新对话" }).click();
+      await expect(page).toHaveURL(/\/steward$/);
+      const intro = await boxOf("介绍", conversation.locator("[data-steward-blank]"));
+      const blankInput = await boxOf("空白对话的输入框", conversation.getByRole("textbox", { name: "询问小蓝" }).locator("xpath=.."));
+      const suggestions = await boxOf("建议", conversation.getByRole("list", { name: "建议" }));
+      for (const box of [intro, blankInput, suggestions]) {
+        expect(Math.abs(box.x - composer.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.width - composer.width)).toBeLessThanOrEqual(1);
+      }
+      expect(intro.y + intro.height).toBeLessThanOrEqual(blankInput.y);
+      expect(blankInput.y + blankInput.height).toBeLessThanOrEqual(suggestions.y);
+      const above = intro.y - region.y;
+      const below = region.y + region.height - (suggestions.y + suggestions.height);
+      expect(Math.abs(above - below), `上下留白相近（上 ${above}，下 ${below}）`).toBeLessThanOrEqual(48);
+      const title = conversation.getByRole("heading", { level: 1, name: "新对话" });
+      await expect(title).toHaveCount(1);
+      expect((await boxOf("读屏标题", title.locator("xpath=.."))).width).toBeLessThanOrEqual(1);
+      await expectNoHorizontalOverflow(page, `空白新对话 @${width}px`);
+      await expectNoSeriousViolations(page, `空白新对话 @${width}px`);
+    });
+  }
+
+  test("1920px：加载中、读取失败、对话不存在、正在打开最近的对话与底部的设置引导，都和标题行在同一列", async ({ page, backend }) => {
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await backend.start({ signedInAs: "curator" });
+    // 已有对话，之后模型密钥要重新填写：对话还能看，输入框的位置换成设置引导。
+    const mock = await installStewardMock(page, { settings: { key_needs_reentry: true } });
+    const seeded = seedConversation(mock, "上一次的对话", "上个月新加了哪些专辑？");
+    const conversation = page.getByRole("region", { name: "对话" });
+
+    const expectInColumn = async (label: string, target: Locator) => {
+      await expect(target, `${label}看得见`).toBeVisible();
+      const box = await target.boundingBox();
+      const header = await conversation.getByRole("heading", { level: 1 }).locator("xpath=..").boundingBox();
+      const region = await conversation.boundingBox();
+      if (box === null || header === null || region === null) throw new Error(`${label}没有布局`);
+      expect(header.width, "标题行比对话区窄（收在一列里）").toBeLessThan(region.width - 100);
+      expect(Math.abs(box.x - header.x), `${label}与标题行左缘对齐（${box.x} 与 ${header.x}）`).toBeLessThanOrEqual(1);
+      expect(Math.abs(box.width - header.width), `${label}与标题行同宽（${box.width} 与 ${header.width}）`).toBeLessThanOrEqual(1);
+    };
+
+    // 读取会话先扣住，看加载中；放行后回答 500，看读取失败。
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const detailPath = `**/api/v1/me/steward/conversations/${seeded.id}`;
+    await page.route(detailPath, async (route) => {
+      await held;
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal_error", message: "服务器内部错误" }, request_id: "e2e" }) });
+    });
+    await page.goto(`/steward/${seeded.id}`);
+    await expectInColumn("加载中", conversation.getByRole("status").filter({ hasText: "正在加载对话…" }));
+    release();
+    await expectInColumn("读取失败", conversation.getByRole("alert").filter({ hasText: "无法加载对话" }));
+    await page.unroute(detailPath);
+
+    // 底部的设置引导：同一列，上面没有横贯全宽的分隔线。
+    await page.reload();
+    await expect(conversation.getByText("上个月新加了哪些专辑？")).toBeVisible();
+    const guide = conversation.getByRole("heading", { level: 3, name: "密钥需要重新填写" }).locator("xpath=..");
+    await expectInColumn("设置引导", guide);
+    expect(await guide.locator("xpath=..").evaluate((element) => getComputedStyle(element).borderTopWidth), "设置引导上面没有分隔线").toBe("0px");
+
+    await page.goto("/steward/00000000-0000-4000-8000-000000009999");
+    await expectInColumn("对话不存在", conversation.getByRole("status").filter({ hasText: "此对话不存在或已被删除。" }));
+
+    // 刷新后进入 /steward：等会话列表回来才知道最近的对话是哪一个。
+    let releaseList = () => {};
+    const listHeld = new Promise<void>((resolve) => {
+      releaseList = resolve;
+    });
+    await page.route(/\/api\/v1\/me\/steward\/conversations(\?.*)?$/, async (route) => {
+      await listHeld;
+      await route.fallback();
+    });
+    await page.goto("/steward");
+    await expectInColumn("正在打开最近的对话", conversation.getByRole("status").filter({ hasText: "正在打开最近的对话…" }));
+    releaseList();
+    await expect(page).toHaveURL(new RegExp(`/steward/${seeded.id}$`));
+    await expectInColumn("设置引导（从最近的对话打开）", guide);
+  });
 
   test("390px：从标签栏进入完成一次对话，再切换会话，没有横向滚动", async ({ page, backend }) => {
     await page.setViewportSize({ width: 390, height: 844 });

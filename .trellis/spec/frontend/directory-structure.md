@@ -87,8 +87,9 @@ Vitest 的替身（`fake-catalog.ts`、`fake-governance.ts`）与 Playwright 的
 features/catalog/
 ├── album-search.ts、song-search.ts  # 专辑与歌曲列表的 URL 参数校验与规范化、从 history state 取返回列表的参数（纯函数）
 ├── labels.ts                       # 署名与证据词表的文案，未知值原样显示
-├── format.ts、track-credits.ts     # 卡片摘要、时长、介质标题、署名文字、发行信息条目
-├── comparison.ts                   # 版本对比表的行、差异与格式文字（纯函数）
+├── format.ts、track-credits.ts     # 卡片摘要、碟曲数与介质写法、时长、介质标题、署名文字、发行信息条目
+├── release-label.ts                # 发行的短名（年份加区分项）：发行标签与对比列头共用（纯函数）
+├── comparison.ts                   # 发行对比的模型：基准、相同项、有差别的行与格式文字（纯函数）
 ├── provenance-digest.ts            # 字段来源对照：各层的值与正在显示的那一层（纯函数）
 ├── api/                            # decoders.ts、artist-summary.ts、track-summary.ts（含样本往返与上限）、endpoints.ts、songs/（歌曲列表）
 ├── hooks/                          # 专辑页、版本、证据、对比、歌曲列表与总数的查询

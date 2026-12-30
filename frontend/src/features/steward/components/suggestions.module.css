@@ -70,3 +70,43 @@
 .fill {
   color: var(--color-neutral-500);
 }
+
+/*
+ * 整页宽屏的空白新对话：开头大一号（名字 22px），说明与名字的文字对齐；建议是输入框下面两列带细框的格子，
+ * “填进输入框”的箭头在悬停或聚焦时才出现。
+ */
+.hello[data-wide] {
+  gap: var(--space-1);
+}
+
+.hello[data-wide] .name {
+  gap: 10px;
+  font-size: var(--fs-display-s);
+}
+
+.hello[data-wide] .lead {
+  padding-inline-start: 32px;
+  font-size: var(--fs-14);
+}
+
+.list[data-wide] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  border-top: 0;
+}
+
+.list[data-wide] .item {
+  min-height: 44px;
+  padding: 6px var(--space-3);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-lg);
+}
+
+.list[data-wide] .fill {
+  opacity: 0;
+}
+
+.list[data-wide] .item:hover .fill,
+.list[data-wide] .item:focus-visible .fill {
+  opacity: 1;
+}

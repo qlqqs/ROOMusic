@@ -283,13 +283,13 @@ test.describe("键盘", () => {
     await expect(heading(page, "Album Choral")).toBeVisible();
     await expect(page.locator("main#main")).toBeFocused();
 
-    // 切换版本：Tab 到“版本 2”，Enter；只改查询参数，焦点留在链接上，当前版本随之变化。
+    // 切换版本：Tab 到第二个发行（1989）的标签，Enter；只改查询参数，焦点留在链接上，当前版本随之变化。
     // 头部新增收藏与添加到歌单，给它们保留 Tab 停靠点，不直接聚焦版本链接。
-    await tabTo(page, (name) => name.startsWith("发行 2"), 20);
-    await expectVisibleFocusRing(page, "发行 2 链接");
+    await tabTo(page, (name) => name.startsWith("1989 "), 20);
+    await expectVisibleFocusRing(page, "1989 发行标签");
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\?release=[0-9a-f-]{36}$/);
-    const version2 = page.getByRole("navigation", { name: "发行" }).getByRole("link", { name: /^发行 2 / });
+    const version2 = page.getByRole("navigation", { name: "发行" }).getByRole("link", { name: /^1989 / });
     await expect(version2).toHaveAttribute("aria-current", "page");
     await expect(version2).toBeFocused();
     await expect(page.locator("ol > li")).toHaveCount(13);

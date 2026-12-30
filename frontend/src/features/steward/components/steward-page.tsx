@@ -21,6 +21,7 @@ const NARROW = "(max-width: 767px)";
 
 /**
  * 整页对话（/steward 与 /steward/$conversationId）：左边是会话列表，右边是对话。手机上两者分两屏，标题栏左侧的按钮切换。
+ * 宽屏（≥768px）上标题行、对话内容与输入框收进同一列（列宽见样式表），空白新对话把开头、输入框与建议放在一起居中。
  * /steward 是“最近的会话或空白新对话”：面板记着会话时转到它；没有时（例如刷新之后）转到列表里最近的一个；没有会话、
  * 或用户在应用里要的就是空白新对话（“新对话”、标签栏）时留在空白新对话。
  * 地址里的会话读取成功后记进面板状态，收起整页后面板接着显示它；不存在的不记。记着的会话已经不存在时回到空白新对话。
@@ -122,6 +123,7 @@ export function StewardPage({ conversationId }: { conversationId: string | null 
               settings={settings.data}
               name={name}
               onCreated={(id) => void navigate({ to: "/steward/$conversationId", params: { conversationId: id }, replace: true })}
+              wide={!narrow}
             />
           )}
         </section>
@@ -153,7 +155,7 @@ function ConversationHeader({
   const data = conversationId === null ? undefined : conversation.data;
   const title = conversationId === null ? m.newConversation : data === undefined ? "" : titleOf(data);
   return (
-    <header className={styles.head}>
+    <header className={styles.head} data-new={conversationId === null ? "" : undefined}>
       {narrow ? <Button variant="icon" icon={<Menu size={20} />} label={m.allConversations} onClick={onShowList} /> : null}
       <h1 className={styles.title} {...PRIVATE_PROPS}>{title === "" ? name : title}</h1>
       {data?.kind === "curation" ? <StatusTag tone="neutral">{m.curation}</StatusTag> : data?.kind === "diagnosis" ? <StatusTag tone="neutral">{m.diagnosis}</StatusTag> : null}

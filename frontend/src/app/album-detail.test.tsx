@@ -577,20 +577,19 @@ describe("专辑详情：多版本", () => {
     return { ...context, album, versions };
   }
 
-  const versionLink = (n: number) => screen.getByRole("link", { name: new RegExp(`^发行 ${n} `) });
+  /** 第 n 个发行的标签；短名以年份开头，三个发行的年份各不相同。 */
+  const versionLink = (n: 1 | 2 | 3) => within(screen.getByRole("navigation", { name: "发行" })).getByRole("link", { name: new RegExp(`^${[1998, 2002, 2003][n - 1]} `) });
+  const nameOf = (link: HTMLElement) => link.getAttribute("aria-label");
 
-  it("版本导航：每个版本一个链接，说明年份、介质与曲目数；代表版本是当前版本", async () => {
+  it("版本导航：每个版本一个链接，看得见的是年份，读屏名另有介质数与曲目数；代表版本是当前版本", async () => {
     const { album } = setupMulti();
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
 
     const nav = screen.getByRole("navigation", { name: "发行" });
     const links = within(nav).getAllByRole("link");
-    expect(links.map((link) => link.textContent)).toEqual([
-      "发行 1 1998 · 2 张介质 · 3 首曲目",
-      "发行 2 2002 · 2 张介质 · 4 首曲目",
-      "发行 3 2003 · 2 张介质 · 5 首曲目",
-    ]);
+    expect(links.map((link) => link.textContent)).toEqual(["1998", "2002", "2003"]);
+    expect(links.map(nameOf)).toEqual(["1998 · 2 张介质 · 3 首曲目", "2002 · 2 张介质 · 4 首曲目", "2003 · 2 张介质 · 5 首曲目"]);
     expect(versionLink(1).getAttribute("aria-current")).toBe("page");
     expect(versionLink(2).getAttribute("aria-current")).toBeNull();
     // 有多个版本时，侧栏的区块说明的是“此版本”。
@@ -601,27 +600,26 @@ describe("专辑详情：多版本", () => {
     expect(versionLink(2).getAttribute("href")).toMatch(/^\/albums\/[0-9a-f-]{36}\?release=[0-9a-f-]{36}$/);
   });
 
-  it("版本链接里的介质按显示名写：web 写 Digital Media，cd 写 CD", async () => {
+  it("版本链接的读屏名里介质按显示名写：web 写 Digital Media，cd 写 CD；年份已经分得开，看得见的文字里不写", async () => {
     const { album, catalog, versions } = setupMulti();
     const typed = versions.map((version, index) => (index === 0 ? { ...version, media_type: "cd" } : index === 1 ? { ...version, source_type: "web", media_type: null } : version));
     catalog.groupDetails.set(album.id, groupDetailOf(album, typed));
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
-    expect(versionLink(1).textContent).toBe("发行 1 1998 · CD · 2 张介质 · 3 首曲目");
-    expect(versionLink(2).textContent).toBe("发行 2 2002 · Digital Media · 2 张介质 · 4 首曲目");
+    expect(nameOf(versionLink(1))).toBe("1998 · CD · 2 张介质 · 3 首曲目");
+    expect(nameOf(versionLink(2))).toBe("2002 · Digital Media · 2 张介质 · 4 首曲目");
+    expect(versionLink(1).textContent).toBe("1998");
   });
 
-  it("各版本标题不同时，版本链接里附上标题；相同时不重复", async () => {
-    const { album, catalog, versions } = (() => {
-      const context = setupMulti();
-      return { ...context, catalog: context.catalog };
-    })();
-    const renamed = versions.map((version, index) => (index === 1 ? { ...version, title: "Sample Symphonies (Remastered)" } : version));
+  it("年份相同的几个发行用标题区分；年份分得开的不附标题", async () => {
+    const { album, catalog, versions } = setupMulti();
+    const renamed = versions.map((version, index) => (index === 1 ? { ...version, year: 1998, title: "Sample Symphonies (Remastered)" } : version));
     catalog.groupDetails.set(album.id, groupDetailOf(album, renamed));
     renderApp({ path: `/albums/${album.id}` });
     await screen.findByText("Track 1-01");
-    expect(versionLink(2).textContent).toBe("发行 2 Sample Symphonies (Remastered) 2002 · 2 张介质 · 4 首曲目");
-    expect(versionLink(1).textContent).toBe("发行 1 Sample Symphonies 1998 · 2 张介质 · 3 首曲目");
+    const links = within(screen.getByRole("navigation", { name: "发行" })).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual(["1998 Sample Symphonies", "1998 Sample Symphonies (Remastered)", "2003"]);
+    expect(links.map(nameOf)).toEqual(["1998 Sample Symphonies · 2 张介质 · 3 首曲目", "1998 Sample Symphonies (Remastered) · 2 张介质 · 4 首曲目", "2003 · 2 张介质 · 5 首曲目"]);
   });
 
   it("点另一个版本：地址记录 release，头部、曲目与当前标记换成该版本；点回代表版本，地址不再带 release", async () => {
@@ -758,7 +756,7 @@ describe("专辑详情：返回专辑列表", () => {
     catalog.groupDetails.set(album.id, groupDetailOf(album, releaseVersions(album, 2)));
     renderApp({ path: "/albums?attention=required" });
     await userEvent.click(await screen.findByRole("link", { name: /^Sample Symphonies/ }));
-    await userEvent.click(await screen.findByRole("link", { name: /^发行 2 / }));
+    await userEvent.click(await screen.findByRole("link", { name: /^1999 / }));
     await waitFor(() => expect(headerFact("年份")).toBe("1999"));
     expect(screen.getByRole("link", { name: "返回专辑列表" }).getAttribute("href")).toBe("/albums?attention=required");
   });

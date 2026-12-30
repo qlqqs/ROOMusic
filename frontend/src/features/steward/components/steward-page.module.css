@@ -2,6 +2,16 @@
  * 整页对话占满主内容区：会话列表与对话各自滚动，输入框留在底部。
  * 手机上主内容区随文档滚动，这里改成固定高度（窗口减去顶部栏与底部的迷你播放栏、标签栏），只有对话内容滚动。
  */
+
+/*
+ * 宽屏的标题行、对话内容与输入框共用的列宽。注册成长度：在对话区的每个直接子元素上按对话区宽度（cqi）算成像素再往下继承，
+ * 对话内容虽然在自己的滚动容器（也是容器）里，拿到的也是同一个值，几处左右边缘对齐。初始值只在没有算过的地方用到（面板不用它）。
+ */
+@property --steward-column {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 720px;
+}
 .page {
   display: grid;
   grid-template-columns: var(--layout-session-width) minmax(0, 1fr);
@@ -53,6 +63,51 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/*
+ * 宽屏：对话区是纵向 flex，标题行、对话内容、输入框都收进同一列：列宽 min(对话区宽 − 两侧页边距, clamp(720px, 对话区宽的 55%, 880px))，
+ * 1440 宽的窗口是 720，1920 约 800，2560 是 880。不再画横贯全宽的分隔线（对话内容上下边缘渐隐，见 thread.module.css）。
+ * 空白新对话这一组比对话区高时整块滚动；常规布局里只有对话内容滚动，这里不会溢出。
+ */
+@media (min-width: 768px) {
+  .conversation {
+    container-type: inline-size;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .conversation > * {
+    --steward-column: min(100cqi - 2 * var(--layout-page-inset-x), clamp(720px, 55cqi, 880px));
+    flex: none;
+  }
+
+  .head {
+    width: var(--steward-column);
+    margin-inline: auto;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  /* “正在打开最近的对话”也在这一列里，与随后出现的内容对齐。 */
+  .message {
+    width: var(--steward-column);
+    margin-inline: auto;
+    padding-inline: 0;
+  }
+
+  /* 空白新对话：开头里已经有管家的名字，“新对话”标题只给读屏。 */
+  .conversation:has(> [data-steward-blank]) > .head[data-new] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 767px) {

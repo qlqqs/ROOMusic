@@ -47,7 +47,8 @@ const shownTracks = () => {
   return trackFact?.textContent?.match(/曲目：\s*(\d+ 首)/)?.[1] ?? null;
 };
 const onVersion = (tracks: string) => waitFor(() => expect(shownTracks()).toBe(tracks));
-const navLinks = () => within(screen.getByRole("navigation", { name: "发行" })).getAllByRole("link").map((link) => link.textContent);
+/** 发行标签的读屏名（看得见的只有年份与区分项）：顺序、曲目数与“默认发行”都在里面。 */
+const navLinks = () => within(screen.getByRole("navigation", { name: "发行" })).getAllByRole("link").map((link) => link.getAttribute("aria-label"));
 
 /** 种子：直接走替身的接口函数设定（或清除）默认版本，返回这次操作的 ID。 */
 function seedDefault(governance: GovernanceData, groupId: string, revision: number, releaseId: string | null): string {
@@ -85,7 +86,7 @@ describe("设定默认版本：入口与权限", () => {
     await expectDefaultAction("恢复为自动选择");
     expect(searchOf(history).get("release")).toBeNull();
     // 去看别的版本：那里是“设为默认版本”。
-    await userEvent.setup().click(screen.getByRole("link", { name: /^发行 2 / }));
+    await userEvent.setup().click(screen.getByRole("link", { name: /^1998 / }));
     await onVersion("3 首");
     await expectDefaultAction("设为默认发行");
   });
@@ -94,7 +95,7 @@ describe("设定默认版本：入口与权限", () => {
     const context = setup({ role: "user" });
     seedDefault(context.governance, context.album.id, 1, context.versions[2].id);
     await openAlbum(context);
-    expect(navLinks()[0]).toBe("发行 1 默认发行 2000 · 2 张介质 · 5 首曲目");
+    expect(navLinks()[0]).toBe("2000 · 2 张介质 · 5 首曲目 · 默认发行");
     expect(await albumAdminActions(userEvent.setup())).toEqual([]);
     expect(context.api.requestsTo("POST", /\/default$/)).toHaveLength(0);
   });
@@ -122,7 +123,7 @@ describe("设定与清除默认版本", () => {
     // 页面仍显示这个版本；它现在就是代表版本，地址不再带 release。
     expect(shownTracks()).toBe("4 首");
     await waitFor(() => expect(searchOf(history).get("release")).toBeNull());
-    expect(navLinks()).toEqual(["发行 1 默认发行 1999 · 2 张介质 · 4 首曲目", "发行 2 1998 · 2 张介质 · 3 首曲目", "发行 3 2000 · 2 张介质 · 5 首曲目"]);
+    expect(navLinks()).toEqual(["1999 · 2 张介质 · 4 首曲目 · 默认发行", "1998 · 2 张介质 · 3 首曲目", "2000 · 2 张介质 · 5 首曲目"]);
     await expectDefaultAction("恢复为自动选择");
     // 专辑列表里的代表版本也换了。
     expect(context.catalog.groups.find((group) => group.id === context.album.id)?.representative.id).toBe(context.versions[1].id);
@@ -136,7 +137,7 @@ describe("设定与清除默认版本", () => {
     expect(await screen.findByText(/已将此发行设为默认发行/)).toBeTruthy();
     const [request] = context.api.requestsTo("POST", defaultPath(context.album.id));
     expect(request?.body).toEqual({ expected_revision: 1, release_id: context.versions[0].id });
-    expect(navLinks()[0]).toBe("发行 1 默认发行 1998 · 2 张介质 · 3 首曲目");
+    expect(navLinks()[0]).toBe("1998 · 2 张介质 · 3 首曲目 · 默认发行");
   });
 
   it("改回自动选择：请求的 release_id 是 null，页面仍停在刚才的版本（它不再是代表版本，地址带上 release）", async () => {
@@ -153,7 +154,7 @@ describe("设定与清除默认版本", () => {
     // 页面还在这个版本上，没有被带到新的代表版本。
     await waitFor(() => expect(searchOf(history).get("release")).toBe(context.versions[1].id));
     expect(shownTracks()).toBe("4 首");
-    expect(navLinks()).toEqual(["发行 1 1998 · 2 张介质 · 3 首曲目", "发行 2 1999 · 2 张介质 · 4 首曲目", "发行 3 2000 · 2 张介质 · 5 首曲目"]);
+    expect(navLinks()).toEqual(["1998 · 2 张介质 · 3 首曲目", "1999 · 2 张介质 · 4 首曲目", "2000 · 2 张介质 · 5 首曲目"]);
     await expectDefaultAction("设为默认发行");
   });
 
@@ -177,7 +178,7 @@ describe("设定与清除默认版本", () => {
 
     gate.resolve();
     expect(await screen.findByText("已恢复为自动选择：此专辑默认显示年份最早的发行")).toBeTruthy();
-    await waitFor(() => expect(navLinks()[0]).toBe("发行 1 1998 · 2 张介质 · 3 首曲目"));
+    await waitFor(() => expect(navLinks()[0]).toBe("1998 · 2 张介质 · 3 首曲目"));
     expect(searchOf(history).get("release")).toBe(context.versions[1].id);
     expect(shownTracks()).toBe("4 首");
   });
@@ -196,7 +197,7 @@ describe("设定与清除默认版本", () => {
     expect(context.api.requestsTo("POST", /\/revert$/)).toHaveLength(1);
     await waitFor(() => expect(searchOf(history).get("release")).toBe(context.versions[1].id));
     expect(shownTracks()).toBe("4 首");
-    expect(navLinks()[0]).toBe("发行 1 1998 · 2 张介质 · 3 首曲目");
+    expect(navLinks()[0]).toBe("1998 · 2 张介质 · 3 首曲目");
     await expectDefaultAction("设为默认发行");
   });
 
@@ -211,7 +212,7 @@ describe("设定与清除默认版本", () => {
 
     expect(await screen.findByText("此专辑已被修改")).toBeTruthy();
     expect(screen.getByText("页面已刷新。请核对当前内容后再重新操作。")).toBeTruthy();
-    await waitFor(() => expect(navLinks()[0]).toBe("发行 1 默认发行 2000 · 2 张介质 · 5 首曲目"));
+    await waitFor(() => expect(navLinks()[0]).toBe("2000 · 2 张介质 · 5 首曲目 · 默认发行"));
     await chooseAlbumAction(user, "设为默认发行");
     expect(await screen.findByText(/已将此发行设为默认发行/)).toBeTruthy();
     expect(context.api.requestsTo("POST", defaultPath(context.album.id)).map((request) => (request.body as { expected_revision: number }).expected_revision)).toEqual([1, 2]);
@@ -271,7 +272,7 @@ describe("移出默认版本", () => {
     await user.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(history.location.pathname).toBe(`/albums/${context.album.id}`));
     await screen.findByText("已撤销移出，此发行已回到原专辑");
-    await waitFor(() => expect(navLinks()[0]).toBe("发行 1 默认发行 1999 · 2 张介质 · 4 首曲目"));
+    await waitFor(() => expect(navLinks()[0]).toBe("1999 · 2 张介质 · 4 首曲目 · 默认发行"));
   });
 
   it("要移出的不是默认版本：对话框里没有这段说明", async () => {
@@ -312,7 +313,7 @@ describe("修改记录与操作记录里的默认版本", () => {
     // 页面仍显示刚才的版本，专辑回到自动选择。
     await waitFor(() => expect(searchOf(history).get("release")).toBe(context.versions[2].id));
     expect(shownTracks()).toBe("5 首");
-    expect(navLinks()[0]).toBe("发行 1 1998 · 2 张介质 · 3 首曲目");
+    expect(navLinks()[0]).toBe("1998 · 2 张介质 · 3 首曲目");
   });
 
   it("操作记录页：对象链接到专辑，写出类型与改动，可以撤销，撤销之后留在记录页", async () => {

@@ -86,19 +86,19 @@ test.beforeEach(async ({ page }) => {
 const level1 = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 const versionNav = (page: Page) => page.getByRole("navigation", { name: "发行" });
 
-test("页面上设为默认版本：打开专辑与专辑列表都先显示它，版本导航把它排第一并标“默认版本”，页面停在刚才的版本", async ({ page }) => {
+test("页面上设为默认发行：打开专辑与专辑列表都先显示它，发行标签把它排第一并标记默认，页面停在刚才的发行", async ({ page }) => {
   await page.goto(`/albums/${groupId}`);
   // 自动规则：年份最早的标准版。
   await expect(level1(page, standard.album)).toBeVisible();
-  await expect(versionNav(page).getByText("默认发行")).toHaveCount(0);
-  await versionNav(page).getByRole("link", { name: /^发行 2 / }).click();
+  await expect(versionNav(page).getByRole("link", { name: /默认发行/ })).toHaveCount(0);
+  await versionNav(page).getByRole("link", { name: /^2010/ }).click();
   await expect(level1(page, hires.album)).toBeVisible();
   await chooseAlbumAction(page, "设为默认发行");
   await expect(page.getByText("已将此发行设为默认发行")).toBeVisible();
 
   // 页面停在刚才的版本；它成为代表版本，排在版本导航第一位并带标签。
   await expect(level1(page, hires.album)).toBeVisible();
-  await expect(versionNav(page).getByRole("link", { name: /^发行 1 默认发行/ })).toBeVisible();
+  await expect(versionNav(page).getByRole("link", { name: /^2010.*默认发行$/ })).toBeVisible();
   await albumMoreButton(page).click();
   await expect(openMenu(page).getByRole("menuitem", { name: "恢复为自动选择", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -129,10 +129,10 @@ test("重新扫描（标准版的专辑标签变了）之后默认版本保持�
   expect(after.pagination.total).toBe(before.pagination.total);
   await page.goto(`/albums/${groupId}`);
   await expect(level1(page, hires.album)).toBeVisible();
-  await expect(versionNav(page).getByRole("link", { name: /^发行 1 默认发行/ })).toBeVisible();
+  await expect(versionNav(page).getByRole("link", { name: /^2010.*默认发行$/ })).toBeVisible();
 });
 
-test("版本对比：两种音频格式与年份的差异被标出，人工修正有标记，不出现质量结论", async ({ page }) => {
+test("发行对比：列头展示年份，音频差异相对正在查看的发行，不出现质量结论", async ({ page }) => {
   await page.goto(`/albums/${groupId}`);
   await expect(level1(page, hires.album)).toBeVisible();
   await page.getByRole("button", { name: "对比发行" }).click();
@@ -140,28 +140,26 @@ test("版本对比：两种音频格式与年份的差异被标出，人工修�
   const table = dialog.getByRole("table", { name: "各个发行的对比" });
   await expect(table).toBeVisible();
 
-  const headers = await table.getByRole("columnheader").allTextContents();
-  expect(headers[1]).toContain("默认发行");
-  // 音频格式：版本 1 是高解析版，版本 2 与它不同，写具体参数。
-  const formats = table.getByRole("row", { name: /^音频格式/ }).getByRole("cell");
+  await expect(table.getByRole("columnheader").nth(1)).toHaveText("2010");
+  await expect(table.getByRole("columnheader").nth(2)).toHaveText("2001");
+  const actions = table.getByRole("row").nth(1).getByRole("cell");
+  await expect(actions.nth(1)).toContainText("正在查看");
+  await expect(actions.nth(1)).toContainText("默认发行");
+  // 正在查看的是高解析版，另一个发行的音频参数与它不同。
+  const formats = table.getByRole("row", { name: /^音频/ }).getByRole("cell");
   await expect(formats.nth(0)).toContainText("24 bit / 96 kHz");
   await expect(formats.nth(1)).toContainText("16 bit / 44.1 kHz");
-  await expect(formats.nth(1)).toContainText("与发行 1 不同");
-  await expect(formats.nth(0)).not.toContainText("与发行 1 不同");
-  // 年份是用修正接口设定的，两个版本都带“人工修改”来源图标；与基准不同的那个有读屏文字。
-  const year = table.getByRole("row", { name: /^年份/ }).getByRole("cell");
-  await expect(year.nth(0)).toContainText("2010");
-  await expect(year.nth(1)).toContainText("2001");
-  for (const cell of [year.nth(0), year.nth(1)]) {
-    await expect(cell.getByRole("img", { name: "人工修改", exact: true })).toBeVisible();
-  }
-  await expect(year.nth(1)).toContainText("与发行 1 不同");
+  await expect(formats.nth(1)).toContainText("与正在查看的发行不同");
+  await expect(formats.nth(0)).not.toContainText("与正在查看的发行不同");
+  // 对比只呈现有效值，年份移到列头，取值来源在专辑的“取值来历”里查看。
+  await expect(table.getByRole("rowheader", { name: "年份", exact: true })).toHaveCount(0);
+  await expect(table.getByRole("img", { name: "人工修改", exact: true })).toHaveCount(0);
   // 两个版本的标题不同，所以有标题行。没有任何质量结论。
   await expect(table.getByRole("rowheader", { name: "标题" })).toBeVisible();
   expect(await dialog.textContent()).not.toMatch(/最高|更好|最佳|高解析|音质/);
 
   // 从列头切换到版本 2：关闭对话框、页面换成那个版本。
-  await dialog.getByRole("link", { name: /^查看此发行\s*（发行 2）$/ }).click();
+  await dialog.getByRole("link", { name: "查看此发行（2001）", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(level1(page, standardRemastered)).toBeVisible();
 });
@@ -202,7 +200,7 @@ test("普通成员：看得到标签并能打开对比，没有设定入口，�
 
   await page.goto(`/albums/${groupId}`);
   await expect(level1(page, hires.album)).toBeVisible();
-  await expect(versionNav(page).getByRole("link", { name: /^发行 1 默认发行/ })).toBeVisible();
+  await expect(versionNav(page).getByRole("link", { name: /^2010.*默认发行$/ })).toBeVisible();
   await albumMoreButton(page).click();
   await expect(openMenu(page)).toBeVisible();
   await expect(openMenu(page).getByRole("menuitem", { name: "设为默认发行" })).toHaveCount(0);

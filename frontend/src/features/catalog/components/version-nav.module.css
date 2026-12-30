@@ -1,36 +1,38 @@
+/* 发行标签在页头的文字列里：窄容器（手机）随页头居中，宽容器靠左（见文件末尾的容器查询，容器是页头）。 */
 .nav {
   display: grid;
   gap: var(--space-2);
   min-width: 0;
+  margin-top: var(--space-3);
 }
 
-/* “版本”标题只给读屏。 */
+/* “发行”标题只给读屏。 */
 .heading {
   composes: hidden from "../../../shared/ui/visually-hidden.module.css";
 }
 
-/* 一行：标签在前、放不下时换行，“对比版本”贴在行尾。 */
+/* 一行：标签在前、放不下时换行，“对比”跟在最后一个标签后面。顶端对齐，useLineStarts 按 offsetTop 判断换行。 */
 .row {
+  --row-gap: var(--space-2);
+  --compare-gap: var(--space-4);
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
+  justify-content: center;
+  align-items: flex-start;
+  gap: var(--row-gap) var(--compare-gap);
   min-width: 0;
 }
 
 .list {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  justify-content: center;
+  gap: var(--row-gap);
   min-width: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.compare {
-  margin-inline-start: auto;
 }
 
 .item {
@@ -38,21 +40,21 @@
   max-width: 100%;
 }
 
-/* 标签：圆角胶囊、细描边，各段在一行里，放不下时在标签内换行。 */
+/* 标签：胶囊、细描边，左边一张小封面，年份加粗，区分项用次要色（过长省略，全文在读屏名与悬停提示里）。 */
 .link {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 2px var(--space-2);
+  gap: var(--space-2);
   min-width: 0;
   max-width: 100%;
-  min-height: 28px;
-  padding: 3px var(--space-3);
+  height: var(--control-height);
+  padding: 0 var(--space-3) 0 6px;
   border: 1px solid var(--color-neutral-300);
   border-radius: var(--radius-pill);
   color: var(--text-secondary);
   font-size: var(--fs-13);
   text-decoration: none;
+  white-space: nowrap;
 }
 
 .link:hover {
@@ -60,7 +62,7 @@
   color: var(--text-primary);
 }
 
-/* 路由给当前版本的链接加 aria-current="page"：强调色的加粗边框与浅金底，文字用强调色，不只靠颜色。 */
+/* 路由给当前发行的链接加 aria-current="page"：强调色边框加内描边与浅金底，文字用强调色，不只靠颜色。 */
 .link[aria-current="page"] {
   border-color: var(--color-accent-700);
   background: var(--color-accent-100);
@@ -68,27 +70,47 @@
   color: var(--text-accent);
 }
 
-.name {
+.year {
+  flex: none;
   color: var(--text-primary);
   font-weight: 600;
-  font-variant-numeric: lining-nums;
+  font-variant-numeric: tabular-nums;
 }
 
-.link[aria-current="page"] .name {
+.link[aria-current="page"] .year {
   color: inherit;
 }
 
-.title {
-  overflow: hidden;
+.detail {
+  min-width: 0;
   max-width: 24ch;
-  overflow-wrap: anywhere;
+  overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.detail {
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
+.mark {
+  flex: none;
+  margin-inline-start: -2px;
+}
+
+/* 分隔线画在“对比”前面的间隙里，不占宽度；“对比”换到新的一行时（data-line-start）不画。 */
+.compare {
+  position: relative;
+  flex: none;
+}
+
+.compare::before {
+  content: "";
+  position: absolute;
+  inset-block-start: calc((var(--control-height) - 20px) / 2);
+  inset-inline-start: calc(var(--compare-gap) / -2);
+  width: 1px;
+  height: 20px;
+  background: var(--color-divider);
+}
+
+.compare[data-line-start]::before {
+  display: none;
 }
 
 .note {
@@ -96,8 +118,9 @@
   font-size: var(--fs-13);
 }
 
-@media (pointer: coarse), (max-width: 767px) {
-  .link {
-    min-height: var(--control-height);
+@container (min-width: 560px) {
+  .row,
+  .list {
+    justify-content: flex-start;
   }
 }

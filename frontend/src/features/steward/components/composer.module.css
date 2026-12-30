@@ -12,6 +12,16 @@
   margin-inline: auto;
 }
 
+/* 整页宽屏：与标题行、对话内容同一列（--steward-column 由整页按对话区宽度算好），上面不画横贯全宽的分隔线。 */
+.compose[data-wide] {
+  padding-inline: 0;
+  border-top: 0;
+}
+
+.compose[data-wide] > * {
+  width: min(100%, var(--steward-column));
+}
+
 /* 输入框正上方等回答的选择题：选项多时在这里滚动，不把对话挤没。 */
 .above {
   max-height: 45vh;

@@ -189,7 +189,7 @@ test("在页面上认领：预览四类都迁移、核对立即生效；认领�
   await page.getByRole("link", { name: "打开此专辑" }).click();
   await expect(page).toHaveURL(new RegExp(`/albums/${albumTwo.groupId}`));
   await expect(page.getByRole("heading", { level: 1, name: one.corrected })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "发行" }).getByText("默认发行")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "发行" }).getByRole("link", { name: /默认发行$/ })).toBeVisible();
 });
 
 test("原样重扫之后四类状态都保持，扫描不改操作记录，新版本仍是同一个发行", async ({ page }) => {

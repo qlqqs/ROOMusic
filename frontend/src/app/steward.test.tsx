@@ -428,6 +428,110 @@ describe("对话", () => {
   });
 });
 
+describe("整页宽屏的空白新对话", () => {
+  const conversationRegion = async () => within(await screen.findByRole("region", { name: "对话" }));
+  const precedes = (first: HTMLElement, second: HTMLElement) => (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  const introText = /^可以询问小蓝曲库中有什么/;
+
+  /** 把视口当作手机宽：整页按窄屏渲染。 */
+  function stubNarrow() {
+    const matchMedia = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ ...matchMedia(query), matches: query === "(max-width: 767px)" }));
+  }
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("依次是介绍、输入框、建议；“新对话”仍是页面标题", async () => {
+    setup();
+    renderApp({ path: "/steward" });
+    const conversation = await conversationRegion();
+    const input = await conversation.findByRole("textbox", { name: "询问小蓝" });
+    const intro = conversation.getByText(introText);
+    const suggestions = conversation.getByRole("list", { name: "建议" });
+    expect(precedes(intro, input)).toBe(true);
+    expect(precedes(input, suggestions)).toBe(true);
+    expect(conversation.getByRole("heading", { level: 1, name: "新对话" })).toBeTruthy();
+  });
+
+  it("点建议：文字填进输入框并聚焦，光标在末尾，不发送；这一组还在原处", async () => {
+    const { api } = setup();
+    renderApp({ path: "/steward" });
+    const conversation = await conversationRegion();
+    const input = await conversation.findByRole<HTMLTextAreaElement>("textbox", { name: "询问小蓝" });
+    const text = "最近添加了哪些专辑";
+    await userEvent.click(within(conversation.getByRole("list", { name: "建议" })).getByRole("button", { name: text }));
+    expect(conversation.getByRole("textbox", { name: "询问小蓝" })).toBe(input);
+    expect(input.value).toBe(text);
+    expect(document.activeElement).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([text.length, text.length]);
+    expect(conversation.getByText(introText)).toBeTruthy();
+    expect(api.requestsTo("POST", "/api/v1/me/steward/conversations")).toHaveLength(0);
+  });
+
+  it("已有的空白会话发出第一条：输入框还是同一个节点，焦点与接着写的草稿都在；对话内容出现，介绍与建议消失", async () => {
+    const { state } = setup({ conversations: [conversationOf(id)] });
+    renderApp({ path: `/steward/${id}` });
+    const conversation = await conversationRegion();
+    const input = await conversation.findByRole<HTMLTextAreaElement>("textbox", { name: "询问小蓝" });
+    expect(conversation.getByText(introText)).toBeTruthy();
+    await userEvent.type(input, "贝九有几版？{Enter}");
+    await waitFor(() => expect(state.runs).toHaveLength(1));
+    const sent = await conversation.findByText("贝九有几版？");
+    expect(conversation.getByRole("textbox", { name: "回复小蓝" })).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(precedes(sent, input)).toBe(true);
+    expect(conversation.queryByText(introText)).toBeNull();
+    expect(conversation.queryByRole("list", { name: "建议" })).toBeNull();
+
+    await userEvent.keyboard("下一句");
+    state.runs[0]?.stream.send("text", { type: "text", step: 1, text: "一共三版" });
+    expect(await conversation.findByText("一共三版")).toBeTruthy();
+    expect(conversation.getByRole("textbox", { name: "回复小蓝" })).toBe(input);
+    expect(input.value).toBe("下一句");
+  });
+
+  it("全新的对话发出第一条：换到新会话的地址，回到常规布局，问题在输入框上方", async () => {
+    const { state } = setup();
+    const { history } = renderApp({ path: "/steward" });
+    const conversation = await conversationRegion();
+    await userEvent.type(await conversation.findByRole("textbox", { name: "询问小蓝" }), "贝九有几版？{Enter}");
+    await waitFor(() => expect(state.runs).toHaveLength(1));
+    await waitFor(() => expect(history.location.pathname).toMatch(/^\/steward\/[0-9a-f-]{36}$/));
+    // 换了地址就是另一个路由的页面，对话区重新渲染，要重新取。
+    const sent = await screen.findByText("贝九有几版？");
+    const next = await conversationRegion();
+    expect(precedes(sent, next.getByRole("textbox", { name: "回复小蓝" }))).toBe(true);
+    expect(next.queryByText(introText)).toBeNull();
+    expect(next.queryByRole("list", { name: "建议" })).toBeNull();
+  });
+
+  it("创建会话失败：提示在介绍与输入框之间，文字回到输入框", async () => {
+    const { api } = setup();
+    api.on("POST", "/api/v1/me/steward/conversations", () => jsonResponse(500, { error: { code: "internal_error", message: "服务器内部错误" }, request_id: "r-create" }));
+    renderApp({ path: "/steward" });
+    const conversation = await conversationRegion();
+    const input = await conversation.findByRole<HTMLTextAreaElement>("textbox", { name: "询问小蓝" });
+    await userEvent.type(input, "你好{Enter}");
+    const alert = await conversation.findByRole("alert");
+    expect(precedes(conversation.getByText(introText), alert)).toBe(true);
+    expect(precedes(alert, input)).toBe(true);
+    await waitFor(() => expect(input.value).toBe("你好"));
+  });
+
+  it.each(["浮窗", "窄屏整页"])("%s：介绍与建议都在对话内容里，排在输入框前面", async (surface) => {
+    if (surface === "窄屏整页") stubNarrow();
+    setup();
+    renderApp({ path: surface === "浮窗" ? "/" : "/steward" });
+    const scope = surface === "浮窗" ? await openPanel() : await conversationRegion();
+    const input = await scope.findByRole("textbox", { name: "询问小蓝" });
+    const intro = scope.getByText(introText);
+    const suggestions = scope.getByRole("list", { name: "建议" });
+    expect(precedes(intro, suggestions)).toBe(true);
+    expect(precedes(suggestions, input)).toBe(true);
+  });
+});
+
 describe("会话列表", () => {
   it("按今天、本周、更早分组；正在回答的有标记；可以切换、改名与删除", async () => {
     const now = new Date();

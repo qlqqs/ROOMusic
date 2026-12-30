@@ -1,16 +1,49 @@
-/* 宽度是 xl 档；最高 90vh，窄屏时在对话框内部滚动，标题区固定在顶部。 */
+/*
+ * 宽度随发行数变化：内层（.content）显式写出“图标栏 + N 列”的宽度，对话框按它收缩包裹，最窄 520px、最宽 min(1320px, 视口减两侧边距)；
+ * 布局时内层正好铺满外框：放不下时跟着对话框变窄，表格在里面横向滚动；对话框被最小宽度撑得比列宽（只剩一个发行、加载失败）时，说明也铺满。
+ * 数据到达之前就按组详情的发行数定宽，加载完不跳。最高 90vh，窄屏时在对话框内部滚动，标题区固定在顶部。
+ */
+/* 对话框在 DOM 里挂在专辑页头的发行标签行内，页头窄时居中排版：对齐不跟着继承。 */
 .dialog {
+  text-align: start;
+  width: fit-content;
+  min-width: min(520px, calc(100vw - 2 * var(--space-4)));
+  max-width: min(1320px, calc(100vw - 2 * var(--space-4)));
   max-height: min(90vh, calc(100dvh - 2 * var(--space-4)));
 }
 
-.lead {
-  color: var(--text-secondary);
+/* 外框是对话框正文（网格）里的项：宽度 auto、最小 0，网格列才会被对话框的宽度夹住，不被内层的固定宽度撑开。 */
+.frame {
+  min-width: 0;
+}
+
+.content {
+  --rail-width: 36px;
+  --column-width: 216px;
+  display: grid;
+  gap: var(--space-4);
+  width: calc(var(--rail-width) + var(--columns) * var(--column-width));
+  min-width: 100%;
+  max-width: 100%;
+}
+
+.viewLink {
   font-size: var(--fs-13);
-  line-height: var(--lh-body);
-  overflow-wrap: anywhere;
 }
 
 .note {
   color: var(--text-secondary);
   font-size: var(--fs-13);
+}
+
+/* 视口窄于 640px：逐个发行堆叠，对话框与外框占满可用宽度（与组件里的 STACKED 查询一致）。 */
+@media (max-width: 639px) {
+  .dialog {
+    width: calc(100vw - 2 * var(--space-4));
+  }
+
+  .content {
+    width: auto;
+    gap: var(--space-3);
+  }
 }

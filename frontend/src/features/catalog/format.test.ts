@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReleaseMediumDTO } from "./api/decoders";
-import { albumArtistOf, artistNameJoiners, versionLabelOf, albumMeta, fieldLayerLabel, fieldLayerOf, formatReleaseDate, mediaText, mediumHeading, regionName, releaseFacts, totalDuration } from "./format";
+import { albumArtistOf, artistNameJoiners, albumMeta, discsAndTracksText, fieldLayerLabel, fieldLayerOf, formatReleaseDate, mediaText, mediumHeading, regionName, releaseFacts, releaseMediaText, totalDuration, trimmed } from "./format";
 
 describe("albumMeta", () => {
   it("年份、碟数（多于一张才写）与曲目数，用间隔号连接，写法与详情页概况相同", () => {
@@ -14,6 +14,24 @@ describe("albumMeta", () => {
 
   it("数量按中文习惯加千位分隔符", () => {
     expect(albumMeta({ year: null, medium_count: 12, track_count: 1234 })).toBe("12 张碟 · 1,234 首");
+  });
+});
+
+describe("碟曲数与介质的短写法", () => {
+  it("单碟只写曲目数，多碟另写碟数，数量按千位分隔", () => {
+    expect(discsAndTracksText({ medium_count: 1, track_count: 11 })).toBe("11 首");
+    expect(discsAndTracksText({ medium_count: 2, track_count: 1234 })).toBe("2 张碟 · 1,234 首");
+  });
+
+  it("介质用介质类型，没有（或只有空白）时退回来源类型，都没有时为空；按显示名写", () => {
+    expect(releaseMediaText({ media_type: "vinyl", source_type: "web" })).toBe("Vinyl");
+    expect(releaseMediaText({ media_type: null, source_type: "web" })).toBe("Digital Media");
+    expect(releaseMediaText({ media_type: "  ", source_type: "cd" })).toBe("CD");
+    expect(releaseMediaText({ media_type: null, source_type: null })).toBe("");
+  });
+
+  it("trimmed 去掉两端空白，没有值时为空字符串", () => {
+    expect([" Deluxe Edition ", "  ", "", null, undefined].map(trimmed)).toEqual(["Deluxe Edition", "", "", "", ""]);
   });
 });
 
@@ -181,13 +199,6 @@ describe("日期与地区", () => {
     expect(regionName("XW")).toBe("全球");
     expect(regionName("xe")).toBe("欧洲");
     expect(regionName("JP")).toBe("日本");
-  });
-});
-
-describe("版本名", () => {
-  it("版本名优先用版本说明", () => {
-    expect(versionLabelOf({ title: "White Light/White Heat (Deluxe Edition)", edition: "Deluxe Edition" })).toBe("Deluxe Edition");
-    expect(versionLabelOf({ title: "Hounds of Love", edition: " " })).toBe("Hounds of Love");
   });
 });
 

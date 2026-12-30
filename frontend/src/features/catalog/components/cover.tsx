@@ -16,11 +16,14 @@ type CoverProps = {
    * thumb：列表行与搜索建议里的小缩略图（装饰），没有裱边；没有封面或加载失败时是同一枚唱片图标，不排标题、也不给重试。
    */
   variant: "card" | "detail" | "thumb";
-  /** thumb 的边长档：36、40（默认）、48px；不给时铺满父元素给的宽度。 */
+  /** thumb 的边长档：24（发行标签）、36、40、48、96px（对比的列头）；不给时铺满父元素给的宽度。 */
   size?: ThumbSize | undefined;
 };
 
-export type ThumbSize = 36 | 40 | 48;
+export type ThumbSize = 24 | 36 | 40 | 48 | 96;
+
+/** 边长超过这个值的缩略图取 512 的图：128 的图放到 96px 在高分屏上发虚。 */
+const LARGE_THUMB = 64;
 
 /**
  * 带裱边的正方形封面，四种状态各自可见：加载中（同尺寸的静态底色）、已加载、没有封面（浅底上一枚唱片图标）、
@@ -81,7 +84,7 @@ function ThumbCover({ artwork, size }: { artwork: ArtworkDTO | null; size: Thumb
       {showImage ? (
         <img
           className={styles.thumbImage}
-          src={artworkPath(artwork.resource_id, 128)}
+          src={artworkPath(artwork.resource_id, size !== undefined && size > LARGE_THUMB ? 512 : 128)}
           width={artwork.width}
           height={artwork.height}
           alt=""

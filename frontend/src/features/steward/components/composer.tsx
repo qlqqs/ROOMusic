@@ -34,6 +34,8 @@ type ComposerProps = {
   onShiftTab?: (() => void) | undefined;
   /** 调用方要操作文本框（点了建议后聚焦、光标放到末尾）时传入。 */
   inputRef?: RefObject<HTMLTextAreaElement | null>;
+  /** 整页宽屏：与标题行、对话内容同一列（列宽由整页给出），上面不画分隔线。面板与手机不传。 */
+  wide?: boolean;
 };
 
 /** 文本框随内容长高，最多这么高，再多就在框里滚动。 */
@@ -43,7 +45,7 @@ const MAX_HEIGHT = 200;
  * 输入框：Enter 发送，Shift+Enter 换行，输入法组合期间（选字的回车）不发送；运行中显示停止按钮，能插话时发送按钮仍在、Enter 即插话。
  * 焦点在输入框里时 Shift+Tab 轮换模式（只在这里拦截，页面其余地方的 Shift+Tab 照常是反向移动焦点）。
  */
-export function Composer({ value, onChange, placeholder, running, queueable = false, sendDisabled, onSend, onStop, stopping, tools, above, context, meter, note, hint, onShiftTab, inputRef }: ComposerProps) {
+export function Composer({ value, onChange, placeholder, running, queueable = false, sendDisabled, onSend, onStop, stopping, tools, above, context, meter, note, hint, onShiftTab, inputRef, wide = false }: ComposerProps) {
   const m = useMessages(stewardMessages);
   const own = useRef<HTMLTextAreaElement>(null);
   const textarea = inputRef ?? own;
@@ -65,7 +67,7 @@ export function Composer({ value, onChange, placeholder, running, queueable = fa
     if (canSend) onSend();
   };
   return (
-    <div className={styles.compose}>
+    <div className={styles.compose} data-wide={wide ? "" : undefined}>
       {above === undefined ? null : <div className={styles.above}>{above}</div>}
       <div className={styles.box}>
         {context}

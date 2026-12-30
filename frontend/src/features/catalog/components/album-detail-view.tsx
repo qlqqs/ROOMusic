@@ -252,7 +252,7 @@ function ReleaseGone({ groupId, group, selected }: { groupId: string; group: Rel
 }
 
 /**
- * 选中版本的整页：页头（经 Page 的 header 插槽，由 AlbumHeader 渲染 h1）、版本导航、曲目、发行信息与证据。
+ * 选中版本的整页：页头（经 Page 的 header 插槽，由 AlbumHeader 渲染 h1，多发行时里面有发行标签）、曲目、发行信息与证据。
  * 头部用组详情里的摘要先渲染，操作区与曲目区等版本详情；组详情刷新失败但还有旧数据时，错误显示在页头下方。
  */
 function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, renderReleaseActions, renderCoverAction, renderDescription, renderAdminSections, renderAdoptNames, renderTrackActions, renderTrackFacts, renderReleaseScope, currentTrackId, currentTrackLabel, currentTrackPlaying, locate, onLocated }: ReleaseBodyProps & { groupFailure: ReactNode }) {
@@ -266,12 +266,23 @@ function ReleaseBody({ groupId, group, groupFailure, selected, list, isAdmin, re
   const content = (
     <Page
       title={selected.album_title}
-      header={<AlbumHeader release={selected} detail={detail.data} list={list} compactTitle={selected.album_title.length > LONG_TITLE_CHARS} actions={actions} coverAction={isAdmin ? renderCoverAction?.(selected) : undefined} />}
+      header={
+        <AlbumHeader
+          release={selected}
+          detail={detail.data}
+          list={list}
+          compactTitle={selected.album_title.length > LONG_TITLE_CHARS}
+          actions={actions}
+          releases={
+            group.release_count > 1 ? (
+              <VersionNav groupId={groupId} releases={group.releases} releaseCount={group.release_count} currentId={selected.id} representativeId={group.representative.id} defaultReleaseId={group.default_release_id} list={list} />
+            ) : undefined
+          }
+          coverAction={isAdmin ? renderCoverAction?.(selected) : undefined}
+        />
+      }
     >
       {groupFailure}
-      {group.release_count > 1 ? (
-        <VersionNav groupId={groupId} releases={group.releases} releaseCount={group.release_count} representativeId={group.representative.id} defaultReleaseId={group.default_release_id} list={list} />
-      ) : null}
       {gone ? (
         <ReleaseGone groupId={groupId} group={group} selected={selected} />
       ) : (
@@ -338,7 +349,7 @@ function AlbumDetailContent({ groupId, release: requested, track, list, isAdmin,
 }
 
 /**
- * 专辑详情：一个组的头部、版本导航（多于一个版本时）、介质与曲目、发行信息与来源证据。
+ * 专辑详情：一个组的头部（多于一个发行时含发行标签）、介质与曲目、发行信息与来源证据。
  * 组 ID 不是 UUID 时不发请求，直接显示“专辑不存在”；服务器返回 404 同样如此。
  */
 export function AlbumDetailView(props: AlbumDetailViewProps) {

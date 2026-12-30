@@ -130,6 +130,8 @@ type ThreadProps = {
   contextLength?: number | null;
   /** 贴在输入框上方等回答的选择题（ask_user 的调用标识）：对话里不再显示它。 */
   dockedQuestion?: string | null;
+  /** 整页宽屏：内容收进与标题行、输入框同一列（列宽由整页给出），上下边缘渐隐。面板与手机不传。 */
+  wide?: boolean;
 };
 
 const noPlans: readonly PlacedPlan[] = [];
@@ -140,7 +142,7 @@ const noDrafts: ReadonlyMap<string, StewardDraftPlaylist> = new Map();
  * 对话内容：回合（较早的历史压成摘要时在分界之后标一行）、待并入的插话、最后一次运行的结束说明，以及调用方给的尾部（未配置引导等）。
  * 新内容出现时，如果原本就停在底部，跟着滚到底部；用户往上翻看时不打扰。
  */
-export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer, onWithdraw, withdrawing = noIds, contextLength = null, dockedQuestion = null }: ThreadProps) {
+export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans, renderPlan = () => null, onAnswer, onWithdraw, withdrawing = noIds, contextLength = null, dockedQuestion = null, wide = false }: ThreadProps) {
   const m = useMessages(stewardMessages);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -161,6 +163,7 @@ export function Thread({ view, busy, onContinue, empty, footer, plans = noPlans,
     <div
       ref={scroller}
       className={styles.thread}
+      data-wide={wide ? "" : undefined}
       onScroll={(event) => {
         const element = event.currentTarget;
         pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 48;

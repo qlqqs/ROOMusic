@@ -269,6 +269,23 @@ const states: State[] = [
     },
   },
   {
+    name: "专辑详情（对比发行对话框，含默认发行）",
+    options: { signedInAs: "listener" },
+    reach: async (page, mock) => {
+      const group = multiVersionGroup();
+      mock.groups = [group];
+      const versions = seedVersions(mock, group);
+      const detail = mock.groupDetails.get(group.id);
+      if (detail === undefined) throw new Error("没有组详情");
+      mock.groupDetails.set(group.id, { ...detail, default_release_id: versions[0]?.id ?? null });
+      await page.goto(`/albums/${group.id}?release=${versions[1]?.id}`);
+      await page.getByRole("button", { name: "对比发行" }).click();
+      const dialog = page.getByRole("dialog", { name: "对比发行" });
+      await expect(dialog.getByText("正在查看", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("默认发行", { exact: true })).toBeVisible();
+    },
+  },
+  {
     name: "专辑详情（成员展开取值来历）",
     options: { signedInAs: "listener" },
     reach: async (page, mock) => {

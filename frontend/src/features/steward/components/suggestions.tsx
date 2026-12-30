@@ -73,34 +73,50 @@ function playlistSuggestions(): readonly Suggestion[] {
   ];
 }
 
+/** 空白对话的开头：名字（金色星标）与一句说明。wide 是整页宽屏的大一号写法。 */
+export function ConversationIntro({ name, wide = false }: { name: string; wide?: boolean }) {
+  const m = useMessages(stewardMessages);
+  return (
+    <div className={styles.hello} data-wide={wide ? "" : undefined}>
+      <p className={styles.name}>
+        <Sparkles size={wide ? 22 : 18} aria-hidden="true" />
+        {name}
+      </p>
+      <p className={styles.lead}>{m.suggestionLead(name)}</p>
+    </div>
+  );
+}
+
 /**
- * 空白对话：名字（金色星标）、一句说明，下面是按当前页面的建议（图标＋文字）。点一条把文字填进输入框、光标放在末尾，不自动发送。
+ * 按当前页面的建议（图标＋文字）：点一条把文字填进输入框、光标放在末尾，不自动发送。
+ * 面板里是一列细线分隔的行；整页宽屏（wide）是两列带细框的格子，放在输入框下面。
  */
-export function EmptyConversation({ name, page, onPick }: { name: string; page: StewardPageContext | null; onPick: (text: string) => void }) {
+export function SuggestionList({ page, onPick, wide = false }: { page: StewardPageContext | null; onPick: (text: string) => void; wide?: boolean }) {
   const m = useMessages(stewardMessages);
   const { newTopic } = useDockState();
   const { viewer } = useViewerScope();
   const suggestions = suggestionsOf(page, newTopic, viewer.role === "admin");
   return (
+    <ul className={styles.list} data-wide={wide ? "" : undefined} aria-label={m.suggestions}>
+      {suggestions.map(({ icon: Icon, text }) => (
+        <li key={text}>
+          <button type="button" className={styles.item} onClick={() => onPick(text)} title={m.fillInput}>
+            <Icon size={14} aria-hidden="true" />
+            <span>{text}</span>
+            <ArrowUpLeft className={styles.fill} size={14} aria-hidden="true" />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 面板与手机整页的空白对话：开头与建议排在对话内容里，输入框在底部。 */
+export function EmptyConversation({ name, page, onPick }: { name: string; page: StewardPageContext | null; onPick: (text: string) => void }) {
+  return (
     <div className={styles.empty}>
-      <div className={styles.hello}>
-        <p className={styles.name}>
-          <Sparkles size={18} aria-hidden="true" />
-          {name}
-        </p>
-        <p className={styles.lead}>{m.suggestionLead(name)}</p>
-      </div>
-      <ul className={styles.list} aria-label={m.suggestions}>
-        {suggestions.map(({ icon: Icon, text }) => (
-          <li key={text}>
-            <button type="button" className={styles.item} onClick={() => onPick(text)} title={m.fillInput}>
-              <Icon size={14} aria-hidden="true" />
-              <span>{text}</span>
-              <ArrowUpLeft className={styles.fill} size={14} aria-hidden="true" />
-            </button>
-          </li>
-        ))}
-      </ul>
+      <ConversationIntro name={name} />
+      <SuggestionList page={page} onPick={onPick} />
     </div>
   );
 }

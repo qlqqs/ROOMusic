@@ -4,23 +4,23 @@ import { creditRoleLabel } from "./labels";
 import { messagesFor, regionNames } from "../../shared/i18n";
 import { catalogMessages } from "./messages";
 
+/** 去掉首尾空白；没有值时为空字符串。 */
+export const trimmed = (value: string | null | undefined): string => value?.trim() ?? "";
+
+/** 碟数与曲目数的短写法：“2 张碟 · 11 首”，单碟只写曲目数。卡片摘要、发行的区分项与对比共用这一条。 */
+export function discsAndTracksText(release: Pick<ReleaseSummaryDTO, "medium_count" | "track_count">): string {
+  const m = messagesFor(catalogMessages);
+  const tracks = m.tracks(release.track_count);
+  return release.medium_count > 1 ? `${m.discs(release.medium_count)}${m.metaJoin}${tracks}` : tracks;
+}
+
 /**
- * 卡片上的一行摘要：年份、碟数（只在多于一张时写）与曲目数，用间隔号连接，写法与详情页的概况相同（“2 张碟”“12 首”）。
+ * 卡片上的一行摘要：年份加碟曲数（`discsAndTracksText`），用间隔号连接，写法与详情页的概况相同（“2 张碟”“12 首”）。
  * 年份未知就省略，不写占位的“未知”。接口只统计当前存在的曲目，所以这里的数字就是接口给的数字，不做推算。
  */
 export function albumMeta(release: Pick<ReleaseSummaryDTO, "year" | "medium_count" | "track_count">): string {
   const m = messagesFor(catalogMessages);
-  const parts: string[] = [];
-  if (release.year !== null) parts.push(String(release.year));
-  if (release.medium_count > 1) parts.push(m.discs(release.medium_count));
-  parts.push(m.tracks(release.track_count));
-  return parts.join(m.metaJoin);
-}
-
-/** 版本切换里区分版本用的名字：有版本说明时用版本说明（如“Deluxe Edition”），否则用这个版本的专辑名。 */
-export function versionLabelOf(release: Pick<ReleaseSummaryDTO, "title"> & Partial<Pick<ReleaseSummaryDTO, "edition">>): string {
-  const edition = release.edition?.trim();
-  return edition === undefined || edition === "" ? release.title : edition;
+  return [release.year === null ? null : String(release.year), discsAndTracksText(release)].filter((part) => part !== null).join(m.metaJoin);
 }
 
 /** 专辑艺人；没有专辑艺人时退回到艺人（K2）。 */
@@ -218,6 +218,11 @@ const MEDIA_NAMES: Record<string, string> = {
 
 export function mediaText(value: string): string {
   return MEDIA_NAMES[value.trim().toLowerCase().replaceAll("_", "-")] ?? value;
+}
+
+/** 发行的介质显示名：介质类型优先，没有时用来源类型；都没有时为空。 */
+export function releaseMediaText(release: Pick<ReleaseSummaryDTO, "media_type" | "source_type">): string {
+  return mediaText(trimmed(release.media_type) || trimmed(release.source_type));
 }
 
 const none = "—";

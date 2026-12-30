@@ -1,20 +1,23 @@
 import { dsdRateName } from "../../shared/lib/dsd";
 import { formatDuration } from "../../shared/lib/duration";
 import type { AudioFormatDTO, ComparedReleaseDTO } from "./api/decoders";
-import { albumArtistOf, type FieldLayer, fieldLayerOf, formatGenres, mediaText } from "./format";
+import { albumArtistOf, discsAndTracksText, formatGenres, mediaText, trimmed } from "./format";
 import { codecLabel } from "./labels";
-import { messagesFor } from "../../shared/i18n";
+import { labelReleases, type ReleaseLabel } from "./release-label";
+import { messagesFor, punct } from "../../shared/i18n";
 import { catalogMessages } from "./messages";
 
-// 版本对比表的数据模型：把接口给的各版本字段整理成“字段 × 版本”的行。只做显示规则（哪些行出现、哪些格与基准不同、
-// 哪些值带来源标记），不做任何质量判断：音频格式只列出编码与参数，不排名，也不称“最高音质”。
+// 发行对比的数据模型：每个发行一列，以正在查看的发行为基准。只做显示规则（哪些项相同、哪些格与基准不同、写成什么样子），
+// 不做任何质量判断：音频格式只列出编码与参数，不排名，也不称“最高音质”。
 
 /** 采样率按千赫兹显示，去掉多余的小数：44100 写 44.1 kHz，48000 写 48 kHz，22050 写 22.05 kHz。 */
 export function formatSampleRate(hertz: number): string {
-  return `${Number((hertz / 1000).toFixed(3))} kHz`;
+  return `${kilohertz(hertz)} kHz`;
 }
 
-/** 一种音频格式的显示：“FLAC · 24 bit / 96 kHz”，DSD 写“DSD（DSF） · DSD64”。没有的参数省略，编码与参数都未知时写“参数未知”。 */
+const kilohertz = (hertz: number): string => String(Number((hertz / 1000).toFixed(3)));
+
+/** 一种音频格式的完整写法：“FLAC · 24 bit / 96 kHz”，DSD 写“DSD（DSF） · DSD64”。没有的参数省略，编码与参数都未知时写“参数未知”。 */
 export function audioFormatText(format: Pick<AudioFormatDTO, "codec" | "bit_depth" | "sample_rate">): string {
   const m = messagesFor(catalogMessages);
   const dsd = format.sample_rate === null ? null : dsdRateName(format.sample_rate);
@@ -25,100 +28,181 @@ export function audioFormatText(format: Pick<AudioFormatDTO, "codec" | "bit_dept
   return parts.length === 0 ? m.paramsUnknown : parts.join(m.metaJoin);
 }
 
-/** 一个版本的音频格式逐项列出；有多种格式时每项注明曲目数，只有一种时它就是全部曲目，不重复数量。 */
-function formatLines(formats: readonly AudioFormatDTO[]): string[] {
-  const m = messagesFor(catalogMessages);
-  return formats.map((format) => (formats.length > 1 ? m.formatWithTracks(audioFormatText(format), format.track_count) : audioFormatText(format)));
+/** 音频参数的短写法（对比格里的大号数字）：“24/96”“16/44.1”，DSD 写“DSD64”；只知道一项时带单位，都不知道时为空。 */
+export function audioSpecText(format: Pick<AudioFormatDTO, "bit_depth" | "sample_rate">): string {
+  const dsd = format.sample_rate === null ? null : dsdRateName(format.sample_rate);
+  if (dsd !== null) return dsd;
+  if (format.bit_depth !== null && format.sample_rate !== null) return `${format.bit_depth}/${kilohertz(format.sample_rate)}`;
+  if (format.sample_rate !== null) return formatSampleRate(format.sample_rate);
+  return format.bit_depth === null ? "" : `${format.bit_depth} bit`;
 }
 
-/** 列头与差异说明里的版本名，与版本导航一致（按接口给出的顺序，第一个是默认版本或自动选出的代表版本）。 */
-export function versionLabel(index: number): string {
-  const m = messagesFor(catalogMessages);
-  return m.releaseN(index + 1);
-}
+/** 行与“相同”里各项的键；界面按它选图标。 */
+export type FactKey = "title" | "album_artist" | "media" | "source_type" | "media_type" | "formats" | "codec" | "content" | "label" | "genre" | "ids";
+
+/** 一种音频格式：spec 是大号数字（参数未知时是编码或“参数未知”），codec 只在各发行的编码不全相同时给出，tracks 只在一个发行有多种格式时给出。 */
+export type AudioEntry = { spec: string; codec: string | null; tracks: number | null; text: string };
+
+export type ContentValue = {
+  /** 总时长的文字；至少一首曲目的时长未知时为 null（接口保证）。 */
+  duration: string | null;
+  /** 碟曲数的短写法（“2 张碟 · 11 首”）。 */
+  counts: string;
+  /** 时长占各发行中最长时长的比例（0–1），画长度条；时长未知时为 null。 */
+  share: number | null;
+  /** 曲目数减去基准的曲目数；基准列与相同时为 null。 */
+  delta: number | null;
+  /** 完整写法（读屏用，也是比较的依据）：时长未知时写“时长未知”。 */
+  text: string;
+};
+
+export type CellValue =
+  | { kind: "text"; text: string }
+  | { kind: "audio"; entries: readonly AudioEntry[] }
+  | { kind: "content"; content: ContentValue }
+  | { kind: "ids"; catalogNumber: string | null; barcode: string | null };
 
 export type ComparisonCell = {
-  /** 显示的内容；空数组表示这个版本没有值（界面写“—”）。多项（音频格式）逐项列出。 */
-  lines: readonly string[];
-  /** 与第一列（基准）的值不同；第一列自己永远是 false。 */
+  /** 这个发行的值；没有值时为 null（界面写“—”）。 */
+  value: CellValue | null;
+  /** 与基准列的值不同；基准列自己与编号行永远是 false。 */
   differs: boolean;
-  /** 显示的值来自哪一层（人工、外部、模型、程序加来源标记；扫描值或这一行不对应字段时为 undefined）。 */
-  layer: FieldLayer | undefined;
 };
 
-export type ComparisonRow = {
-  key: string;
-  label: string;
-  /** 与版本一一对应，顺序相同。 */
-  cells: readonly ComparisonCell[];
+export type ComparisonRow = { key: FactKey; label: string; cells: readonly ComparisonCell[] };
+
+/** 所有发行都有、而且都相同的一项，收进顶部的“相同”一行。 */
+export type SharedFact = { key: FactKey; label: string; text: string };
+
+export type ComparisonColumn = { id: string; label: ReleaseLabel };
+
+export type ComparisonModel = {
+  columns: readonly ComparisonColumn[];
+  /** 基准列：正在查看的发行；它不在对比数据里时是第一列。 */
+  baseline: number;
+  /** 正在查看的发行所在的列；不在对比数据里（例如对话框打开期间重扫）时为 null，界面不写“正在查看”。 */
+  current: number | null;
+  shared: readonly SharedFact[];
+  /** 有差别的行，顺序固定：标题、专辑艺人、介质、音频、时长与曲目、厂牌、流派、编号与条码。 */
+  rows: readonly ComparisonRow[];
 };
 
-type RowSpec = {
-  key: string;
-  label: string;
-  /** 对应的统一字段名（与 field_layers 的键相同），用来标出来源。 */
-  field?: string;
-  /** 只在各版本不同时才出现：相同时它已经是页面的标题与说明，不需要再列一行。 */
-  onlyWhenDifferent?: boolean;
-  lines: (release: ComparedReleaseDTO) => string[];
-};
+const mediaKey = (value: string | null): string => mediaText(trimmed(value));
 
-const text = (value: string | null): string[] => {
-  const trimmed = value?.trim() ?? "";
-  return trimmed === "" ? [] : [trimmed];
-};
+const textValue = (value: string): CellValue | null => (value === "" ? null : { kind: "text", text: value });
 
-const mediaLines = (value: string | null): string[] => text(value === null ? null : mediaText(value));
+/** 一个发行的音频格式逐项写出（比较与“相同”用）；有多种格式时每项注明曲目数，只有一种时它就是全部曲目。 */
+function formatsKey(formats: readonly AudioFormatDTO[]): string {
+  const m = messagesFor(catalogMessages);
+  return formats.map((format) => (formats.length > 1 ? m.formatWithTracks(audioFormatText(format), format.track_count) : audioFormatText(format))).join(punct().item);
+}
 
-const ROWS: readonly RowSpec[] = [
-  { key: "title", get label() { return messagesFor(catalogMessages).title; }, field: "title", onlyWhenDifferent: true, lines: (release) => [release.title] },
-  { key: "album_artist", get label() { return messagesFor(catalogMessages).albumArtist; }, field: "album_artist", onlyWhenDifferent: true, lines: (release) => [albumArtistOf(release)] },
-  { key: "year", get label() { return messagesFor(catalogMessages).year; }, field: "year", lines: (release) => (release.year === null ? [] : [String(release.year)]) },
-  { key: "edition", get label() { return messagesFor(catalogMessages).edition; }, field: "edition", lines: (release) => text(release.edition) },
-  { key: "label", get label() { return messagesFor(catalogMessages).label; }, field: "label", lines: (release) => text(release.label) },
-  { key: "catalog_number", get label() { return messagesFor(catalogMessages).catalogNumber; }, field: "catalog_number", lines: (release) => text(release.catalog_number) },
-  { key: "barcode", get label() { return messagesFor(catalogMessages).barcode; }, field: "barcode", lines: (release) => text(release.barcode) },
-  { key: "genre", get label() { return messagesFor(catalogMessages).genre; }, field: "genre", lines: (release) => text(formatGenres(release.genres)) },
-  { key: "source_type", get label() { return messagesFor(catalogMessages).sourceType; }, field: "source_type", lines: (release) => mediaLines(release.source_type) },
-  { key: "media_type", get label() { return messagesFor(catalogMessages).mediaType; }, field: "media_type", lines: (release) => mediaLines(release.media_type) },
-  {
-    key: "content",
-    get label() { return messagesFor(catalogMessages).mediaAndTracks; },
-    lines: (release) => [messagesFor(catalogMessages).mediaAndTracksValue(release.medium_count, release.track_count)],
-  },
-  // 总时长只在每一首曲目的时长都已知时才有值（接口保证），所以“—”表示至少一首曲目的时长未知，而不是时长为零。
-  { key: "duration", get label() { return messagesFor(catalogMessages).totalDuration; }, lines: (release) => (release.duration_seconds === null ? [] : [formatDuration(release.duration_seconds)]) },
-  { key: "formats", get label() { return messagesFor(catalogMessages).audioFormats; }, lines: (release) => formatLines(release.formats) },
-];
+/** 每个发行都记录了格式、且所有格式都是同一种编码时返回它的显示名，否则为 null（没记录格式的发行不能算作相同）。 */
+function sharedCodecOf(releases: readonly ComparedReleaseDTO[]): string | null {
+  if (releases.some((release) => release.formats.length === 0)) return null;
+  const codecs = new Set(releases.flatMap((release) => release.formats.map((format) => format.codec)));
+  const [only] = codecs;
+  return codecs.size === 1 && only !== undefined && only !== null ? codecLabel(only) : null;
+}
+
+function audioEntries(formats: readonly AudioFormatDTO[], sharedCodec: string | null): AudioEntry[] {
+  const m = messagesFor(catalogMessages);
+  return formats.map((format) => {
+    const full = audioFormatText(format);
+    const spec = audioSpecText(format);
+    const codec = format.codec === null ? null : codecLabel(format.codec);
+    return {
+      // 参数未知时大号数字写编码（或“参数未知”），下面就不再写一遍编码。
+      spec: spec !== "" ? spec : (codec ?? m.paramsUnknown),
+      codec: spec === "" || sharedCodec !== null ? null : codec,
+      tracks: formats.length > 1 ? format.track_count : null,
+      text: formats.length > 1 ? m.formatWithTracks(full, format.track_count) : full,
+    };
+  });
+}
 
 /**
- * 对比表的行。所有版本都没有值的行不出现；标题与专辑艺人只在各版本不同时才出现；个别版本没有值的格 lines 为空。
- * 以第一个版本为基准：与它不同的格 differs 为真（没有值与有值也算不同）。
- * 每个版本的来源类型与介质类型写法都相同时，只留一行“介质”，与侧栏的写法一致。
+ * 对比的模型。基准是正在查看的发行（currentId），不在数据里时是第一列。
+ * 每一项按显示文字比较（没有值与有值也算不同）：所有发行都没有值的项不出现；都有且都相同的进“相同”（标题与专辑艺人此时不出现，
+ * 它们已经是页面的标题）；其余成为一行，与基准不同的格 differs 为真。编号与条码各发行本来就不同，永远成行、不标不同。
+ * 来源类型与介质类型的写法在每个发行里都相同时合成一项“介质”，与侧栏一致。
  */
-export function comparisonRows(releases: readonly ComparedReleaseDTO[]): ComparisonRow[] {
-  const sameMedia = releases.every((release) => mediaLines(release.source_type).join("\n") === mediaLines(release.media_type).join("\n"));
-  const rows = sameMedia
-    ? ROWS.flatMap((spec) => (spec.key === "source_type" ? [] : spec.key === "media_type" ? [{ ...spec, label: messagesFor(catalogMessages).medium }] : [spec]))
-    : ROWS;
-  return rows.flatMap((spec) => {
-    const lines = releases.map((release) => spec.lines(release));
-    const keys = lines.map((entry) => entry.join("\n"));
-    const baseline = keys[0];
-    if (lines.every((entry) => entry.length === 0)) return [];
-    if (spec.onlyWhenDifferent === true && keys.every((key) => key === baseline)) return [];
-    return [
-      {
-        key: spec.key,
-        label: spec.label,
-        cells: releases.map(
-          (release, index): ComparisonCell => ({
-            lines: lines[index] ?? [],
-            differs: index > 0 && keys[index] !== baseline,
-            layer: spec.field === undefined ? undefined : fieldLayerOf(release.field_layers, spec.field),
-          }),
-        ),
-      },
-    ];
+export function comparisonModel(releases: readonly ComparedReleaseDTO[], currentId: string): ComparisonModel {
+  const m = messagesFor(catalogMessages);
+  const found = releases.findIndex((release) => release.id === currentId);
+  const baseline = found === -1 ? 0 : found;
+  const shared: SharedFact[] = [];
+  const rows: ComparisonRow[] = [];
+
+  /** kind：fact 相同时进“相同”；differing 只在不同时成行；identifiers 永远成行、不标不同。 */
+  function place(key: FactKey, label: string, keys: readonly string[], values: readonly (CellValue | null)[], kind: "fact" | "differing" | "identifiers") {
+    if (keys.every((entry) => entry === "")) return;
+    const same = keys.every((entry) => entry === keys[0]);
+    if (same && kind === "differing") return;
+    if (same && kind === "fact") {
+      shared.push({ key, label, text: keys[0] ?? "" });
+      return;
+    }
+    const base = keys[baseline];
+    rows.push({ key, label, cells: values.map((value, index) => ({ value, differs: kind !== "identifiers" && index !== baseline && keys[index] !== base })) });
+  }
+
+  const titles = releases.map((release) => trimmed(release.title));
+  place("title", m.title, titles, titles.map(textValue), "differing");
+  const artists = releases.map((release) => trimmed(albumArtistOf(release)));
+  place("album_artist", m.albumArtist, artists, artists.map(textValue), "differing");
+
+  const sources = releases.map((release) => mediaKey(release.source_type));
+  const media = releases.map((release) => mediaKey(release.media_type));
+  if (sources.every((source, index) => source === media[index])) {
+    place("media", m.medium, media, media.map(textValue), "fact");
+  } else {
+    place("source_type", m.sourceType, sources, sources.map(textValue), "fact");
+    place("media_type", m.mediaType, media, media.map(textValue), "fact");
+  }
+
+  const sharedCodec = sharedCodecOf(releases);
+  const formats = releases.map((release) => formatsKey(release.formats));
+  const before = shared.length;
+  place("formats", m.audio, formats, releases.map((release) => (release.formats.length === 0 ? null : { kind: "audio", entries: audioEntries(release.formats, sharedCodec) })), "fact");
+  // 整行相同时“相同”里已经写了编码；参数不同、编码相同时，编码单独进“相同”。
+  if (sharedCodec !== null && shared.length === before) shared.push({ key: "codec", label: m.codec, text: sharedCodec });
+
+  const durations = releases.map((release) => (release.duration_seconds === null ? null : formatDuration(release.duration_seconds)));
+  const longest = Math.max(0, ...releases.map((release) => release.duration_seconds ?? 0));
+  const baseTracks = releases[baseline]?.track_count ?? 0;
+  const contents = releases.map((release, index) => {
+    const counts = discsAndTracksText(release);
+    const duration = durations[index] ?? null;
+    return {
+      duration,
+      counts,
+      share: release.duration_seconds === null || longest === 0 ? null : release.duration_seconds / longest,
+      delta: index === baseline || release.track_count === baseTracks ? null : release.track_count - baseTracks,
+      text: [duration ?? m.durationUnknown, counts].join(m.metaJoin),
+    } satisfies ContentValue;
   });
+  place("content", m.durationAndTracks, contents.map((content) => content.text), contents.map((content) => ({ kind: "content", content })), "fact");
+
+  const labelsText = releases.map((release) => trimmed(release.label));
+  place("label", m.label, labelsText, labelsText.map(textValue), "fact");
+  const genres = releases.map((release) => trimmed(formatGenres(release.genres)));
+  place("genre", m.genre, genres, genres.map(textValue), "fact");
+
+  const ids = releases.map((release) => ({ catalogNumber: trimmed(release.catalog_number) || null, barcode: trimmed(release.barcode) || null }));
+  place(
+    "ids",
+    m.identifiers,
+    ids.map((entry) => [entry.catalogNumber ?? "", entry.barcode ?? ""].join("\n").trim()),
+    ids.map((entry) => (entry.catalogNumber === null && entry.barcode === null ? null : { kind: "ids", ...entry })),
+    "identifiers",
+  );
+
+  return {
+    columns: labelReleases(releases).map(({ release, label }) => ({ id: release.id, label })),
+    baseline,
+    current: found === -1 ? null : found,
+    shared,
+    rows,
+  };
 }

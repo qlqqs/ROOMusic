@@ -90,7 +90,7 @@ describe("搜索进入专辑后的曲目定位", () => {
       const url = new URL(link.getAttribute("href") ?? "", "http://test");
       expect(url.searchParams.has("track")).toBe(false);
     }
-    await userEvent.click(within(nav).getByRole("link", { name: /^发行 1 / }));
+    await userEvent.click(within(nav).getByRole("link", { name: /^2001 / }));
     await waitFor(() => expect(new URLSearchParams(history.location.search).has("track")).toBe(false));
     await screen.findByText(target.title);
     await frames();

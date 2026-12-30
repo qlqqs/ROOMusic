@@ -32,6 +32,8 @@ type AlbumHeaderProps = {
    * catalog 不知道里面有什么，只负责位置。
    */
   actions?: ReactNode;
+  /** 操作区下面的发行标签（多发行专辑的 VersionNav）；只有一个发行时没有。 */
+  releases?: ReactNode;
   /** 盖在封面上的管理员入口（更换封面）；由页面给出，catalog 只负责位置。 */
   coverAction?: ReactNode;
 };
@@ -88,13 +90,13 @@ function SharedCredits({ groups }: { groups: readonly TrackCreditGroup[] }) {
 
 /**
  * 专辑详情的页头（经 Page 的 header 插槽替换默认页头，渲染唯一的 h1，文字与页面标题相同）：
- * 标题上方是“‹ 专辑”（读屏名“返回专辑列表”）；封面在左，右侧依次是专辑名、专辑艺人、一行概况、全部曲目共有的署名与操作区，整体底对齐封面。
+ * 标题上方是“‹ 专辑”（读屏名“返回专辑列表”）；封面在左，右侧依次是专辑名、专辑艺人、一行概况、全部曲目共有的署名、操作区与发行标签。
  * 容器窄（手机）时封面放大居中，文字与操作行一起居中。
  * “需要关注”只是提示核对，这里不把它写成错误；旁边的“查看取值来历”展开页面底部的那个区块并滚过去。
  */
 const noFilters: AlbumSearch = {};
 
-export function AlbumHeader({ release, detail, list = noFilters, compactTitle = false, actions, coverAction }: AlbumHeaderProps) {
+export function AlbumHeader({ release, detail, list = noFilters, compactTitle = false, actions, releases, coverAction }: AlbumHeaderProps) {
   const m = useMessages(catalogMessages);
   const marks: FieldLayers = detail === undefined ? {} : detail.field_layers;
   const artist = albumArtistOf(release);
@@ -142,6 +144,7 @@ export function AlbumHeader({ release, detail, list = noFilters, compactTitle = 
           </div>
           {shared.length === 0 ? null : <SharedCredits groups={shared} />}
           {actions === undefined ? null : <div className={styles.actions}>{actions}</div>}
+          {releases}
           {release.attention_count > 0 ? (
             <p className={styles.attention}>
               <StatusTag tone="outline" icon={<TriangleAlert size={12} />}>

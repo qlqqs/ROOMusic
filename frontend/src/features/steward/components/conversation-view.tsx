@@ -34,7 +34,7 @@ import { ModelMenu } from "./model-menu";
 import { PlanCard } from "./plan-card";
 import { ReviewResult } from "./review-result";
 import { SetupGuide } from "./setup-guide";
-import { EmptyConversation } from "./suggestions";
+import { ConversationIntro, EmptyConversation, SuggestionList } from "./suggestions";
 import { QuestionCard } from "./question-card";
 import { pendingQuestionOf, Thread } from "./thread";
 import styles from "./thread.module.css";
@@ -48,6 +48,10 @@ type ConversationViewProps = {
   name: string;
   /** 新对话创建后：面板记下这个会话，整页换成它的地址。 */
   onCreated: (id: string) => void;
+  /**
+   * 整页宽屏（≥768px）：对话内容与输入框收进整页给出的同一列；空白新对话把开头、输入框与建议放在一起居中。面板与手机整页不传。
+   */
+  wide?: boolean;
 };
 
 const createMessages: Readonly<Record<string, string>> = {
@@ -81,7 +85,7 @@ const noticeTitles = {
  * 运行中插话：正在回答时发出的消息进入待并入队列，管家在下一步开始前看到；并入前可以撤回，文字回到输入框。
  * 后台自动整理的对话不能插话，回答时照旧不能发送。
  */
-export function ConversationView({ conversationId, settings, name, onCreated }: ConversationViewProps) {
+export function ConversationView({ conversationId, settings, name, onCreated, wide = false }: ConversationViewProps) {
   const m = useMessages(stewardMessages);
   const detail = useConversation(conversationId);
   const view = useThread(conversationId, detail.data);
@@ -277,11 +281,13 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
     );
   }
 
-  if (conversationId !== null && detail.isPending) return <div className={styles.loading}><Skeleton label={m.loadingConversation} /></div>;
+  // 整页宽屏时加载中、读取失败与底部的设置引导也收进对话那一列（data-wide），与标题、输入框对齐。
+  const column = wide ? "" : undefined;
+  if (conversationId !== null && detail.isPending) return <div className={styles.loading} data-wide={column}><Skeleton label={m.loadingConversation} /></div>;
   if (conversationId !== null && detail.isError && detail.data === undefined) {
     const missing = isMissingConversation(detail.error);
     return (
-      <div className={styles.loading}>
+      <div className={styles.loading} data-wide={column}>
         {missing ? <Notice tone="warning">{m.conversationMissing}</Notice> : <LoadFailure error={detail.error} onRetry={detail.refetch} title={m.loadConversationFailed} />}
       </div>
     );
@@ -301,91 +307,91 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
   // 等回答的选择题贴在输入框正上方（能作答、不在回答中时）；回答之后它回到对话里，作为只读的记录。
   const answerable = ready && conversationId !== null && !curation;
   const pendingQuestion = answerable && !running && !elsewhere ? pendingQuestionOf(view.turns) : null;
+  /** 点一条建议：先把文字写进输入框（同步渲染），再聚焦并把光标放到末尾；不自动发送。 */
+  const pick = (text: string) => {
+    flushSync(() => setDraft(text));
+    const element = input.current;
+    if (element === null) return;
+    element.focus();
+    element.setSelectionRange(text.length, text.length);
+  };
+  const notice =
+    failure === null ? null : <FailureNotice error={failure.error} context="write" messages={createMessages} title={noticeTitles[failure.action]} />;
+  // 整页宽屏的空白新对话：[开头, 输入框, 建议]；其余是 [对话内容, 输入框]。输入框始终是第二个子元素，
+  // 从空白变成有内容时不重新挂载（焦点不丢）。data-steward-blank 让整页在这时把“新对话”标题只留给读屏。
+  const blank = wide && ready && view.turns.length === 0 && view.end === null;
   return (
     <>
-      <Thread
-        view={view}
-        busy={running}
-        onContinue={continueRun}
-        onAnswer={conversationId === null || curation ? undefined : (choice) => void send(choice)}
-        onWithdraw={conversationId === null ? undefined : (queuedId) => void withdraw(queuedId)}
-        contextLength={contextLength}
-        dockedQuestion={pendingQuestion?.key ?? null}
-        withdrawing={withdrawing}
-        plans={placedPlans}
-        renderPlan={(placed, turn) => {
-          if (conversationId === null) return null;
-          const planId = placed.entry.plan.plan_id;
-          const stored = storedPlanOf(planId) ?? placed.entry.plan;
-          const reviewState = reviews.get(planId);
-          const review = reviewViewOf(reviewState, stored, running);
-          if (review !== null) {
+      {blank ? (
+        <div className={styles.blankIntro} data-steward-blank="">
+          <ConversationIntro name={name} wide />
+          {notice}
+        </div>
+      ) : (
+        <Thread
+          wide={wide}
+          view={view}
+          busy={running}
+          onContinue={continueRun}
+          onAnswer={conversationId === null || curation ? undefined : (choice) => void send(choice)}
+          onWithdraw={conversationId === null ? undefined : (queuedId) => void withdraw(queuedId)}
+          contextLength={contextLength}
+          dockedQuestion={pendingQuestion?.key ?? null}
+          withdrawing={withdrawing}
+          plans={placedPlans}
+          renderPlan={(placed, turn) => {
+            if (conversationId === null) return null;
+            const planId = placed.entry.plan.plan_id;
+            const stored = storedPlanOf(planId) ?? placed.entry.plan;
+            const reviewState = reviews.get(planId);
+            const review = reviewViewOf(reviewState, stored, running);
+            if (review !== null) {
+              return (
+                <ReviewResult
+                  key={planId}
+                  conversationId={conversationId}
+                  entry={placed.entry}
+                  plan={stored}
+                  view={review}
+                  reviewState={reviewState}
+                  items={turn.items}
+                  baseSequence={view.lastSequence}
+                  busy={running || elsewhere || curation}
+                  resumable={!curation && view.canContinue && view.unfinishedPlans.has(planId)}
+                  onContinue={continueRun}
+                  name={name}
+                  conversationModel={conversationModel}
+                  mode={mode}
+                />
+              );
+            }
             return (
-              <ReviewResult
-                key={planId}
+              <PlanCard
+                key={placed.entry.plan.plan_id}
                 conversationId={conversationId}
                 entry={placed.entry}
-                plan={stored}
-                view={review}
-                reviewState={reviewState}
                 items={turn.items}
                 baseSequence={view.lastSequence}
                 busy={running || elsewhere || curation}
-                resumable={!curation && view.canContinue && view.unfinishedPlans.has(planId)}
+                resumable={!curation && view.canContinue && view.unfinishedPlans.has(placed.entry.plan.plan_id)}
                 onContinue={continueRun}
                 name={name}
-                conversationModel={conversationModel}
-                mode={mode}
+                autoApprove={mode === "assistant"}
               />
             );
+          }}
+          empty={ready ? <EmptyConversation name={name} page={pageContext} onPick={pick} /> : null}
+          footer={
+            <>
+              {notice}
+              {!ready && view.turns.length === 0 ? <SetupGuide readiness={readiness} name={name} /> : null}
+            </>
           }
-          return (
-            <PlanCard
-              key={placed.entry.plan.plan_id}
-              conversationId={conversationId}
-              entry={placed.entry}
-              items={turn.items}
-              baseSequence={view.lastSequence}
-              busy={running || elsewhere || curation}
-              resumable={!curation && view.canContinue && view.unfinishedPlans.has(placed.entry.plan.plan_id)}
-              onContinue={continueRun}
-              name={name}
-              autoApprove={mode === "assistant"}
-            />
-          );
-        }}
-        empty={
-          ready ? (
-            <EmptyConversation
-              name={name}
-              page={pageContext}
-              onPick={(text) => {
-                // 先把文字写进输入框（同步渲染），再聚焦并把光标放到末尾；不自动发送。
-                flushSync(() => setDraft(text));
-                const element = input.current;
-                if (element === null) return;
-                element.focus();
-                element.setSelectionRange(text.length, text.length);
-              }}
-            />
-          ) : null
-        }
-        footer={
-          <>
-            {failure === null ? null : (
-              <FailureNotice
-                error={failure.error}
-                context="write"
-                messages={createMessages}
-                title={noticeTitles[failure.action]}
-              />
-            )}
-            {!ready && view.turns.length === 0 ? <SetupGuide readiness={readiness} name={name} /> : null}
-          </>
-        }
-      />
+        />
+      )}
       {ready ? (
         <Composer
+          wide={wide}
           value={draft}
           onChange={setDraft}
           placeholder={placeholder}
@@ -429,10 +435,15 @@ export function ConversationView({ conversationId, settings, name, onCreated }: 
           }
         />
       ) : view.turns.length === 0 ? null : (
-        <div className={styles.guideDock}>
+        <div className={styles.guideDock} data-wide={column}>
           <SetupGuide readiness={readiness} name={name} compact />
         </div>
       )}
+      {blank ? (
+        <div className={styles.blankSuggestions}>
+          <SuggestionList page={pageContext} onPick={pick} wide />
+        </div>
+      ) : null}
     </>
   );
 }

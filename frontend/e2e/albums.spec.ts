@@ -246,26 +246,27 @@ test.describe("专辑详情", () => {
     await page.goto(`/albums/${group.id}`);
 
     const nav = page.getByRole("navigation", { name: "发行" });
-    await expect(nav.getByRole("link")).toHaveCount(3);
-    await expect(nav.getByRole("link", { name: /^发行 1 / })).toHaveAttribute("aria-current", "page");
+    // 标签按年份区分：1977（代表版本）、1989、2001。
+    await expect(nav.getByRole("link")).toHaveText(["1977", "1989", "2001"]);
+    await expect(nav.getByRole("link", { name: /^1977 / })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("list", { name: "概况" })).toContainText("曲目：12 首");
 
-    await nav.getByRole("link", { name: /^发行 2 / }).click();
+    await nav.getByRole("link", { name: /^1989 / }).click();
     await expect(page).toHaveURL(new RegExp(`/albums/${group.id}\\?release=${versions[1]?.id}$`));
-    await expect(nav.getByRole("link", { name: /^发行 2 / })).toHaveAttribute("aria-current", "page");
-    await expect(nav.getByRole("link", { name: /^发行 1 / })).not.toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: /^1989 / })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: /^1977 / })).not.toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("list", { name: "概况" })).toContainText("曲目：13 首");
     await expect(trackRows(page)).toHaveCount(13);
     // 焦点留在被点击的链接上：只改查询参数的导航不把焦点抢回主内容区。
-    await expect(nav.getByRole("link", { name: /^发行 2 / })).toBeFocused();
+    await expect(nav.getByRole("link", { name: /^1989 / })).toBeFocused();
 
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`/albums/${group.id}$`));
-    await expect(nav.getByRole("link", { name: /^发行 1 / })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: /^1977 / })).toHaveAttribute("aria-current", "page");
     await expect(trackRows(page)).toHaveCount(12);
     await page.goForward();
     await page.reload();
-    await expect(nav.getByRole("link", { name: /^发行 2 / })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: /^1989 / })).toHaveAttribute("aria-current", "page");
     await expect(trackRows(page)).toHaveCount(13);
     // 组详情读一次，切换版本只读各版本自己的详情。
     expect(mock.callsTo("GET", /\/release-groups\/[^/]+$/)).toHaveLength(2); // 首次加载与刷新各一次
@@ -280,7 +281,7 @@ test.describe("专辑详情", () => {
     await expect(cards(page)).toHaveCount(1);
     await page.goto(`/albums/${group.id}?release=00000000-0000-4000-8000-0000000000ff`);
     await expect(page).toHaveURL(new RegExp(`/albums/${group.id}$`));
-    await expect(page.getByRole("navigation", { name: "发行" }).getByRole("link", { name: /^发行 1 / })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("navigation", { name: "发行" }).getByRole("link", { name: /^1977 / })).toHaveAttribute("aria-current", "page");
     // 如果规范化新增了历史项，后退会先回到带 release 的地址。
     await page.goBack();
     await expect(page).toHaveURL(/\/albums$/);
