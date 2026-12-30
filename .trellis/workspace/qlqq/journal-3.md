@@ -1216,3 +1216,40 @@ Agent 设置页改成三个标签页与两步接入，PR #39 合入；v0.8.39 �
 
 - 发版时把父任务归档目录里的 release-notes-draft.md 与整理链路审查那份合并，补英文
 - 遗留项见记忆 scale-200k-2026-12-28 与 temp/archive/2026-12-29/scale-review-20261228/final-report.md
+
+
+## Session 156: 发行对比重做与管家大屏布局验收收尾
+<!-- trellis-session: v=2 fp=0d14a25b1b31dc4e -->
+
+**Date**: 2026-12-30
+**Task**: 发行对比重做与管家大屏布局验收收尾
+**Branch**: `main`
+
+### Summary
+
+发行并排对比、精简发行标签、管家大屏同列布局已完成；用户确认多宽度深浅色截图后合入本地 main，任务已归档、独立任务工作目录和分支已清理，未推送、未发版。
+
+### Main Changes
+
+- 最终审查修复窄屏曲目数差，更新两份真实服务测试旧断言并同步设计与规范。
+- 任务已归档到 .trellis/tasks/archive/2026-12/12-29-release-compare-steward-wide（本机归档）；截图与测试报告保留于 temp/vc-redesign，工作目录中的测试产物移至 temp/archive/2026-12-30/release-compare-steward-wide。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ce099338` | feat(frontend): 重做发行对比与标签，调整管家大屏布局 |
+
+### Testing
+
+- [OK] mise exec -- npm run lint、npm run typecheck、npm run build 通过；最后改动的定向 ESLint 通过。
+- [OK] mise exec -- npx vitest run src/app/version-comparison.test.tsx：31 项通过；最终截图与布局补核对 17 项通过（含英文 375px 默认发行无重叠）。
+- [OK] 未改部分沿用前三轮定向验证；两个真实服务用例本轮未执行，未做全量测试、其他浏览器或人工读屏验证。构建存在已有循环导入分块优化警告，退出码为 0。
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- 本任务已完成；未推送、未发版。

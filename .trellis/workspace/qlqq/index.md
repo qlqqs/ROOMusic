@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-3.md`
-- **Total Sessions**: 155
-- **Last Active**: 2026-12-29
+- **Total Sessions**: 156
+- **Last Active**: 2026-12-30
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-3.md` | ~1218 | Active |
+| `journal-3.md` | ~1255 | Active |
 | `journal-2.md` | ~1995 | Archived |
 | `journal-1.md` | ~1972 | Archived |
 <!-- @@@/auto:active-documents -->
@@ -31,6 +31,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 156 | 2026-12-30 | 发行对比重做与管家大屏布局验收收尾 | `ce099338` | `main` |
 | 155 | 2026-12-29 | 20 万张专辑规模优化：27 个子任务合入 | `68e5a041` | `main` |
 | 154 | 2026-12-28 | 整理链路审查：39 条全部修复并合入 | `af2239d3` | `main` |
 | 153 | 2026-12-24 | 重新设计 Agent 设置页，准备 v0.8.39 | `b3920c5a`, `74dea9e2`, `9e41a392` | `main` |
