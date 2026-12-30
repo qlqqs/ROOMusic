@@ -63,6 +63,8 @@ FROM artist_external_bios WHERE artist_id::text LIKE 'a1910000-%' AND right(arti
 
 // 新迁移若改变旧约束或枚举，必须提供新版数据，证明回退后不留新表数据。
 var rollbackFixtures = map[int64]string{
+	// 取消的扫描最多到 99.9999%，回退时应舍去末两位，恢复为 99.99%。
+	202: `UPDATE scan_runs SET progress_ppm=999999 WHERE id='f2020000-0000-4000-8000-000000000001';`,
 	// 0197 给目录状态加可空的观察时间，并给曲目的两个更新触发器加条件；写入观察时间，回退时随列丢弃，目录状态行保留。
 	197: `UPDATE library_directory_states SET observed_at=now();`,
 	// 0193 新增全库入队进度两列、删除 playback_zones.imported_at；写入入队进度，回退时随列丢弃，被删列后的各列按原顺序恢复。
@@ -584,6 +586,10 @@ func TestPostgreSQLMigrationRollbackRoundTrip(t *testing.T) {
 			db := openMigrationTestDatabase(t)
 			// 每个候选独立建 schema，之前即使有不可回退迁移也不会妨碍后续测试。
 			rollbackApply(t, db, migrationPrefix(available, m.Version-1))
+			if m.Version == 202 {
+				rollbackExec(t, db, `INSERT INTO scan_runs(id,status,started_at,finished_at,feedback_version,progress_bp)
+ VALUES('f2020000-0000-4000-8000-000000000001','canceled',now(),now(),1,9999)`)
+			}
 			if m.Version == 190 {
 				rollbackExec(t, db, albumDescriptionBaseline)
 			}
