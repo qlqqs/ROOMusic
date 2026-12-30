@@ -6,7 +6,7 @@
   border-top: 1px solid var(--color-divider);
 }
 
-/* 整页里与对话内容同宽（最宽 720px）居中。 */
+/* 面板与窄屏里与对话内容同宽居中。 */
 .compose > * {
   width: min(100%, 720px);
   margin-inline: auto;

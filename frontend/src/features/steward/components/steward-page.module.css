@@ -66,8 +66,7 @@
 }
 
 /*
- * 宽屏：对话区是纵向 flex，标题行、对话内容、输入框都收进同一列：列宽 min(对话区宽 − 两侧页边距, clamp(720px, 对话区宽的 55%, 880px))，
- * 1440 宽的窗口是 720，1920 约 800，2560 是 880。不再画横贯全宽的分隔线（对话内容上下边缘渐隐，见 thread.module.css）。
+ * 宽屏：标题行、对话内容和输入框共用对话区宽度的 65%，至少 720px，空间不足时优先保留两侧页边距。
  * 空白新对话这一组比对话区高时整块滚动；常规布局里只有对话内容滚动，这里不会溢出。
  */
 @media (min-width: 768px) {
@@ -80,7 +79,7 @@
   }
 
   .conversation > * {
-    --steward-column: min(100cqi - 2 * var(--layout-page-inset-x), clamp(720px, 55cqi, 880px));
+    --steward-column: min(100cqi - 2 * var(--layout-page-inset-x), max(720px, 65cqi));
     flex: none;
   }
 

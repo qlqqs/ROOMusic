@@ -1,6 +1,5 @@
 /* 回答正文：14px 正文，段落之间 8px；表格、列表、代码用现有字阶与细线。 */
 .answer {
-  max-width: 660px;
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: var(--fs-14);

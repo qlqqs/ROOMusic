@@ -128,7 +128,7 @@ test.describe("管家对话", () => {
     });
   }
 
-  for (const { width, height } of [{ width: 1440, height: 900 }, { width: 2560, height: 1440 }]) {
+  for (const { width, height } of [{ width: 1440, height: 900 }, { width: 2560, height: 1440 }, { width: 3840, height: 2160 }]) {
     test(`${width}px：整页的标题、对话内容与输入框在同一列；空白新对话的介绍、输入框与建议居中成组`, async ({ page, backend }) => {
       await page.setViewportSize({ width, height });
       await backend.start({ signedInAs: "curator" });
@@ -145,19 +145,20 @@ test.describe("管家对话", () => {
         if (box === null) throw new Error(`${label}没有布局`);
         return box;
       };
-      // 标题行、对话内容（回合的外层）与输入框的外框。
+      // 同时检查回合外层和实际渲染的正文、表格。
       const composerBox = input.locator("xpath=..");
       const region = await boxOf("对话区", conversation);
       const composer = await boxOf("输入框", composerBox);
       const header = await boxOf("标题行", conversation.getByRole("heading", { level: 1 }).locator("xpath=.."));
       const body = await boxOf("对话内容", conversation.locator("[data-wide] > div").filter({ hasText: "上个月新加了哪些专辑？" }).first());
-      for (const [label, box] of [["标题行", header], ["对话内容", body]] as const) {
+      const answer = await boxOf("回复正文", conversation.getByRole("paragraph").filter({ hasText: "一共" }));
+      const table = await boxOf("回复表格", conversation.getByRole("table"));
+      for (const [label, box] of [["标题行", header], ["对话内容", body], ["回复正文", answer], ["回复表格", table]] as const) {
         expect(Math.abs(box.x - composer.x), `${label}与输入框左缘对齐（${box.x} 与 ${composer.x}）`).toBeLessThanOrEqual(1);
         expect(Math.abs(box.width - composer.width), `${label}与输入框同宽（${box.width} 与 ${composer.width}）`).toBeLessThanOrEqual(1);
       }
-      expect(composer.width, "列宽下限").toBeGreaterThanOrEqual(719);
-      expect(composer.width, "列宽上限").toBeLessThanOrEqual(881);
-      expect(Math.abs(composer.width - (width === 1440 ? 720 : 880)), `${width}px 的列宽（实际 ${composer.width}）`).toBeLessThanOrEqual(1);
+      const expectedWidth = width === 1440 ? 720 : region.width * 0.65;
+      expect(Math.abs(composer.width - expectedWidth), `${width}px 的列宽（实际 ${composer.width}）`).toBeLessThanOrEqual(1);
       expect(Math.abs(composer.x - region.x - (region.x + region.width - composer.x - composer.width)), "这一列在对话区里居中").toBeLessThanOrEqual(1);
       await expectNoHorizontalOverflow(page, `整页对话 @${width}px`);
 
