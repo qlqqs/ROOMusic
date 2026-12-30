@@ -130,7 +130,7 @@ describe("概览“开始使用”清单", () => {
     api.on("GET", "/api/v1/scans/active", () => sampleResponse("scans/active-running"));
     renderApp();
     const list = await gettingStarted();
-    await waitFor(() => expect(stepTexts(list)[0]).toMatch(/^音乐目录正在(准备)?扫描( \d+%)?$/));
+    await waitFor(() => expect(stepTexts(list)[0]).toBe("音乐目录正在扫描 0.0000%"));
     expect(within(within(list).getByRole("list", { name: "开始使用的步骤" })).queryByRole("link")).toBeNull();
   });
 
@@ -281,9 +281,9 @@ describe("概览资料库状态表", () => {
     const bar = await within(table).findByRole("progressbar", { name: "扫描进度" });
     const row = statusRow(table, "扫描");
     expect(row.contains(bar)).toBe(true);
-    expect(bar.getAttribute("aria-valuenow")).toBe("49");
-    expect(bar.getAttribute("aria-valuetext")).toContain("整体进度 49%");
-    expect(within(row).getByText("49%")).toBeTruthy();
+    expect(bar.getAttribute("aria-valuenow")).toBe("49.65");
+    expect(bar.getAttribute("aria-valuetext")).toContain("整体进度 49.6500%");
+    expect(within(row).getByText("49.6500%")).toBeTruthy();
     expect(within(row).getByText(/^正在扫描 · 第 2 \/ 共 2 个目录/)).toBeTruthy();
     const link = within(row).queryByRole("link");
     if (role === "admin") expect(link?.getAttribute("href")).toBe("/settings/library/scans/00000000-0000-4000-8000-000000000001");

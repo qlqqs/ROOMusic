@@ -205,7 +205,7 @@ go app.runScan(scanID, execution) // worker 由应用生命周期和持久化取
 
 ## 8. M5 进度、报告与恢复补充
 
-`ScanDTO` 增加 `progress/root_progress/report_status`，所有入口统一角色presenter。普通成员可看阶段、基点与根序号，省略根id/name；管理员有身份快照但无绝对路径。历史扫描为null/null/legacy；报告仅管理员，完整字段/错误矩阵见 [扫描反馈合同](./scan-feedback-contracts.md)。
+`ScanDTO` 增加 `progress/root_progress/report_status`，所有入口统一角色presenter。普通成员可看阶段、进度百万分比与根序号，省略根id/name；管理员有身份快照但无绝对路径。历史扫描为null/null/legacy；报告仅管理员，完整字段/错误矩阵见 [扫描反馈合同](./scan-feedback-contracts.md)。
 
 全根先计数，之后逐根读取/整理/保存，阶段可随换根回到reading_tags而全局百分比不减。256单位或1秒安全边界刷新；服务端短语句超时不主动中断holder；running+version+seq拒绝迟到写。成功终态才10000，报告可能unavailable，非成功冻结。
 

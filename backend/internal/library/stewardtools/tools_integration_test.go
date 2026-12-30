@@ -33,7 +33,7 @@ func TestPostgreSQLStewardLibraryToolsRolesPrivacyAndPagination(t *testing.T) {
 		}
 	}
 	scan, root := uuid.New(), uuid.New()
-	exec(`INSERT INTO scan_runs(id,status,started_at,feedback_version,phase,progress_bp,phase_completed,phase_total,roots_total,current_root_index,current_root_id,current_root_name,report_state) VALUES($1,'running',NOW(),1,'reading_tags',100,1,55,1,1,$2,'synthetic-private-mount','ready')`, scan, root)
+	exec(`INSERT INTO scan_runs(id,status,started_at,feedback_version,phase,progress_ppm,phase_completed,phase_total,roots_total,current_root_index,current_root_id,current_root_name,report_state) VALUES($1,'running',NOW(),1,'reading_tags',10000,1,55,1,1,$2,'synthetic-private-mount','ready')`, scan, root)
 	for i := 0; i < 54; i++ {
 		exec(`INSERT INTO scan_runs(id,status,started_at,finished_at) VALUES($1,'succeeded',NOW()-interval '1 hour',NOW())`, uuid.New())
 	}

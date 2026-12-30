@@ -31,7 +31,7 @@ describe("扫描反馈解码边界", () => {
     expect(decodeScan({ ...decodeScan(reading), future_field: true })).toEqual(decodeScan(reading));
   });
 
-  it.each(["version", "phase", "percent_bp", "completed", "total", "unit", "files_counted", "files_total", "files_processed", "count_complete", "files_changed", "updated_at"])("已有 progress 时 %s 不可缺失", (key) => {
+  it.each(["version", "phase", "percent_ppm", "completed", "total", "unit", "files_counted", "files_total", "files_processed", "count_complete", "files_changed", "updated_at"])("已有 progress 时 %s 不可缺失", (key) => {
     expect(() => decodeScan(without(reading, ["progress", key]))).toThrow(d.DecodeError);
   });
 
@@ -50,8 +50,8 @@ describe("扫描反馈解码边界", () => {
   });
 
   it.each([
-    ["progress", "version", 2], ["progress", "phase", "done"], ["progress", "unit", "bytes"],
-    ["progress", "percent_bp", -1], ["progress", "percent_bp", 10_001], ["progress", "percent_bp", 1.5],
+    ["progress", "version", 1], ["progress", "phase", "done"], ["progress", "unit", "bytes"],
+    ["progress", "percent_ppm", -1], ["progress", "percent_ppm", 1_000_001], ["progress", "percent_ppm", 1.5],
     ["progress", "updated_at", "昨天"], ["progress", "count_complete", 1], ["progress", "files_changed", "true"],
     ["root_progress", "index", 0], ["root_progress", "index", -1], ["root_progress", "index", 1.5],
     ["root_progress", "index", Number.MAX_SAFE_INTEGER + 1], ["root_progress", "total", -1],

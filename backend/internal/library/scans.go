@@ -813,7 +813,7 @@ func (service *Service) Diagnostics(ctx context.Context, scanID string) (Diagnos
 	return DiagnosticsPage{Items: items, Summary: scan.Diagnostics}, nil
 }
 
-const newScanSQL = `INSERT INTO scan_runs(id,status,started_at,feedback_version,phase,progress_bp,phase_completed,phase_total,
+const newScanSQL = `INSERT INTO scan_runs(id,status,started_at,feedback_version,phase,progress_ppm,phase_completed,phase_total,
  progress_updated_at,progress_seq,files_counted,files_processed,count_complete,files_changed,roots_total,report_state,
  skipped_files,scan_mode,trigger_kind,whole_library,upgrade_pending)
  VALUES($1::uuid,'running',NOW(),1,'counting',0,0,0,NOW(),0,0,0,false,false,0,'pending',0,$2,$3,$4,$5)`

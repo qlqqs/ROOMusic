@@ -501,7 +501,7 @@ func TestPostgreSQLScanReadSynchronousCommitScope(t *testing.T) {
 				ELSIF NEW.status<>OLD.status THEN
 					event := 'terminal';
 				ELSIF NEW.progress_seq>OLD.progress_seq THEN
-					event := CASE WHEN NEW.phase='saving' AND NEW.progress_bp=9900 AND NEW.current_root_id IS NULL
+					event := CASE WHEN NEW.phase='saving' AND NEW.progress_ppm=990000 AND NEW.current_root_id IS NULL
 						THEN 'final_progress' ELSE 'progress_' || NEW.phase END;
 				ELSE
 					RETURN NEW;

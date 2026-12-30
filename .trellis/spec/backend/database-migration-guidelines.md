@@ -72,6 +72,7 @@
 | `0199_curation_lookup_indexes` | 增加四个部分索引：待复核的修正范围（取代 `correction_scope_verify`）、查询出错与冲突行的重试时间、艺人资料行的所属发行、确认不对应的操作（按 20 万张推算合计约 1–2 分钟） | 删除四个索引，重建 `correction_scope_verify` |
 | `0200_play_history_track_stats` | 新建播放记录按用户与曲目的汇总表及两个索引，`play_history` 上三个语句级触发器维护，一条语句回填（200 万条记录约 5–15 秒） | 删除三个触发器、函数与表，播放记录不变 |
 | `0201_drop_scan_artwork_scope_index` | 删除 0168 建的封面范围部分索引：去重已改在内存里做，没有查询使用它 | 按 0168 的定义重建（暂存表平时为空，不耗时） |
+| `0202_scan_progress_precision` | 将扫描进度列改为 `progress_ppm`，已有值乘 100，范围为 0 至 1,000,000 | 恢复 `progress_bp` 与原约束，向下取整舍去新增的两位小数 |
 
 0177 起六个关注项来源表改用语句级触发器：每张表的 BEFORE 语句触发器在 `roomusic.attention_<表 oid>` 事务设置里计数加一，AFTER 语句触发器从转换表取受影响的发行编号并减一，计数未归零时把编号暂存到 `roomusic.attention_<表 oid>_ids`。最后一个 AFTER 合并去重后调用一次 `catalog_refresh_attention`，因此 UPSERT 拆成的插入与更新、级联写入都只刷新一次。0176 的散列桶锁仍在刷新函数内按桶号升序取得。
 

@@ -26,7 +26,7 @@ describe("开始使用的必做步骤和可选项", () => {
   });
 
   it.each([
-    { percent: 42, stopping: false, status: "正在扫描 42%" },
+    { percent: 42, stopping: false, status: "正在扫描 42.0000%" },
     { percent: null, stopping: false, status: "正在准备扫描" },
     { percent: 42, stopping: true, status: "正在停止扫描" },
   ])("音乐目录：$status 时没有去处", ({ percent, stopping, status }) => {

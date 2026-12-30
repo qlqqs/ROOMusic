@@ -38,7 +38,7 @@ not a second editable source of truth.
   catalog into a client store.
 - Refetch or invalidate the smallest affected resource after a mutation.
 - Treat 401, 403, 409, and 503 as distinct states.
-- 扫描状态来自持久 scan-run 资源。M5 ⑥ 起新扫描带服务端持久化的进度（`progress`：四个工作阶段、整体基点 `percent_bp`、
+- 扫描状态来自持久 scan-run 资源。M5 ⑥ 起新扫描带服务端持久化的进度（`progress`：四个工作阶段、整体进度百万分比 `percent_ppm`、
   全局文件计数；`root_progress`：第几个 / 共几个目录）与报告状态（`report_status`）；本功能上线前的扫描与旧服务没有这些字段
   （`progress: null` 或缺失、`report_status: legacy`），前端不补算、不伪造进度。诊断计数仍不能替代总进度。本地提交状态不能新增远端枚举或改写成功、
   失败、取消和不完整终态。

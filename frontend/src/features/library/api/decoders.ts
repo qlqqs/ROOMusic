@@ -178,19 +178,19 @@ const phaseUnits: Record<ScanProgressPhase, (typeof scanProgressUnits)[number]> 
   saving: "scopes",
 };
 
-/** 进度以基点（万分之一）表示；只有成功的扫描才到 10,000。 */
-export const MAX_PERCENT_BP = 10_000;
+/** 进度以百万分比表示，只有成功的扫描才到 1,000,000。 */
+export const MAX_PERCENT_PPM = 1_000_000;
 
 const count = () => d.integer({ min: 0 });
 
-// 服务端持久化的扫描进度。percent_bp 是加权后的整体工作进度（不是耗时，也不能用来估剩余时间）；files_* 是全局累计，
+// 服务端持久化的扫描进度。percent_ppm 是加权后的整体工作进度（不是耗时，也不能用来估剩余时间）；files_* 是全局累计，
 // completed / total 是当前目录当前阶段的分子分母，换阶段或换目录时可以重置。计数没结束（或被取消）时 files_total 为 null。
 // files_processed 可以超过 files_total：计数之后目录里多了文件，分母不变。
 const scanProgressDecoder = refine(
   d.object({
-    version: d.literal(1),
+    version: d.literal(2),
     phase: d.oneOf(scanProgressPhases),
-    percent_bp: d.integer({ min: 0, max: MAX_PERCENT_BP }),
+    percent_ppm: d.integer({ min: 0, max: MAX_PERCENT_PPM }),
     completed: count(),
     total: count(),
     unit: d.oneOf(scanProgressUnits),

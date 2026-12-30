@@ -15,7 +15,7 @@ import (
 func feedbackFixtureScan(t *testing.T, fixture *libraryFixture) string {
 	t.Helper()
 	id := insertRunningScan(t, fixture)
-	_, err := fixture.database.Exec(`UPDATE scan_runs SET feedback_version=1,phase='counting',progress_bp=0,phase_completed=0,phase_total=0,progress_updated_at=NOW(),progress_seq=0,files_counted=0,files_processed=0,count_complete=false,files_changed=false,roots_total=0,report_state='pending' WHERE id=$1::uuid`, id)
+	_, err := fixture.database.Exec(`UPDATE scan_runs SET feedback_version=1,phase='counting',progress_ppm=0,phase_completed=0,phase_total=0,progress_updated_at=NOW(),progress_seq=0,files_counted=0,files_processed=0,count_complete=false,files_changed=false,roots_total=0,report_state='pending' WHERE id=$1::uuid`, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestPostgreSQLScanFeedbackCountAndMonotonicSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.Progress.PercentBP < old.Progress.PercentBP || current.RootProgress.Index == nil || *current.RootProgress.Index != 2 {
+	if current.Progress.PercentPPM < old.Progress.PercentPPM || current.RootProgress.Index == nil || *current.RootProgress.Index != 2 {
 		t.Fatalf("nonmonotone %+v / %+v", old, current)
 	}
 	seq := f.seq
@@ -129,7 +129,7 @@ func TestPostgreSQLScanFeedbackRealScanReportAndFailureIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if scan.Status != "succeeded" || scan.Progress == nil || scan.Progress.PercentBP != 10000 {
+			if scan.Status != "succeeded" || scan.Progress == nil || scan.Progress.PercentPPM != 1_000_000 {
 				t.Fatalf("扫描被反馈错误改变: %+v", scan)
 			}
 			assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE source_status='present'`, 2)
@@ -154,7 +154,7 @@ func TestPostgreSQLScanFeedbackRecoveryAndTerminalFreeze(t *testing.T) {
 	fixture := newLibraryFixture(t)
 	service := scannerTestApplication(fixture)
 	id := feedbackFixtureScan(t, fixture)
-	_, err := fixture.database.Exec(`UPDATE scan_runs SET progress_bp=1234,phase='reading_tags',files_processed=3 WHERE id=$1::uuid`, id)
+	_, err := fixture.database.Exec(`UPDATE scan_runs SET progress_ppm=123400,phase='reading_tags',files_processed=3 WHERE id=$1::uuid`, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,18 +165,18 @@ func TestPostgreSQLScanFeedbackRecoveryAndTerminalFreeze(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scan.Status != "incomplete" || scan.ReportStatus != "unavailable" || scan.Progress.PercentBP != 1234 {
+	if scan.Status != "incomplete" || scan.ReportStatus != "unavailable" || scan.Progress.PercentPPM != 123_400 {
 		t.Fatalf("恢复快照 %+v", scan)
 	}
 	f := newScanFeedback(service, fixture.database, id, nil)
-	f.progress.PercentBP = 9900
+	f.progress.PercentPPM = 990_000
 	f.seq = 10
 	f.flush(context.Background(), true)
 	scan, err = service.GetScan(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scan.Progress.PercentBP != 1234 {
+	if scan.Progress.PercentPPM != 123_400 {
 		t.Fatal("终态被迟到刷新覆盖")
 	}
 }
@@ -198,5 +198,32 @@ func TestPostgreSQLScanFeedbackUnavailableRootAndCanceledCount(t *testing.T) {
 	other := newScanFeedback(service, fixture.database, id, []registeredRoot{root})
 	if service.countScanRoots(ctx, fixture.database, id, []registeredRoot{root}, other) || other.progress.FilesTotal != nil {
 		t.Fatal("计数取消时分母必须为空")
+	}
+}
+
+func TestPostgreSQLScanProgressMillionFiles(t *testing.T) {
+	fixture := newLibraryFixture(t)
+	service := scannerTestApplication(fixture)
+	id := feedbackFixtureScan(t, fixture)
+	root := insertScannerRoot(t, fixture, "million-files")
+	f := newScanFeedback(service, fixture.database, id, []registeredRoot{root})
+	f.selectRoot(0, root)
+	const total = 1_000_000
+	f.weight, f.denominator, f.counts[0].files = total, total, total
+	f.progress.FilesCounted = total
+	f.progress.FilesTotal = &f.progress.FilesCounted
+	f.progress.CountComplete = true
+	ctx := t.Context()
+	f.phase(ctx, "reading_tags", total)
+	for i, want := range []int64{50_000, 50_001, 50_001, 50_002} {
+		f.processed(ctx)
+		f.flush(ctx, true)
+		scan, err := service.GetScan(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if scan.Progress == nil || scan.Progress.Version != 2 || scan.Progress.PercentPPM != want || scan.Progress.FilesProcessed != int64(i+1) {
+			t.Fatalf("处理 %d 个文件后期望进度 %d，实际为 %+v", i+1, want, scan.Progress)
+		}
 	}
 }

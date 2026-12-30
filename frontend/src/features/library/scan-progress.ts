@@ -14,13 +14,13 @@ export const progressPhaseLabels: Record<ScanProgressPhase, string> = {
 type ProgressSource = Pick<ScanDTO, "status" | "progress" | "root_progress">;
 
 /**
- * 进度条显示的百分比：服务端基点向下取整，不在前端推算或补动画。没有成功结束的扫描最多显示 99%，
+ * 进度条显示的百分比：保留服务端提供的精度，不在前端推算或补动画。没有成功结束的扫描最多显示 99%，
  * 100% 只属于成功的扫描。没有进度数据（旧服务、旧扫描、刚开始还没有快照）时为 null，进度条不给数值。
  */
 export function progressPercent(scan: ProgressSource): number | null {
   const progress = scan.progress ?? null;
   if (progress === null) return null;
-  const percent = Math.floor(progress.percent_bp / 100);
+  const percent = progress.percent_ppm / 10_000;
   return scan.status === "succeeded" ? percent : Math.min(percent, 99);
 }
 

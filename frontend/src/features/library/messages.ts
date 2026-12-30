@@ -1,5 +1,5 @@
 import { defineMessages } from "../../shared/i18n";
-import { formatCount } from "../../shared/lib/number";
+import { formatCount, formatScanPercent } from "../../shared/lib/number";
 
 const n = formatCount;
 
@@ -69,7 +69,7 @@ export const libraryMessages = defineMessages({
     preparing: "正在准备",
     noProgress: "暂无进度数据",
     stoppedAt: (stage: string) => `停止于${stage}`,
-    overall: (percent: number) => `整体进度 ${percent}%`,
+    overall: (percent: number) => `整体进度 ${formatScanPercent(percent)}`,
     progressJoin: "，",
     statusRunning: "运行中",
     statusCancelRequested: "取消请求中",
@@ -153,7 +153,7 @@ export const libraryMessages = defineMessages({
     noFolders: "还没有目录",
     rootsSummary: (active: number, watch: string, disabled: number) => `${n(active)} 个${watch === "" ? "" : `，${watch}`}${disabled > 0 ? `，${n(disabled)} 个已停用` : ""}`,
     stopping: "正在停止",
-    scanningPercent: (percent: number) => `正在扫描 ${percent}%`,
+    scanningPercent: (percent: number) => `正在扫描 ${formatScanPercent(percent)}`,
     neverScanned: "还没有扫描过",
     finishedAt: (time: string) => `${time} 完成`,
     folders: "目录",
@@ -450,7 +450,7 @@ export const libraryMessages = defineMessages({
     preparing: "Preparing",
     noProgress: "No progress data yet",
     stoppedAt: (stage) => `Stopped at ${stage.toLowerCase()}`,
-    overall: (percent) => `${percent}% overall`,
+    overall: (percent) => `${formatScanPercent(percent)} overall`,
     progressJoin: ", ",
     statusRunning: "Running",
     statusCancelRequested: "Canceling",
@@ -534,7 +534,7 @@ export const libraryMessages = defineMessages({
     noFolders: "No folders yet",
     rootsSummary: (active, watch, disabled) => `${active === 1 ? "1 folder" : `${n(active)} folders`}${watch === "" ? "" : `, ${watch.toLowerCase()}`}${disabled > 0 ? `, ${n(disabled)} disabled` : ""}`,
     stopping: "Stopping",
-    scanningPercent: (percent) => `Scanning ${percent}%`,
+    scanningPercent: (percent) => `Scanning ${formatScanPercent(percent)}`,
     neverScanned: "Never scanned",
     finishedAt: (time) => `Finished ${time}`,
     folders: "Folders",

@@ -358,8 +358,8 @@ describe("进度页面与轮询接线", () => {
     renderApp({ path: "/" });
     const region = await screen.findByRole("region", { name: "资料库状态" });
     const bar = await within(region).findByRole("progressbar", { name: "扫描进度" });
-    expect(bar.getAttribute("aria-valuenow")).toBe("12");
-    expect(bar.getAttribute("aria-valuetext")).toBe("第 1 / 共 2 个目录，读取标签，已处理 50 / 400 个文件，整体进度 12%");
+    expect(bar.getAttribute("aria-valuenow")).toBe("12.05");
+    expect(bar.getAttribute("aria-valuetext")).toBe("第 1 / 共 2 个目录，读取标签，已处理 50 / 400 个文件，整体进度 12.0500%");
     expect(within(region).queryByText(/当前目录：|测试音乐甲/)).toBeNull();
     expect(api.requestsTo("GET", reportPath(scan.id))).toHaveLength(0);
     if (role === "user") {
@@ -381,12 +381,29 @@ describe("进度页面与轮询接线", () => {
     expect(within(region).getByRole("progressbar").getAttribute("aria-valuetext")).toContain("已处理 50 / 400 个文件");
   });
 
+  it("百万文件扫描的下一次轮询能更新第四位小数和读屏文字", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const sample = scanSample("reading_tags-admin");
+    if (sample.progress == null) throw new Error("样本缺少进度");
+    const progress = { ...sample.progress, files_total: 1_000_000, files_counted: 1_000_000, total: 1_000_000, completed: 1, files_processed: 1, percent_ppm: 50_000 };
+    const { library, scan } = setup(undefined, { ...sample, progress });
+    renderDetail(scan);
+    const region = within(await resultsRegion());
+    expect(region.getByText("5.0000%")).toBeTruthy();
+    library.scans.set(scan.id, { ...scan, progress: { ...progress, completed: 2, files_processed: 2, percent_ppm: 50_001 } });
+    await tick(2000);
+    expect(await region.findByText("5.0001%")).toBeTruthy();
+    const bar = region.getByRole("progressbar");
+    expect(bar.getAttribute("aria-valuenow")).toBe("5.0001");
+    expect(bar.getAttribute("aria-valuetext")).toContain("整体进度 5.0001%");
+  });
+
   it.each(["succeeded", "failed", "canceled", "incomplete"] as const)("详情轮询到 %s 后冻结并停止请求，同时使 catalog 所有相关缓存失效", async (status) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { api, library, scan } = setup(undefined, scanSample("second-root-reading"));
     const { runtime } = renderDetail(scan);
     const region = await resultsRegion();
-    expect(within(region).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("49");
+    expect(within(region).getByRole("progressbar").getAttribute("aria-valuenow")).toBe("49.65");
     const generation = runtime.session.currentGeneration();
     const keys = [
       catalogKeys.albumPage(generation, {}), catalogKeys.group(generation, "album"), catalogKeys.release(generation, "release"),
@@ -405,7 +422,7 @@ describe("进度页面与轮询接线", () => {
       expect(within(region).queryByRole("progressbar")).toBeNull();
     } else {
       const bar = within(region).getByRole("progressbar");
-      expect(bar.getAttribute("aria-valuenow")).toBe("49");
+      expect(bar.getAttribute("aria-valuenow")).toBe("49.65");
       expect(bar.getAttribute("aria-valuetext")).toContain("停止于第 2 / 共 2 个目录，读取标签");
     }
   });

@@ -70,8 +70,8 @@ export type RootOperationDTO = d.Infer<typeof rootOperationDecoder>;
 不得增加后端未返回的字段，只在边界解码一次 `unknown`，其他消费者只接收类型化结果。
 
 M5 ⑥ 的扫描反馈字段（`features/library/api/decoders.ts`）：`progress`、`root_progress`、`report_status` 是可选字段（缺失 = 旧服务能力，不伪造进度），
-`progress` 与 `root_progress` 还可以是 `null`（旧扫描）。`progress.version` 只接受 1；`phase` 只有 `counting | reading_tags | organizing | saving` 四个值，
-`unit` 必须与阶段对应（counting/organizing 为 `roots`、reading_tags 为 `files`、saving 为 `scopes`）；`percent_bp` 为 0–10,000 的安全整数；
+`progress` 与 `root_progress` 还可以是 `null`（旧扫描）。`progress.version` 只接受 2；`phase` 只有 `counting | reading_tags | organizing | saving` 四个值，
+`unit` 必须与阶段对应（counting/organizing 为 `roots`、reading_tags 为 `files`、saving 为 `scopes`）；`percent_ppm` 为 0–1,000,000 的安全整数，除以 10,000 得到百分数；
 各计数为非负安全整数，`files_total` 可以为 `null`（计数没有完成）；`files_processed` 可以超过 `files_total`。`root_progress.index` 为 `null` 或 1 起且不超过
 `total`，`id`/`name` 只在管理员响应里出现（可省略、可为 `null`）。`report_status` 只有 `legacy | pending | ready | partial | unavailable`。字段之间的约束用
 decoder 内部的 `refine` 检查，违反时整体拒绝。报告（`decodeScanReport`）的 `schema_version` 只接受 1，`status` 只有 `ready | partial`，新增专辑每页最多 100 项、

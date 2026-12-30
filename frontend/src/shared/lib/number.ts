@@ -7,6 +7,17 @@ export function formatCount(value: number): string {
   return countFormatter().format(value);
 }
 
+const scanPercentFormatter = perLocale((locale) => new Intl.NumberFormat(locale, {
+  style: "percent",
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 4,
+}));
+
+/** 扫描进度传入 0 到 100 的百分数，固定显示四位小数。 */
+export function formatScanPercent(percent: number): string {
+  return scanPercentFormatter().format(percent / 100);
+}
+
 /** 从小到大的 token 档位；B 是最高档，不再进位。 */
 const TOKEN_UNITS = [
   { size: 1_000, suffix: "K" },

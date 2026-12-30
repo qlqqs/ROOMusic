@@ -375,7 +375,7 @@ func NewClaimSample(t *testing.T) *ClaimSample {
 	hold("发行修正", visible, track(visible, f.rootID, "shared/visible.flac", "present", true))
 
 	sample.ScanID = uuid.New()
-	f.exec(`INSERT INTO scan_runs(id,status,started_at,finished_at,feedback_version,progress_bp,report_state) VALUES($1,'succeeded',NOW(),NOW(),1,10000,'ready')`, sample.ScanID)
+	f.exec(`INSERT INTO scan_runs(id,status,started_at,finished_at,feedback_version,progress_ppm,report_state) VALUES($1,'succeeded',NOW(),NOW(),1,1000000,'ready')`, sample.ScanID)
 	f.exec(`INSERT INTO scan_reports(scan_run_id,schema_version,finalized_at,files_counted,files_total,files_processed,count_complete,files_changed,albums_added,albums_updated,albums_missing,
 		tracks_added,tracks_updated,tracks_missing,diagnostics_recorded,diagnostics_may_be_truncated,missing_reconciled) VALUES($1,1,NOW(),1,1,1,true,false,1,0,0,1,0,0,0,false,true)`, sample.ScanID)
 	for index, id := range sample.TargetIDs() {

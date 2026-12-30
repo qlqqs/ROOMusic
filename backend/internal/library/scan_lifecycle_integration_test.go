@@ -238,7 +238,7 @@ func TestPostgreSQLScanFinalizeTimeoutPersistsIncomplete(t *testing.T) {
 		err := fixture.database.QueryRowContext(ctx, `SELECT EXISTS (
 			SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))
 		) AND EXISTS (
-			SELECT 1 FROM scan_runs WHERE id=$2 AND status='running' AND phase='saving' AND progress_bp=9900
+			SELECT 1 FROM scan_runs WHERE id=$2 AND status='running' AND phase='saving' AND progress_ppm=990000
 		) AND EXISTS (SELECT 1 FROM scan_observations WHERE scan_run_id=$2)
 		  AND EXISTS (SELECT 1 FROM scan_held_sources WHERE scan_run_id=$2)`, gate.pid, scanID).Scan(&waiting)
 		directoryOK(t, err)
@@ -285,7 +285,7 @@ func TestPostgreSQLScanInterruptionOnlyUpdatesTarget(t *testing.T) {
 	targetID := feedbackFixtureScan(t, fixture)
 	otherRunningID := feedbackFixtureScan(t, fixture)
 	completedID := feedbackFixtureScan(t, fixture)
-	directoryExec(t, fixture, `UPDATE scan_runs SET status='succeeded',finished_at=NOW(),report_state='ready',phase='saving',progress_bp=10000 WHERE id=$1`, completedID)
+	directoryExec(t, fixture, `UPDATE scan_runs SET status='succeeded',finished_at=NOW(),report_state='ready',phase='saving',progress_ppm=1000000 WHERE id=$1`, completedID)
 	pendingID := uuid.New()
 	directoryExec(t, fixture, newScanSQL, pendingID, ScanModeIncremental, ScanTriggerUpgrade, true, true)
 

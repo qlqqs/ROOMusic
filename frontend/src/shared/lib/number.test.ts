@@ -1,10 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { formatCount, formatTokens } from "./number";
+import { formatCount, formatScanPercent, formatTokens } from "./number";
 
 describe("formatCount", () => {
   it("加千位分隔符", () => {
     expect(formatCount(0)).toBe("0");
     expect(formatCount(1234567)).toBe("1,234,567");
+  });
+});
+
+describe("formatScanPercent", () => {
+  it.each([
+    [0, "0.0000%"],
+    [5.0001, "5.0001%"],
+    [35.1234, "35.1234%"],
+    [49.65, "49.6500%"],
+    [100, "100.0000%"],
+  ])("扫描进度 %f 显示为 %s", (percent, text) => {
+    expect(formatScanPercent(percent)).toBe(text);
   });
 });
 

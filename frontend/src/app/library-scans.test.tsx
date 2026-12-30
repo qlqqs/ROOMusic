@@ -158,7 +158,7 @@ describe("曲库：全库处理的扫描", () => {
     renderApp({ path: "/settings/library" });
 
     const row = await scanRow();
-    const detail = await row.findByRole("link", { name: "正在扫描 49%" });
+    const detail = await row.findByRole("link", { name: "正在扫描 49.6500%" });
     expect(detail.getAttribute("href")).toBe(`/settings/library/scans/${scan.id}`);
     expect(row.getAllByRole("button")).toEqual([row.getByRole("button", { name: "停止扫描" })]);
   });

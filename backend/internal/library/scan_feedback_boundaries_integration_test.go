@@ -244,7 +244,7 @@ func TestPostgreSQLScanFeedbackBoundariesCanceledStagesFreeze(t *testing.T) {
 			if err != nil || status != "canceled" {
 				t.Fatalf("取消未优先: %s %v", status, err)
 			}
-			f.progress.PercentBP = 9900
+			f.progress.PercentPPM = 990_000
 			f.progress.Phase = "saving"
 			f.flush(ctx, true)
 			after, err := service.GetScan(ctx, id)
@@ -401,7 +401,7 @@ func TestPostgreSQLScanFeedbackBoundariesProgressTimeoutKeepsHolder(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if scan.Progress.PercentBP != 10000 || scan.ReportStatus != "ready" || scan.RootProgress.Index != nil || scan.FinishedAt == nil || !scan.Progress.UpdatedAt.Equal(*scan.FinishedAt) {
+	if scan.Progress.PercentPPM != 1_000_000 || scan.ReportStatus != "ready" || scan.RootProgress.Index != nil || scan.FinishedAt == nil || !scan.Progress.UpdatedAt.Equal(*scan.FinishedAt) {
 		t.Fatalf("成功补偿/报告错误: %+v", scan)
 	}
 	report, err := service.GetScanReport(ctx, id, 1, 20)
@@ -564,7 +564,7 @@ func TestPostgreSQLScanFeedbackBoundariesFinalizationTimeout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if scan.ReportStatus != "unavailable" || scan.Progress.PercentBP != 10000 || scan.Progress.Phase != "saving" || scan.RootProgress.Index != nil || scan.FinishedAt == nil || !scan.Progress.UpdatedAt.Equal(*scan.FinishedAt) {
+			if scan.ReportStatus != "unavailable" || scan.Progress.PercentPPM != 1_000_000 || scan.Progress.Phase != "saving" || scan.RootProgress.Index != nil || scan.FinishedAt == nil || !scan.Progress.UpdatedAt.Equal(*scan.FinishedAt) {
 				t.Fatalf("终态反馈超时未正确补偿: %+v", scan)
 			}
 			if _, err := service.GetScanReport(context.Background(), id, 1, 20); !errors.Is(err, ErrReportUnavailable) {
@@ -572,13 +572,13 @@ func TestPostgreSQLScanFeedbackBoundariesFinalizationTimeout(t *testing.T) {
 			}
 			assertDatabaseCount(t, fixture, `SELECT COUNT(*) FROM tracks WHERE source_status='present'`, 1)
 			if stage == "terminal" {
-				var bp int
+				var ppm int
 				var state string
-				if err := fixture.database.QueryRow(`SELECT progress_bp,report_state FROM scan_runs WHERE id=$1::uuid`, id).Scan(&bp, &state); err != nil {
+				if err := fixture.database.QueryRow(`SELECT progress_ppm,report_state FROM scan_runs WHERE id=$1::uuid`, id).Scan(&ppm, &state); err != nil {
 					t.Fatal(err)
 				}
-				if bp != 9900 || state != "pending" {
-					t.Fatalf("应验证原字段 fallback 而非反馈正常提交: %d %s", bp, state)
+				if ppm != 990_000 || state != "pending" {
+					t.Fatalf("应验证原字段 fallback 而非反馈正常提交: %d %s", ppm, state)
 				}
 			}
 		})

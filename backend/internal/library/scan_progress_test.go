@@ -10,13 +10,16 @@ import (
 
 func TestScanProgressWeightedBoundaries(t *testing.T) {
 	cases := []struct{ base, weight, total, n, d, want int64 }{
-		{0, 100, 400, 1, 1, 2850}, {100, 300, 400, 0, 1, 2850}, {100, 300, 400, 3, 10, 4965},
-		{100, 300, 400, 1, 1, 9900}, {0, 1, 2, 1, 1, 5200}, {0, 0, 400, 1, 1, 500},
-		{0, maxFeedbackCount, maxFeedbackCount, 1, 2, 5200},
-		{maxFeedbackCount - 1, 1, maxFeedbackCount, 1, 1, 9900},
+		{0, 100, 400, 1, 1, 285_000}, {100, 300, 400, 0, 1, 285_000}, {100, 300, 400, 3, 10, 496_500},
+		{100, 300, 400, 1, 1, 990_000}, {0, 1, 2, 1, 1, 520_000}, {0, 0, 400, 1, 1, 50_000},
+		{0, 1_000_000, 1_000_000, 3, 5_000_000, 50_000},
+		{0, 1_000_000, 1_000_000, 6, 5_000_000, 50_001},
+		{0, 1, 3, 1, 1, 363_333},
+		{0, maxFeedbackCount, maxFeedbackCount, 1, 2, 520_000},
+		{maxFeedbackCount - 1, 1, maxFeedbackCount, 1, 1, 990_000},
 	}
 	for _, c := range cases {
-		if got := weightedProgress(c.base, c.weight, c.total, c.n, c.d); got != c.want {
+		if got := weightedProgressPPM(c.base, c.weight, c.total, c.n, c.d); got != c.want {
 			t.Errorf("%+v got %d", c, got)
 		}
 	}
@@ -41,7 +44,7 @@ func TestScanProgressDriftCancellationAndOverflow(t *testing.T) {
 	f := &scanFeedback{counts: []rootCount{{files: 1}}, progress: ScanProgress{Total: 1}, denominator: 1, weight: 1, changes: ingest.NewScanFeedback(""), lastAttempt: time.Now()}
 	f.processed(context.Background())
 	f.processed(context.Background())
-	if f.progress.FilesProcessed != 2 || !f.progress.FilesChanged || f.progress.PercentBP != 6140 {
+	if f.progress.FilesProcessed != 2 || !f.progress.FilesChanged || f.progress.PercentPPM != 614_000 {
 		t.Fatalf("progress %+v", f.progress)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

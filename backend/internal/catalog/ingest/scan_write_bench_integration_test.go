@@ -178,7 +178,7 @@ func measureCandidateWrites(t *testing.T, db *sql.DB, scan, root string, inputs 
 func finishScanWriteFixture(t *testing.T, db *sql.DB, scan, root string) {
 	t.Helper()
 	feedbackExec(t, db, `DELETE FROM scan_observations WHERE scan_run_id=$1 AND root_id=$2`, scan, root)
-	feedbackExec(t, db, `UPDATE scan_runs SET status='succeeded',finished_at=NOW(),progress_bp=10000,report_state='ready' WHERE id=$1`, scan)
+	feedbackExec(t, db, `UPDATE scan_runs SET status='succeeded',finished_at=NOW(),progress_ppm=1000000,report_state='ready' WHERE id=$1`, scan)
 }
 
 func checkScanWriteRescan(t *testing.T, db *sql.DB, scan string) {

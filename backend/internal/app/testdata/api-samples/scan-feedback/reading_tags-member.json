@@ -15,12 +15,12 @@
       "files_counted": 400,
       "files_processed": 50,
       "files_total": 400,
-      "percent_bp": 1205,
+      "percent_ppm": 120500,
       "phase": "reading_tags",
       "total": 100,
       "unit": "files",
       "updated_at": "2026-01-01T00:00:01Z",
-      "version": 1
+      "version": 2
     },
     "report_status": "pending",
     "root_progress": {

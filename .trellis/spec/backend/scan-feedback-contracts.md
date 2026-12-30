@@ -9,7 +9,7 @@ library 拥有进度、报告收口与权限呈现；catalog/ingest 拥有扫描
 ## 2. 接口与数据
 
 - `ScanDTO` 原七字段不变，新增 `progress`、`root_progress`、`report_status`、`skipped_files` 和必需的 `mode: "incremental" | "full"`（历史为 incremental）。历史前三者为 `null/null/legacy`，跳过数为 `null`；新扫描跳过数从 0 起，为非负 JS 安全整数，所有成员可见。
-- `progress`：`version=1`，四阶段 `counting/reading_tags/organizing/saving`；`percent_bp`、`completed/total/unit`、`files_counted/files_total/files_processed`、`count_complete/files_changed`、`updated_at`。
+- `progress`：`version=2`，四阶段 `counting/reading_tags/organizing/saving`；`percent_ppm`、`completed/total/unit`、`files_counted/files_total/files_processed`、`count_complete/files_changed`、`updated_at`。
 - `root_progress`：所有成员可见 `index/total`，管理员另有 `id/name`；无当前根时 index 为空，管理员两个身份字段也为空，普通成员省略这两个键。不返回绝对路径。
 - `GET /api/v1/scans/{id}/report?page=1&page_size=20`：管理员；页大小最多100。返回冻结的文件/专辑/曲目/诊断计数、`missing_reconciled` 和分页 `added_albums`。
 - 新增列表冻结 `group_id_at_scan/added_at/title_at_scan/artist_at_scan/release_id`；动态补 `current_group_id/album/claim_hints`。数据库快照列是 `title_at_creation/artist_at_creation`，不要误用 wire 名写 SQL。
@@ -27,14 +27,15 @@ library 拥有进度、报告收口与权限呈现；catalog/ingest 拥有扫描
 “读取标签”的 `files_processed` 在有序槽位的应用阶段按遍历顺序对每个候选文件推进一次，worker 不写 feedback；并发 1/4 的计数与百分比语义一致、保持单调，取消后未应用结果不计入。命中解析缓存的文件同样计入已处理；缓存命中不改变百分比、文件/专辑/曲目计数或变化分类。候选跳过接入后只 touch 观察时间，报告仍为零变化。
 
 计数后总数固定，真实完成尝试数可以超过总数；少遇到文件只在该根遍历结束判断，取消不补数。`files_changed` 一旦为真不回退。
-计数阶段占500基点；后续按根预计数加权分配9400基点，根内读取/整理/保存比例60/20/20。仅最终有理数取整，中间使用溢出安全运算。
+整体进度存为 `scan_runs.progress_ppm`，每单位对应 0.0001%。进度接口版本为 2，前后端同时升级，数据库的反馈标记 `feedback_version` 仍为 1。
+计数阶段占 5%，后续按根预计数加权分配 94%，根内读取/整理/保存比例60/20/20。仅最终有理数取整，中间使用溢出安全运算。
 总数零时采用等根权重；没有根不做除法。阶段切换可重置局部分子，根切换可由saving回reading_tags，但全局百分比不减。
-成功提交才10000；其他终态不超过9900并冻结。不因前端轮询或时间增加百分比。
+成功提交才到 1,000,000，其他终态不超过 990,000 并冻结。不因前端轮询或时间增加百分比。
 
 同一个holder串行刷新，256单位或1秒的下一安全边界触发；阶段/根/终态前强制刷新。SQL同时检查running、version及更大的seq，拒绝迟到覆盖。
 `scanFeedback.skipped` 对每个登记保住的文件、目录或失败 CUE 加一，不受诊断 100 条上限影响；过滤、确定缺失的 CUE 和封面源问题不计。随进度刷新写 `skipped_files`，终态核心与反馈降级分支都保留此计数；大于零仍可 succeeded 并做 missing。
 进度写使用独立短事务的服务端 `statement_timeout=500ms`，避免为了反馈短超时主动断开holder。失败按批次节流，不逐文件重试。
-整理阶段（organizing，unit `roots`，completed/total 不变）只推进 `percent_bp`：CUE、碟、模型三步对齐占根内整理段前 1/4，`ingest.PlanOptions.Progress(done,total)` 回调的身份规划占后 3/4（10 个规划步骤各 1000 单位，指纹步骤内按首批 `count(*) OVER ()` 定总数逐批推进），经 `scanFeedback.organizingProgress` 走同一节流刷新。
+整理阶段（organizing，unit `roots`，completed/total 不变）只推进 `percent_ppm`：CUE、碟、模型三步对齐占根内整理段前 1/4，`ingest.PlanOptions.Progress(done,total)` 回调的身份规划占后 3/4（10 个规划步骤各 1000 单位，指纹步骤内按首批 `count(*) OVER ()` 定总数逐批推进），经 `scanFeedback.organizingProgress` 走同一节流刷新。
 保存阶段按[保存批事务](./library-scan-pipeline.md#保存批事务)进行。批首从候选路径、规划曲目和发行、来源身份占用者及可能沿用的版本组圈定范围，按下述锁顺序取三类对象的前快照。候选保存点成功释放后才登记实际写入的曲目、来源身份和发行。批末用这些成功记录及前快照中的来源身份和旧归属圈定写后范围，剔除仅被失败候选或尚未执行候选涉及的前态；同一对象被多个候选触及时，共用批首快照。新发行的创建标题和艺人取自成功候选插入发行的原始值，后快照与变化记录在统一投影之后发布。
 
 候选反馈的范围、前态、后态和差异表在连接内首次需要时建立，`ON COMMIT DELETE ROWS` 清空批内容。是否已初始化以当前事务可见的临时关系为准，整批回滚和换连接后也适用。保存批使用 UUID 数组条件按目录主键取快照，无逐候选 `ANALYZE`。终态缺失对账独立建立曲目、发行和组的 ID 集合；它们可能覆盖全库，各自在填好后分析一次。
@@ -74,7 +75,7 @@ scope分母仅属反馈，查询失败冻结进度但仍保存目录，不破坏
 
 ## 5. 正确、基准与错误案例
 
-- 基准：两根100/300文件，第一根结束2850，第二根读取开始仍2850，读一半4965，全根结束9900，成功提交10000。
+- 基准：两根100/300文件，第一根结束 285,000，第二根读取开始仍为 285,000，读一半为 496,500，全根结束为 990,000，成功提交为 1,000,000。
 - 正确：新扫描2轨新增；重扫无变化为零；删除一轨为tracks missing=1、albums updated=1；删除最后一轨专辑才missing。
 - 正确：管理员扫描期间归组不计入扫描变化；历史新增专辑仍保留原组/标题，动态链接按当前组展示。
 - 错误：用SQL UPDATE行数算updated，用created_at时间窗反推新增，反馈失败阻止候选保存，或强制取消的客户端SQL断连后继续使用失效holder写终态。

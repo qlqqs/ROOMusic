@@ -21,14 +21,14 @@ async function observeScan(api: APIRequestContext) {
     expect(snapshot.progress).toBeDefined();
     const progress = snapshot.progress;
     if (progress == null) throw new Error("缺少扫描进度");
-    expect(progress.percent_bp, "相邻快照百分比不能倒退").toBeGreaterThanOrEqual(previous);
-    if (snapshot.status === "running") expect(progress.percent_bp).toBeLessThan(10_000);
-    previous = progress.percent_bp;
+    expect(progress.percent_ppm, "相邻快照百分比不能倒退").toBeGreaterThanOrEqual(previous);
+    if (snapshot.status === "running") expect(progress.percent_ppm).toBeLessThan(1_000_000);
+    previous = progress.percent_ppm;
   }
   const finished = snapshots.at(-1);
   if (finished === undefined) throw new Error("没有终态快照");
   expect(finished.status).toBe("succeeded");
-  expect(finished.progress?.percent_bp).toBe(10_000);
+  expect(finished.progress?.percent_ppm).toBe(1_000_000);
   expect(finished.report_status).toBe("ready");
   return { finished, snapshots };
 }
@@ -121,7 +121,7 @@ test("两张专辑三首合成 WAV：真实扫描 100%、报告计数、最近�
     try {
       await login(context.request, member);
       const detail = decodeScan(await body(await context.request.get(`/api/v1/scans/${result.finished.id}`)));
-      expect(detail.progress?.percent_bp).toBe(10_000);
+      expect(detail.progress?.percent_ppm).toBe(1_000_000);
       expect(detail.root_progress).not.toHaveProperty("id");
       expect(detail.root_progress).not.toHaveProperty("name");
       const forbidden = await context.request.get(`/api/v1/scans/${result.finished.id}/report`);

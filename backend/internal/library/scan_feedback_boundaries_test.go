@@ -25,7 +25,7 @@ func TestScanFeedbackBoundariesCanceledPhaseAndEmptyCount(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	f := newScanFeedback(&Service{}, nil, "", nil)
-	f.progress = ScanProgress{Version: 1, Phase: "reading_tags", Unit: "files", Completed: 3, Total: 10, PercentBP: 2192, FilesProcessed: 3}
+	f.progress = ScanProgress{Version: 2, Phase: "reading_tags", Unit: "files", Completed: 3, Total: 10, PercentPPM: 219_200, FilesProcessed: 3}
 	before := f.progress
 	f.phase(ctx, "organizing", 1)
 	if !reflect.DeepEqual(f.progress, before) {
@@ -120,7 +120,7 @@ func TestScanFeedbackBoundariesTerminalPresentation(t *testing.T) {
 	for _, phase := range []string{"counting", "reading_tags", "organizing", "saving"} {
 		for _, status := range []string{"succeeded", "canceled", "incomplete", "failed"} {
 			t.Run(phase+"/"+status, func(t *testing.T) {
-				r := feedbackRow{version: sql.NullInt64{Int64: 1, Valid: true}, phase: sql.NullString{String: phase, Valid: true}, updated: sql.NullTime{Time: timestamp, Valid: true}, bp: sql.NullInt64{Int64: 1234, Valid: true}, state: sql.NullString{String: "pending", Valid: true}, index: sql.NullInt64{Int64: 1, Valid: true}, roots: sql.NullInt64{Int64: 2, Valid: true}, id: sql.NullString{String: "root", Valid: true}, name: sql.NullString{String: "音乐", Valid: true}}
+				r := feedbackRow{version: sql.NullInt64{Int64: 1, Valid: true}, phase: sql.NullString{String: phase, Valid: true}, updated: sql.NullTime{Time: timestamp, Valid: true}, ppm: sql.NullInt64{Int64: 123_400, Valid: true}, state: sql.NullString{String: "pending", Valid: true}, index: sql.NullInt64{Int64: 1, Valid: true}, roots: sql.NullInt64{Int64: 2, Valid: true}, id: sql.NullString{String: "root", Valid: true}, name: sql.NullString{String: "音乐", Valid: true}}
 				scan := Scan{Status: status, FinishedAt: &finished}
 				r.apply(&scan)
 				if scan.ReportStatus != "unavailable" || scan.Progress == nil {
@@ -128,10 +128,10 @@ func TestScanFeedbackBoundariesTerminalPresentation(t *testing.T) {
 				}
 				p := scan.Progress
 				if status == "succeeded" {
-					if p.PercentBP != 10000 || p.Phase != "saving" || !p.UpdatedAt.Equal(finished) || scan.RootProgress.Index != nil || scan.RootProgress.ID != nil || scan.RootProgress.Name != nil {
+					if p.PercentPPM != 1_000_000 || p.Phase != "saving" || !p.UpdatedAt.Equal(finished) || scan.RootProgress.Index != nil || scan.RootProgress.ID != nil || scan.RootProgress.Name != nil {
 						t.Fatalf("成功反馈补偿错误: %+v %+v", p, scan.RootProgress)
 					}
-				} else if p.PercentBP != 1234 || p.Phase != phase || !p.UpdatedAt.Equal(timestamp) || scan.RootProgress.Index == nil {
+				} else if p.PercentPPM != 123_400 || p.Phase != phase || !p.UpdatedAt.Equal(timestamp) || scan.RootProgress.Index == nil {
 					t.Fatalf("非成功快照被改变: %+v", scan)
 				}
 			})
@@ -154,26 +154,26 @@ func TestScanFeedbackBoundariesWeightedStageTransitions(t *testing.T) {
 	for i := 0; i < 100; i++ {
 		f.processed(ctx)
 	}
-	if f.progress.PercentBP != 1910 {
+	if f.progress.PercentPPM != 191_000 {
 		t.Fatalf("第一根读取: %+v", f.progress)
 	}
 	f.phase(ctx, "organizing", 1)
 	f.phase(ctx, "saving", 1)
 	f.scopeDone(ctx)
-	if f.progress.PercentBP != 2850 {
+	if f.progress.PercentPPM != 285_000 {
 		t.Fatalf("第一根保存: %+v", f.progress)
 	}
 	f.base = 100
 	f.weight = 300
 	f.current = 1
 	f.phase(ctx, "reading_tags", 300)
-	if f.progress.PercentBP != 2850 || f.progress.Completed != 0 {
+	if f.progress.PercentPPM != 285_000 || f.progress.Completed != 0 {
 		t.Fatalf("换根边界: %+v", f.progress)
 	}
 	for i := 0; i < 150; i++ {
 		f.processed(ctx)
 	}
-	if f.progress.PercentBP != 4965 || f.progress.FilesProcessed != 250 {
+	if f.progress.PercentPPM != 496_500 || f.progress.FilesProcessed != 250 {
 		t.Fatalf("根权重未作用于全局累计: %+v", f.progress)
 	}
 	// 读取尚未结束，少于计数不等于文件减少。
@@ -182,11 +182,11 @@ func TestScanFeedbackBoundariesWeightedStageTransitions(t *testing.T) {
 	}
 	f.phase(ctx, "organizing", 1)
 	f.phase(ctx, "saving", 0)
-	if f.progress.PercentBP != 8490 {
+	if f.progress.PercentPPM != 849_000 {
 		t.Fatalf("零 scope 入口不能直接结算: %+v", f.progress)
 	}
 	f.fraction(1, 1)
-	if f.progress.PercentBP != 9900 {
+	if f.progress.PercentPPM != 990_000 {
 		t.Fatal("工作结束应保留终态提交的 1%")
 	}
 }

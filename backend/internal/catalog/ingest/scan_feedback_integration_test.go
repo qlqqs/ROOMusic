@@ -614,8 +614,8 @@ func TestPostgreSQLScanFeedbackSchemaBoundsAndLegacy(t *testing.T) {
 		`UPDATE scan_runs SET files_counted=-1 WHERE id=$1`,
 		`UPDATE scan_runs SET files_processed=9007199254740992 WHERE id=$1`,
 		`UPDATE scan_runs SET phase='unknown' WHERE id=$1`,
-		`UPDATE scan_runs SET progress_bp=10000 WHERE id=$1`,
-		`UPDATE scan_runs SET progress_bp=10001 WHERE id=$1`,
+		`UPDATE scan_runs SET progress_ppm=1000000 WHERE id=$1`,
+		`UPDATE scan_runs SET progress_ppm=1000001 WHERE id=$1`,
 		`UPDATE scan_runs SET roots_total=1,current_root_index=2 WHERE id=$1`,
 		`UPDATE scan_runs SET report_state='ready_maybe' WHERE id=$1`,
 	} {
@@ -623,7 +623,7 @@ func TestPostgreSQLScanFeedbackSchemaBoundsAndLegacy(t *testing.T) {
 			t.Fatalf("invalid feedback accepted: %s", query)
 		}
 	}
-	feedbackExec(t, db, `UPDATE scan_runs SET status='succeeded',progress_bp=10000 WHERE id=$1`, id)
+	feedbackExec(t, db, `UPDATE scan_runs SET status='succeeded',progress_ppm=1000000 WHERE id=$1`, id)
 }
 
 func TestPostgreSQLScanFeedbackCanonicalCredits(t *testing.T) {

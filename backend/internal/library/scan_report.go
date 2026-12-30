@@ -191,7 +191,7 @@ func finalizeScanFeedback(ctx context.Context, tx *sql.Tx, scanID, status string
 	}
 	err := reportAttempt(ctx, tx, func() error {
 		_, err := tx.ExecContext(ctx, `UPDATE scan_runs SET status=$1,finished_at=NOW(),error_message=$2,skipped_files=$5,report_state=$4,
- progress_bp=CASE WHEN $1='succeeded' THEN 10000 ELSE progress_bp END,
+ progress_ppm=CASE WHEN $1='succeeded' THEN 1000000 ELSE progress_ppm END,
  phase=CASE WHEN $1='succeeded' THEN 'saving' ELSE phase END,
  progress_updated_at=CASE WHEN $1='succeeded' THEN NOW() ELSE progress_updated_at END,
  current_root_index=CASE WHEN $1='succeeded' THEN NULL ELSE current_root_index END,

@@ -15,9 +15,11 @@ import (
 	"github.com/qlqq/roomusic/backend/internal/catalog/ingest"
 )
 
-const maxFeedbackCount int64 = 9007199254740991
-
 const (
+	maxFeedbackCount int64 = 9007199254740991
+	countingEndPPM   int64 = 50_000
+	workEndPPM       int64 = 990_000
+
 	organizingAlignmentSteps = 3
 	organizingSteps          = 12
 )
@@ -26,7 +28,7 @@ const (
 type ScanProgress struct {
 	Version        int       `json:"version"`
 	Phase          string    `json:"phase"`
-	PercentBP      int64     `json:"percent_bp"`
+	PercentPPM     int64     `json:"percent_ppm"`
 	Completed      int64     `json:"completed"`
 	Total          int64     `json:"total"`
 	Unit           string    `json:"unit"`
@@ -78,7 +80,7 @@ type scanFeedback struct {
 
 func newScanFeedback(service *Service, executor scanExecutor, scanID string, roots []registeredRoot) *scanFeedback {
 	f := &scanFeedback{service: service, executor: executor, scanID: scanID, changes: ingest.NewScanFeedback(scanID), now: time.Now,
-		progress: ScanProgress{Version: 1, Phase: "counting", Unit: "roots", Total: int64(len(roots))}, root: RootProgress{Total: len(roots)}, counts: make([]rootCount, len(roots))}
+		progress: ScanProgress{Version: 2, Phase: "counting", Unit: "roots", Total: int64(len(roots))}, root: RootProgress{Total: len(roots)}, counts: make([]rootCount, len(roots))}
 	f.setCoverage(roots)
 	return f
 }
@@ -148,23 +150,23 @@ func (f *scanFeedback) selectRoot(index int, root registeredRoot) {
 	f.root.Name = &name
 }
 
-// weightedProgress 只在最终基点取整；任意安全整数计数的中间乘积也不会溢出。
-func weightedProgress(base, weight, denominator, numerator, divisor int64) int64 {
+// weightedProgressPPM 只在最终的百万分比取整；任意安全整数计数的中间乘积也不会溢出。
+func weightedProgressPPM(base, weight, denominator, numerator, divisor int64) int64 {
 	if denominator <= 0 || divisor <= 0 {
-		return 500
+		return countingEndPPM
 	}
 	if numerator > divisor {
 		numerator = divisor
 	}
 	n := new(big.Int).Mul(big.NewInt(base), big.NewInt(divisor))
 	n.Add(n, new(big.Int).Mul(big.NewInt(weight), big.NewInt(numerator)))
-	n.Mul(n, big.NewInt(9400))
+	n.Mul(n, big.NewInt(workEndPPM-countingEndPPM))
 	d := new(big.Int).Mul(big.NewInt(denominator), big.NewInt(divisor))
 	n.Quo(n, d)
-	return min(int64(9900), 500+n.Int64())
+	return min(workEndPPM, countingEndPPM+n.Int64())
 }
 func (f *scanFeedback) fraction(numerator, divisor int64) {
-	f.progress.PercentBP = max(f.progress.PercentBP, weightedProgress(f.base, f.weight, f.denominator, numerator, divisor))
+	f.progress.PercentPPM = max(f.progress.PercentPPM, weightedProgressPPM(f.base, f.weight, f.denominator, numerator, divisor))
 }
 func (f *scanFeedback) phase(ctx context.Context, phase string, total int64) {
 	if ctx.Err() != nil {
@@ -264,12 +266,12 @@ func (f *scanFeedback) writeProgress(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, "SET LOCAL statement_timeout='500ms'"); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `UPDATE scan_runs SET phase=$2,progress_bp=GREATEST(progress_bp,$3),
+		_, err := tx.ExecContext(ctx, `UPDATE scan_runs SET phase=$2,progress_ppm=GREATEST(progress_ppm,$3),
  phase_completed=$4,phase_total=$5,progress_updated_at=clock_timestamp(),progress_seq=$6,
  files_counted=GREATEST(files_counted,$7),files_total=$8,files_processed=GREATEST(files_processed,$9),count_complete=$10,files_changed=$11,skipped_files=GREATEST(COALESCE(skipped_files,0),$16),
  roots_total=$12,current_root_index=$13,current_root_id=$14::uuid,current_root_name=$15
  WHERE id=$1::uuid AND status='running' AND feedback_version=1 AND progress_seq<$6`,
-			f.scanID, f.progress.Phase, f.progress.PercentBP, f.progress.Completed, f.progress.Total, f.seq, f.progress.FilesCounted, f.progress.FilesTotal,
+			f.scanID, f.progress.Phase, f.progress.PercentPPM, f.progress.Completed, f.progress.Total, f.seq, f.progress.FilesCounted, f.progress.FilesTotal,
 			f.progress.FilesProcessed, f.progress.CountComplete, f.progress.FilesChanged, f.root.Total, f.root.Index, f.root.ID, f.root.Name, f.skipped)
 		return err
 	})
@@ -322,7 +324,7 @@ func (service *Service) countScanRoots(ctx context.Context, executor scanExecuto
 			return false
 		}
 		f.progress.Completed = int64(index + 1)
-		f.progress.PercentBP = 500 * int64(index+1) / int64(len(roots))
+		f.progress.PercentPPM = countingEndPPM * int64(index+1) / int64(len(roots))
 		f.flush(ctx, true)
 	}
 	if ctx.Err() != nil {
@@ -335,24 +337,24 @@ func (service *Service) countScanRoots(ctx context.Context, executor scanExecuto
 	if total == 0 {
 		f.denominator = int64(len(roots))
 	}
-	f.progress.PercentBP = 500
+	f.progress.PercentPPM = countingEndPPM
 	f.flush(ctx, true)
 	return complete
 }
 
 // scanFeedbackColumns 与 scanRow 同步；旧记录的空值保持 legacy。
-const scanFeedbackColumns = `,feedback_version,phase,progress_bp,phase_completed,phase_total,progress_updated_at,
+const scanFeedbackColumns = `,feedback_version,phase,progress_ppm,phase_completed,phase_total,progress_updated_at,
  files_counted,files_total,files_processed,count_complete,files_changed,roots_total,current_root_index,current_root_id::text,current_root_name,report_state`
 
 type feedbackRow struct {
-	version, bp, completed, total, counted, filesTotal, processed, roots, index sql.NullInt64
-	phase, id, name, state                                                      sql.NullString
-	updated                                                                     sql.NullTime
-	complete, changed                                                           sql.NullBool
+	version, ppm, completed, total, counted, filesTotal, processed, roots, index sql.NullInt64
+	phase, id, name, state                                                       sql.NullString
+	updated                                                                      sql.NullTime
+	complete, changed                                                            sql.NullBool
 }
 
 func (r *feedbackRow) destinations() []any {
-	return []any{&r.version, &r.phase, &r.bp, &r.completed, &r.total, &r.updated, &r.counted, &r.filesTotal, &r.processed, &r.complete, &r.changed, &r.roots, &r.index, &r.id, &r.name, &r.state}
+	return []any{&r.version, &r.phase, &r.ppm, &r.completed, &r.total, &r.updated, &r.counted, &r.filesTotal, &r.processed, &r.complete, &r.changed, &r.roots, &r.index, &r.id, &r.name, &r.state}
 }
 func (r feedbackRow) apply(scan *Scan) {
 	scan.ReportStatus = "legacy"
@@ -366,7 +368,7 @@ func (r feedbackRow) apply(scan *Scan) {
 	if !r.phase.Valid || !r.updated.Valid {
 		return
 	}
-	p := &ScanProgress{Version: 1, Phase: r.phase.String, PercentBP: r.bp.Int64, Completed: r.completed.Int64, Total: r.total.Int64,
+	p := &ScanProgress{Version: 2, Phase: r.phase.String, PercentPPM: r.ppm.Int64, Completed: r.completed.Int64, Total: r.total.Int64,
 		FilesCounted: r.counted.Int64, FilesProcessed: r.processed.Int64, CountComplete: r.complete.Bool, FilesChanged: r.changed.Bool, UpdatedAt: r.updated.Time}
 	if r.filesTotal.Valid {
 		p.FilesTotal = &r.filesTotal.Int64
@@ -393,7 +395,7 @@ func (r feedbackRow) apply(scan *Scan) {
 	if scan.Status == "succeeded" {
 		p.Phase = "saving"
 		p.Unit = "scopes"
-		p.PercentBP = 10000
+		p.PercentPPM = 1_000_000
 		root.Index = nil
 		root.ID = nil
 		root.Name = nil

@@ -41,18 +41,18 @@ func TestPostgreSQLScanOrganizingProgressSnapshots(t *testing.T) {
 		t.Fatalf("全量扫描失败：%v", err)
 	}
 
-	const startBP, alignedBP, endBP = 6140, 6610, 8020
+	const startPPM, alignedPPM, endPPM = 614_000, 661_000, 802_000
 	if len(snapshots) == 0 {
 		t.Fatal("扫描未写入整理进度")
 	}
-	if first, last := snapshots[0], snapshots[len(snapshots)-1]; first.PercentBP != startBP || last.PercentBP != endBP {
-		t.Errorf("整理阶段起止基点 = %d/%d，期望 %d/%d", first.PercentBP, last.PercentBP, startBP, endBP)
+	if first, last := snapshots[0], snapshots[len(snapshots)-1]; first.PercentPPM != startPPM || last.PercentPPM != endPPM {
+		t.Errorf("整理阶段起止百万分比 = %d/%d，期望 %d/%d", first.PercentPPM, last.PercentPPM, startPPM, endPPM)
 	}
-	previousBP := int64(startBP)
+	previousPPM := int64(startPPM)
 	var advancedDuringAlignment, advancedDuringPlanning bool
 	for index, progress := range snapshots {
-		if progress.PercentBP < previousBP || progress.PercentBP > endBP {
-			t.Errorf("快照 %d 的基点 = %d，期望位于 [%d, %d]", index, progress.PercentBP, previousBP, endBP)
+		if progress.PercentPPM < previousPPM || progress.PercentPPM > endPPM {
+			t.Errorf("快照 %d 的百万分比 = %d，期望位于 [%d, %d]", index, progress.PercentPPM, previousPPM, endPPM)
 		}
 		wantCompleted := int64(0)
 		if index == len(snapshots)-1 {
@@ -61,12 +61,12 @@ func TestPostgreSQLScanOrganizingProgressSnapshots(t *testing.T) {
 		if progress.Phase != "organizing" || progress.Unit != "roots" || progress.Completed != wantCompleted || progress.Total != 1 {
 			t.Errorf("快照 %d 的阶段、单位和计数 = %s/%s/%d/%d，期望 organizing/roots/%d/1", index, progress.Phase, progress.Unit, progress.Completed, progress.Total, wantCompleted)
 		}
-		if index > 0 && progress.PercentBP > previousBP && !progress.UpdatedAt.After(snapshots[index-1].UpdatedAt) {
-			t.Errorf("快照 %d 的基点增加后更新时间未前进", index)
+		if index > 0 && progress.PercentPPM > previousPPM && !progress.UpdatedAt.After(snapshots[index-1].UpdatedAt) {
+			t.Errorf("快照 %d 的百万分比增加后更新时间未前进", index)
 		}
-		advancedDuringAlignment = advancedDuringAlignment || (startBP < progress.PercentBP && progress.PercentBP <= alignedBP)
-		advancedDuringPlanning = advancedDuringPlanning || (alignedBP < progress.PercentBP && progress.PercentBP < endBP)
-		previousBP = progress.PercentBP
+		advancedDuringAlignment = advancedDuringAlignment || (startPPM < progress.PercentPPM && progress.PercentPPM <= alignedPPM)
+		advancedDuringPlanning = advancedDuringPlanning || (alignedPPM < progress.PercentPPM && progress.PercentPPM < endPPM)
+		previousPPM = progress.PercentPPM
 	}
 	if !advancedDuringAlignment || !advancedDuringPlanning {
 		t.Errorf("未完整记录整理阶段内的推进：对齐=%v，身份规划=%v", advancedDuringAlignment, advancedDuringPlanning)

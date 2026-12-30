@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatCount } from "../../../shared/lib/number";
+import { formatCount, formatScanPercent } from "../../../shared/lib/number";
 import { Meter, VisuallyHidden } from "../../../shared/ui";
 import type { ChangeCountsDTO, ScanDTO, ScanReportDTO } from "../api/decoders";
 import { progressCurrentFolderText, progressPercent, progressStageText, progressValueText } from "../scan-progress";
@@ -111,7 +111,7 @@ function ScanProgressLine({ scan, partial }: { scan: ScanDTO; partial: boolean }
     <div className={styles.progress}>
       <Meter label={m.scanProgress} value={percent} max={100} valueText={progressValueText(scan)} tone={running ? "accent" : "muted"} />
       <p className={styles.progressLine} aria-hidden="true">
-        {percent === null ? <span>{m.preparingEllipsis}</span> : <span className={styles.percent}>{percent}%</span>}
+        {percent === null ? <span>{m.preparingEllipsis}</span> : <span className={styles.percent}>{formatScanPercent(percent)}</span>}
         {stage === null ? null : <span>{running ? stage : m.stoppedAt(stage)}</span>}
         {folder === null ? null : <span>{folder}</span>}
         {partial ? <span>{m.partialReport}</span> : null}

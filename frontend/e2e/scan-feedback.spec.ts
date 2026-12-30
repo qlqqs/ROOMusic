@@ -89,14 +89,15 @@ for (const width of feedbackWidths) {
 
     setScanFeedback(mock, scan, "reading_tags-admin");
     await page.reload();
-    await expect(progress(page)).toHaveAttribute("aria-valuenow", "12");
-    await expect(progress(page)).toHaveAttribute("aria-valuetext", /读取标签.*50 \/ 400.*12%/);
+    await expect(progress(page)).toHaveAttribute("aria-valuenow", "12.05");
+    await expect(progress(page)).toHaveAttribute("aria-valuetext", /读取标签.*50 \/ 400.*12\.0500%/);
+    await expect(results(page).getByText("12.0500%", { exact: true })).toBeVisible();
     await verifyLayout(page, `${width} 读取标签`);
     await capture(page, info, "reading-tags");
 
     setScanFeedback(mock, scan, "terminal-failed");
     await page.reload();
-    await expect(progress(page)).toHaveAttribute("aria-valuenow", "49");
+    await expect(progress(page)).toHaveAttribute("aria-valuenow", "49.65");
     await expect(progress(page)).toHaveAttribute("aria-valuetext", /停止于.*读取标签/);
     await expect(results(page).getByText("没有统计", { exact: true })).toHaveCount(2);
     await verifyLayout(page, `${width} 失败冻结`);
@@ -167,7 +168,7 @@ for (const signedInAs of ["curator", "listener"] as const) {
     const mock = await backend.start({ signedInAs });
     seedScanFeedback(mock);
     await page.goto("/");
-    await expect(progress(page)).toHaveAttribute("aria-valuenow", "12");
+    await expect(progress(page)).toHaveAttribute("aria-valuenow", "12.05");
     await expect(progress(page)).toHaveAttribute("aria-valuetext", /第 1 \/ 共 2 个目录/);
     await expect(page.getByText(longRootName, { exact: false })).toHaveCount(0);
     const recent = page.getByRole("region", { name: "最近新增" });
@@ -198,10 +199,10 @@ for (const state of ["failed", "canceled", "incomplete"] as const) {
   test(`${state} 终态进度冻结且停止轮询，不伪装成 100%`, async ({ page, backend }) => {
     const mock = await backend.start({ signedInAs: "curator" });
     const scan = seedScanFeedback(mock);
-    const snapshot = setScanFeedback(mock, scan, `terminal-${state}`);
+    setScanFeedback(mock, scan, `terminal-${state}`);
     await page.clock.install();
     await page.goto(`/settings/library/scans/${scan.id}`);
-    const percent = String(Math.floor((snapshot.progress?.percent_bp ?? -1) / 100));
+    const percent = "49.65";
     await expect(progress(page)).toHaveAttribute("aria-valuenow", percent);
     await expect(progress(page)).not.toHaveAttribute("aria-valuenow", "100");
     await expect(progress(page)).toHaveAttribute("aria-valuetext", /停止于/);
@@ -218,11 +219,11 @@ test("跨目录阶段切回读取时整体不倒退，轮询不抢键盘焦点",
   setScanFeedback(mock, scan, "first-root-saved");
   await page.clock.install();
   await page.goto(`/settings/library/scans/${scan.id}`);
-  await expect(progress(page)).toHaveAttribute("aria-valuenow", "28");
+  await expect(progress(page)).toHaveAttribute("aria-valuenow", "28.5");
   await tabTo(page, (name) => name === "取消扫描", 40);
   const cancel = page.getByRole("button", { name: "取消扫描", exact: true });
   await expect(cancel).toBeFocused();
-  for (const [sample, percent] of [["second-root-started", "28"], ["second-root-reading", "49"]] as const) {
+  for (const [sample, percent] of [["second-root-started", "28.5"], ["second-root-reading", "49.65"]] as const) {
     setScanFeedback(mock, scan, sample);
     await expect(async () => {
       await page.clock.fastForward(2000);

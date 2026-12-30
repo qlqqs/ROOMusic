@@ -262,7 +262,7 @@ func (service *Service) runScan(scanID string, execution *scanExecution, mode st
 	if scanContext.Err() == nil && outcome.Complete {
 		feedback.progress.Phase = "saving"
 		feedback.progress.Unit = "scopes"
-		feedback.progress.PercentBP = 9900
+		feedback.progress.PercentPPM = workEndPPM
 		feedback.root.Index = nil
 		feedback.root.ID = nil
 		feedback.root.Name = nil

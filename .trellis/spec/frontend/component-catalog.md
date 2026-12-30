@@ -76,11 +76,11 @@
 - 停用与撤销类操作先确认并说明影响范围，恢复与重新启用直接执行；目标是自己时对话框额外提示会被退出登录。
 - 失败文案按**错误码**选择（各 feature 的 `*-messages.ts`，`as const` 映射），不比较后端 message；未知错误码显示后端的安全
   message（`describeFailure`），请求 ID 由 `Notice` 行尾的按钮复制。
-- 扫描阶段只在变化时经礼貌型 live region 播报一次，轮询得到相同阶段不重复播报。M5 ⑥ 起只有服务端给出的确定进度（`progress.percent_bp`）才显示百分比，
+- 扫描阶段只在变化时经礼貌型 live region 播报一次，轮询得到相同阶段不重复播报。M5 ⑥ 起只有服务端给出的确定进度（`progress.percent_ppm`）才显示百分比，
   前端不推算、不补动画；剩余时间（ETA）仍不做。
-- 扫描进度（M5 ⑥）：百分比与文字由 `library/scan-progress.ts` 换算，首页状态（`scan-summary.tsx`）与扫描详情的进度行（`scan-flow.tsx`）都画共用的 `Meter`，曲库页的扫描行（`scan-section.tsx`）与处理流程（`library-flow-steps.tsx`）只写百分比。`Meter` 是只读的 `role="progressbar"`，名称“扫描进度”，`aria-valuemin=0`、
-  `aria-valuemax=100`、`aria-valuenow=floor(percent_bp/100)`（没有成功结束的扫描最多 99），`aria-valuetext` 写出当前目录与阶段、全局文件累计与整体百分比
-  （如“第 2 / 共 3 个目录，读取标签，已处理 1,200 / 2,400 个文件，整体进度 42%”；计数时“正在数文件，已检查 1 / 3 个目录”，不把目录单位读成文件）。
+- 扫描进度（M5 ⑥）：百分比由 `library/scan-progress.ts` 换算，界面和读屏文字统一用 `formatScanPercent` 显示四位小数，首页状态（`scan-summary.tsx`）与扫描详情的进度行（`scan-flow.tsx`）都画共用的 `Meter`，曲库页的扫描行（`scan-section.tsx`）与处理流程（`library-flow-steps.tsx`）只写百分比。`Meter` 是只读的 `role="progressbar"`，名称“扫描进度”，`aria-valuemin=0`、
+  `aria-valuemax=100`、`aria-valuenow` 保留服务端进度换算出的百分数（没有成功结束的扫描最多 99），`aria-valuetext` 写出当前目录与阶段、全局文件累计与整体百分比
+  （如“第 2 / 共 3 个目录，读取标签，已处理 1,200 / 2,400 个文件，整体进度 42.1234%”；计数时“正在数文件，已检查 1 / 3 个目录”，不把目录单位读成文件）。
   没有进度数据时进度条不给数值：运行中说“正在准备”，旧扫描不显示这一块。文件比计数时多时写“已处理 A 个文件（计数时 T 个）”，不写成 A / T。
   阶段说的是当前目录（允许“第 1 个目录保存”之后是“第 2 个目录读取标签”，整体进度不倒退）；全部目录处理完时是“保存扫描结果”。
   目录序号所有成员可见，目录名称只在管理员的扫描详情显示。播报用 `aria-live="polite"`，只读阶段/目录那句话（变化时读一次），扫描详情的终态仍由状态标签的

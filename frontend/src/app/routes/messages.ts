@@ -1,5 +1,5 @@
 import { defineMessages } from "../../shared/i18n";
-import { formatCount } from "../../shared/lib/number";
+import { formatCount, formatScanPercent } from "../../shared/lib/number";
 
 const tracksEn = (n: number) => (n === 1 ? "1 track" : `${formatCount(n)} tracks`);
 
@@ -112,7 +112,7 @@ export const routeMessages = defineMessages({
     noFolders: "还没有音乐目录",
     stoppingScan: "正在停止扫描",
     preparingScan: "正在准备扫描",
-    scanning: (percent: number) => `正在扫描 ${percent}%`,
+    scanning: (percent: number) => `正在扫描 ${formatScanPercent(percent)}`,
     noAlbumsYet: "没有扫到专辑，请检查选择的文件夹",
     stewardConnected: "已接上",
     stewardPitch: "接上你自己的模型后，可以对话、查询和整理曲库",
@@ -319,7 +319,7 @@ export const routeMessages = defineMessages({
     noFolders: "No music folders yet",
     stoppingScan: "Stopping scan",
     preparingScan: "Preparing scan",
-    scanning: (percent) => `Scanning ${percent}%`,
+    scanning: (percent) => `Scanning ${formatScanPercent(percent)}`,
     noAlbumsYet: "No albums found. Check the folder you chose.",
     stewardConnected: "Connected",
     stewardPitch: "Connect your own model to chat with, search, and curate your library",

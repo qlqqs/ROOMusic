@@ -190,7 +190,7 @@ func TestPostgreSQLProgressCacheKeyInputs(t *testing.T) {
 		{"开始扫描", func() { scan = startSyntheticScan(t, app) }, true},
 		{"程序察觉扫描", func() { status.state.Store("waiting_for_scan") }, true},
 		{"扫描进展", func() {
-			mustExec(t, app, `UPDATE scan_runs SET phase='counting',progress_bp=70,phase_completed=7,phase_total=1000,progress_updated_at=now() WHERE id=$1`, scan)
+			mustExec(t, app, `UPDATE scan_runs SET phase='counting',progress_ppm=7000,phase_completed=7,phase_total=1000,progress_updated_at=now() WHERE id=$1`, scan)
 		}, false},
 		{"扫描结束", func() { finishSyntheticScan(t, app, scan) }, true},
 		{"程序继续", func() { status.state.Store("running") }, true},

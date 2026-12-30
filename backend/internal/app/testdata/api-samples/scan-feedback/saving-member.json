@@ -15,12 +15,12 @@
       "files_counted": 400,
       "files_processed": 100,
       "files_total": 400,
-      "percent_bp": 2380,
+      "percent_ppm": 238000,
       "phase": "saving",
       "total": 2,
       "unit": "scopes",
       "updated_at": "2026-01-01T00:00:01Z",
-      "version": 1
+      "version": 2
     },
     "report_status": "pending",
     "root_progress": {

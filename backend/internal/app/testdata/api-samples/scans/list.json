@@ -35,12 +35,12 @@
           "files_counted": 1,
           "files_processed": 1,
           "files_total": 1,
-          "percent_bp": 10000,
+          "percent_ppm": 1000000,
           "phase": "saving",
           "total": 1,
           "unit": "scopes",
           "updated_at": "2026-01-01T00:00:06Z",
-          "version": 1
+          "version": 2
         },
         "report_status": "ready",
         "root_progress": {
@@ -80,12 +80,12 @@
           "files_counted": 1,
           "files_processed": 1,
           "files_total": 1,
-          "percent_bp": 9900,
+          "percent_ppm": 990000,
           "phase": "saving",
           "total": 0,
           "unit": "scopes",
           "updated_at": "2026-01-01T00:00:03Z",
-          "version": 1
+          "version": 2
         },
         "report_status": "partial",
         "root_progress": {

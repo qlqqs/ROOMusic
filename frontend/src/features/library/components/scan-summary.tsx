@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
+import { formatScanPercent } from "../../../shared/lib/number";
 import { Meter, PendingStatusRow, StatusRow, VisuallyHidden } from "../../../shared/ui";
 import { useActiveScan } from "../hooks/use-active-scan";
 import { progressPercent, progressStageText, progressValueText } from "../scan-progress";
@@ -37,7 +38,7 @@ export function ScanSummary({ canManage }: { canManage: boolean }) {
       icon={icon}
       label={m.scan}
       detail={detail}
-      value={percent === null ? undefined : `${percent}%`}
+      value={percent === null ? undefined : formatScanPercent(percent)}
       meter={
         <>
           <span className={styles.track}>

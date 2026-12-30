@@ -27,16 +27,16 @@ func TestPostgreSQLScanFeedbackAPIResponseSamples(t *testing.T) {
 	record("active-none", "/api/v1/scans/active", &member, 200)
 	record("recent-empty", "/api/v1/release-groups/recently-added", &member, 200)
 	id, rootID := uuid.New(), uuid.New()
-	mustExec(t, app, `INSERT INTO scan_runs(id,status,started_at,feedback_version,phase,progress_bp,phase_completed,phase_total,progress_updated_at,progress_seq,files_counted,files_total,files_processed,count_complete,files_changed,roots_total,current_root_index,current_root_id,current_root_name,report_state)
+	mustExec(t, app, `INSERT INTO scan_runs(id,status,started_at,feedback_version,phase,progress_ppm,phase_completed,phase_total,progress_updated_at,progress_seq,files_counted,files_total,files_processed,count_complete,files_changed,roots_total,current_root_index,current_root_id,current_root_name,report_state)
  VALUES($1,'running','2026-11-04T10:00:00Z',1,'counting',0,0,2,'2026-11-04T10:01:00Z',1,50,NULL,0,false,false,2,1,$2,'测试音乐甲','pending')`, id, rootID)
 	path := "/api/v1/scans/" + id
 	for _, phase := range []struct {
-		name                       string
-		bp, done, total, processed int
+		name                        string
+		ppm, done, total, processed int
 	}{
-		{"counting", 0, 0, 2, 0}, {"reading_tags", 1205, 50, 100, 50}, {"organizing", 1910, 0, 1, 100}, {"saving", 2380, 0, 2, 100},
+		{"counting", 0, 0, 2, 0}, {"reading_tags", 120_500, 50, 100, 50}, {"organizing", 191_000, 0, 1, 100}, {"saving", 238_000, 0, 2, 100},
 	} {
-		mustExec(t, app, `UPDATE scan_runs SET phase=$2,progress_bp=$3,phase_completed=$4,phase_total=$5,files_processed=$6,files_counted=CASE WHEN $2='counting' THEN 50 ELSE 400 END,files_total=CASE WHEN $2='counting' THEN NULL ELSE 400 END,count_complete=($2<>'counting') WHERE id=$1`, id, phase.name, phase.bp, phase.done, phase.total, phase.processed)
+		mustExec(t, app, `UPDATE scan_runs SET phase=$2,progress_ppm=$3,phase_completed=$4,phase_total=$5,files_processed=$6,files_counted=CASE WHEN $2='counting' THEN 50 ELSE 400 END,files_total=CASE WHEN $2='counting' THEN NULL ELSE 400 END,count_complete=($2<>'counting') WHERE id=$1`, id, phase.name, phase.ppm, phase.done, phase.total, phase.processed)
 		record(phase.name+"-admin", path, &admin, 200)
 		response := record(phase.name+"-member", path, &member, 200)
 		root := decodeJSONMap(t, response)["root_progress"].(map[string]any)
@@ -47,11 +47,11 @@ func TestPostgreSQLScanFeedbackAPIResponseSamples(t *testing.T) {
 			t.Fatal("member response leaks root name")
 		}
 	}
-	mustExec(t, app, `UPDATE scan_runs SET phase_completed=2,progress_bp=2850 WHERE id=$1`, id)
+	mustExec(t, app, `UPDATE scan_runs SET phase_completed=2,progress_ppm=285000 WHERE id=$1`, id)
 	record("first-root-saved", path, &admin, 200)
 	mustExec(t, app, `UPDATE scan_runs SET phase='reading_tags',phase_completed=0,phase_total=300,current_root_index=2,current_root_id=$2,current_root_name='测试音乐乙' WHERE id=$1`, id, uuid.New())
 	record("second-root-started", path, &admin, 200)
-	mustExec(t, app, `UPDATE scan_runs SET phase_completed=150,files_processed=250,progress_bp=4965 WHERE id=$1`, id)
+	mustExec(t, app, `UPDATE scan_runs SET phase_completed=150,files_processed=250,progress_ppm=496500 WHERE id=$1`, id)
 	record("second-root-reading", path, &member, 200)
 	record("active-member", "/api/v1/scans/active", &member, 200)
 	record("list-admin", "/api/v1/scans", &admin, 200)
@@ -65,15 +65,15 @@ func TestPostgreSQLScanFeedbackAPIResponseSamples(t *testing.T) {
 		record("report-invalid-"+query.name, path+"/report?"+query.value, &admin, 400)
 	}
 	for _, status := range []string{"failed", "canceled", "incomplete", "succeeded"} {
-		bp := 4965
+		ppm := 496_500
 		if status == "succeeded" {
-			bp = 10000
+			ppm = 1_000_000
 		}
-		mustExec(t, app, `UPDATE scan_runs SET status=$2,progress_bp=$3,finished_at='2026-11-04T10:02:00Z',report_state='unavailable' WHERE id=$1`, id, status, bp)
+		mustExec(t, app, `UPDATE scan_runs SET status=$2,progress_ppm=$3,finished_at='2026-11-04T10:02:00Z',report_state='unavailable' WHERE id=$1`, id, status, ppm)
 		record("terminal-"+status, path, &member, 200)
 	}
 	record("report-unavailable", path+"/report", &admin, 503)
-	mustExec(t, app, `UPDATE scan_runs SET status='incomplete',progress_bp=4965,report_state='pending' WHERE id=$1`, id)
+	mustExec(t, app, `UPDATE scan_runs SET status='incomplete',progress_ppm=496500,report_state='pending' WHERE id=$1`, id)
 	record("recovered-unavailable", path, &admin, 200)
 	legacy := uuid.New()
 	mustExec(t, app, `INSERT INTO scan_runs(id,status,started_at,finished_at) VALUES($1,'succeeded',NOW(),NOW())`, legacy)
@@ -182,7 +182,7 @@ func recordScanFeedbackCatalogSamples(t *testing.T, samples *apiSampleRecorder) 
 	refreshFixtureLayers(t, app, target)
 	call("report-historical-invisible", reportPath, &env.admin, 200)
 	// 非成功报告的形状与已提交变更相同，但不声称完成全根 missing 对账。
-	mustExec(t, app, `UPDATE scan_runs SET status='incomplete',progress_bp=9000,report_state='partial' WHERE id=$1`, scanID)
+	mustExec(t, app, `UPDATE scan_runs SET status='incomplete',progress_ppm=900000,report_state='partial' WHERE id=$1`, scanID)
 	mustExec(t, app, `UPDATE scan_reports SET missing_reconciled=false WHERE scan_run_id=$1`, scanID)
 	call("report-partial", reportPath, &env.admin, 200)
 	// 控制可见数、创建时间与默认代表，保证最近新增的样本稳定且不等同代表版本的时间。
